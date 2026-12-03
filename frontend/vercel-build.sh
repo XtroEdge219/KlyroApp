@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Builds the Flutter web app on Vercel (which has no Flutter SDK of its own).
+# Env (Project Settings > Environment Variables), all optional:
+#   API_BASE_URL     backend URL baked into the app (default below)
+#   GOOGLE_CLIENT_ID web OAuth client id for "Sign in with Google"
+#   FLUTTER_VERSION  git tag/branch of Flutter to use (default: stable)
+set -euo pipefail
+
+API_BASE_URL="${API_BASE_URL:-https://klyro-app-ochre.vercel.app}"
+FLUTTER_VERSION="${FLUTTER_VERSION:-stable}"
+
+git config --global --add safe.directory '*'
+if [ ! -x "$HOME/flutter/bin/flutter" ]; then
+  git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$HOME/flutter"
+fi
+export PATH="$HOME/flutter/bin:$PATH"
+
+flutter config --no-analytics >/dev/null 2>&1 || true
+flutter --version
+flutter pub get
+
+defines=(--dart-define="API_BASE_URL=$API_BASE_URL")
+if [ -n "${GOOGLE_CLIENT_ID:-}" ]; then
+  defines+=(--dart-define="GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID")
+fi
+flutter build web --release --no-tree-shake-icons "${defines[@]}"
