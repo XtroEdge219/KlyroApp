@@ -1281,3 +1281,4 @@ body.has-panel { overflow: hidden; }
 .note-list li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 12px; color: var(--text-2); }
 .note-list li .icon { margin-top: 3px; color: var(--text-3); }
 .note-list strong { color: var(--text); font-weight: 600; }
+@media (max-width: 480px) { .plan-page .stat-grid { grid-template-columns: minmax(0, 1fr); } }

@@ -20,7 +20,9 @@ function sellable(p) {
 }
 
 function productRow(id) {
-  return id ? h('span', { class: 'copy-row' }, mono(id), copyButton(id, 'Copy product id')) : h('span', { class: 'muted' }, 'Not set');
+  // A <wbr> after each dot lets a long id wrap between its parts instead of in the middle of a word.
+  const parts = id ? id.split('.').flatMap((part, i, all) => (i < all.length - 1 ? [`${part}.`, h('wbr')] : [part])) : [];
+  return id ? h('span', { class: 'copy-row' }, h('code', { class: 'mono' }, parts), copyButton(id, 'Copy product id')) : h('span', { class: 'muted' }, 'Not set');
 }
 
 function numbers(p) {
