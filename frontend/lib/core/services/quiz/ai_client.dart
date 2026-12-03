@@ -1,0 +1,305 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:http/http.dart' as http;
+
+import '../api/api_client.dart';
+import 'ai_settings.dart';
+
+enum AiErrorKind {
+  notConfigured,
+  auth,
+  rateLimit,
+  network,
+  timeout,
+  server,
+  badResponse,
+  rejected,
+}
+
+class AiException implements Exception {
+  final AiErrorKind kind;
+  final String message;
+  const AiException(this.kind, this.message);
+
+  bool get retryable =>
+      kind == AiErrorKind.rateLimit ||
+      kind == AiErrorKind.network ||
+      kind == AiErrorKind.timeout ||
+      kind == AiErrorKind.server;
+
+  @override
+  String toString() => 'AiException(${kind.name}): $message';
+}
+
+class AiImage {
+  final Uint8List bytes;
+  final String mimeType;
+  const AiImage(this.bytes, this.mimeType);
+}
+
+class AiMessage {
+  final String role;
+  final String text;
+  final List<AiImage> images;
+  const AiMessage(this.role, this.text, {this.images = const []});
+
+  const AiMessage.system(String text) : this('system', text);
+  const AiMessage.user(String text, {List<AiImage> images = const []})
+    : this('user', text, images: images);
+
+  Map<String, Object?> toJson() {
+    if (images.isEmpty) return {'role': role, 'content': text};
+    return {
+      'role': role,
+      'content': [
+        {'type': 'text', 'text': text},
+        for (final img in images)
+          {
+            'type': 'image_url',
+            'image_url': {
+              'url': 'data:${img.mimeType};base64,${base64Encode(img.bytes)}',
+            },
+          },
+      ],
+    };
+  }
+}
+
+/// Thin client for an OpenAI-compatible `/chat/completions` endpoint. Every
+/// failure surfaces as an [AiException] with a message fit for the UI.
+class AiClient {
+  final AiSettings settings;
+  final http.Client? _http;
+  final ApiClient? _gateway;
+  final Duration timeout;
+
+  AiClient({
+    required this.settings,
+    http.Client? client,
+    this.timeout = const Duration(seconds: 90),
+  }) : _http = client ?? http.Client(),
+       _gateway = null;
+
+  /// The app's own AI, reached through the StudyBuddy server (`/api/ai/chat`).
+  /// The provider key and model live on the server; nothing is configured here.
+  AiClient.builtIn(ApiClient api, {this.timeout = const Duration(seconds: 90)})
+    : settings = const AiSettings(baseUrl: '', apiKey: '', model: 'built-in'),
+      _http = null,
+      _gateway = api;
+
+  Uri get _endpoint {
+    var base = settings.baseUrl.trim();
+    while (base.endsWith('/')) {
+      base = base.substring(0, base.length - 1);
+    }
+    return Uri.parse('$base/chat/completions');
+  }
+
+  /// Sends [messages] and returns the assistant's text. With [json] the model
+  /// is asked for a JSON object (falls back to plain mode if the provider
+  /// rejects `response_format`).
+  Future<String> chat(
+    List<AiMessage> messages, {
+    bool json = false,
+    double temperature = 0.4,
+  }) async {
+    if (_gateway != null) {
+      return _viaServer(messages, json: json, temperature: temperature);
+    }
+    if (!settings.isConfigured) {
+      throw const AiException(
+        AiErrorKind.notConfigured,
+        'AI is not set up. Add an API key in AI settings.',
+      );
+    }
+    try {
+      return await _send(messages, json: json, temperature: temperature);
+    } on _FormatRejected {
+      return _send(messages, json: false, temperature: temperature);
+    }
+  }
+
+  Future<String> _send(
+    List<AiMessage> messages, {
+    required bool json,
+    required double temperature,
+  }) async {
+    final body = <String, Object?>{
+      'model': settings.model.trim(),
+      'messages': [for (final m in messages) m.toJson()],
+      'temperature': temperature,
+      if (json) 'response_format': {'type': 'json_object'},
+    };
+    final http.Response res;
+    try {
+      res = await _http!
+          .post(
+            _endpoint,
+            headers: {
+              'Content-Type': 'application/json',
+              if (settings.hasKey)
+                'Authorization': 'Bearer ${settings.apiKey.trim()}',
+            },
+            body: jsonEncode(body),
+          )
+          .timeout(timeout);
+    } on TimeoutException {
+      throw const AiException(
+        AiErrorKind.timeout,
+        'The AI service took too long to respond. Try again.',
+      );
+    } on http.ClientException {
+      throw const AiException(
+        AiErrorKind.network,
+        'Could not reach the AI service. Check your connection and the endpoint in AI settings.',
+      );
+    } on FormatException {
+      throw const AiException(
+        AiErrorKind.badResponse,
+        'The AI endpoint address is not valid. Check AI settings.',
+      );
+    }
+
+    final status = res.statusCode;
+    if (status < 200 || status >= 300) {
+      final detail = _errorDetail(res.bodyBytes);
+      if (status == 400 &&
+          json &&
+          detail.toLowerCase().contains('response_format')) {
+        throw _FormatRejected();
+      }
+      throw _mapError(status, detail);
+    }
+
+    try {
+      return _textOf(jsonDecode(utf8.decode(res.bodyBytes)));
+    } on AiException {
+      rethrow;
+    } catch (_) {
+      throw const AiException(
+        AiErrorKind.badResponse,
+        'The AI service sent a response the app could not understand.',
+      );
+    }
+  }
+
+  Future<String> _viaServer(
+    List<AiMessage> messages, {
+    required bool json,
+    required double temperature,
+  }) async {
+    final Map<String, Object?> decoded;
+    try {
+      decoded = await _gateway!.postSlow('/api/ai/chat', {
+        'messages': [for (final m in messages) m.toJson()],
+        'temperature': temperature,
+        if (json) 'json': true,
+      }, timeout: timeout);
+    } on ApiException catch (e) {
+      throw _mapServerError(e);
+    }
+    try {
+      return _textOf(decoded);
+    } on AiException {
+      rethrow;
+    } catch (_) {
+      throw const AiException(
+        AiErrorKind.badResponse,
+        'The AI service sent a response the app could not understand.',
+      );
+    }
+  }
+
+  static AiException _mapServerError(ApiException e) {
+    if (e.network) return AiException(AiErrorKind.network, e.message);
+    return switch (e.status) {
+      401 => const AiException(AiErrorKind.auth, 'Sign in again to use AI.'),
+      429 => AiException(AiErrorKind.rateLimit, e.message),
+      503 => AiException(AiErrorKind.notConfigured, e.message),
+      504 => AiException(AiErrorKind.timeout, e.message),
+      final s? when s >= 500 => AiException(AiErrorKind.server, e.message),
+      _ => AiException(AiErrorKind.rejected, e.message),
+    };
+  }
+
+  /// The assistant's text out of a chat-completions response body.
+  static String _textOf(Object? decoded) {
+    final choices = (decoded as Map)['choices'] as List?;
+    if (choices == null || choices.isEmpty) {
+      throw const FormatException('no choices');
+    }
+    final choice = choices.first as Map;
+    final content = (choice['message'] as Map?)?['content'];
+    final text = switch (content) {
+      final String s => s,
+      final List parts =>
+        parts.map((p) => p is Map ? (p['text'] ?? '') : '').join(),
+      _ => '',
+    };
+    if (text.trim().isEmpty) {
+      final reason = choice['finish_reason'];
+      throw AiException(
+        AiErrorKind.rejected,
+        reason == 'content_filter' || reason == 'SAFETY'
+            ? 'The AI declined to process this content.'
+            : 'The AI returned an empty response. Try again.',
+      );
+    }
+    return text;
+  }
+
+  static String _errorDetail(List<int> bodyBytes) {
+    try {
+      var decoded = jsonDecode(utf8.decode(bodyBytes));
+      if (decoded is List && decoded.isNotEmpty) decoded = decoded.first;
+      if (decoded is Map) {
+        final err = decoded['error'];
+        if (err is Map && err['message'] is String)
+          return err['message']! as String;
+        if (err is String) return err;
+        if (decoded['message'] is String) return decoded['message']! as String;
+      }
+    } catch (_) {
+      // Not JSON.
+    }
+    return '';
+  }
+
+  static AiException _mapError(int status, String detail) {
+    final suffix = detail.isEmpty ? '' : ' ($detail)';
+    if (status == 401 || status == 403) {
+      return AiException(
+        AiErrorKind.auth,
+        'The AI service rejected the API key. Check it in AI settings.$suffix',
+      );
+    }
+    if (status == 404) {
+      return AiException(
+        AiErrorKind.badResponse,
+        'The AI endpoint or model was not found. Check AI settings.$suffix',
+      );
+    }
+    if (status == 429) {
+      return AiException(
+        AiErrorKind.rateLimit,
+        'Too many requests or the usage quota is used up. Wait a moment and try again.$suffix',
+      );
+    }
+    if (status >= 500) {
+      return AiException(
+        AiErrorKind.server,
+        'The AI service is having problems. Try again shortly.$suffix',
+      );
+    }
+    return AiException(
+      AiErrorKind.badResponse,
+      'The AI service refused the request (HTTP $status).$suffix',
+    );
+  }
+
+  void close() => _http?.close();
+}
+
+class _FormatRejected implements Exception {}

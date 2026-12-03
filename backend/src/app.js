@@ -1,0 +1,97 @@
+import { fileURLToPath } from 'node:url';
+import cors from 'cors';
+import express from 'express';
+import helmet from 'helmet';
+import { adminRouter } from './admin/index.js';
+import { config } from './config.js';
+import { pool } from './db.js';
+import { errorHandler, HttpError } from './http.js';
+import { legalRouter } from './legal.js';
+import { aiRouter } from './routes/ai.js';
+import { authRouter } from './routes/auth.js';
+import { classroomRouter } from './routes/classroom.js';
+import { clientErrorsRouter } from './routes/clientErrors.js';
+import { meRouter } from './routes/me.js';
+import { mountResources } from './routes/resources.js';
+import {
+  appleWebhookRouter,
+  billingPageRouter,
+  stripeWebhookRouter,
+  subscriptionRouter,
+} from './routes/subscription.js';
+import { requireAuth } from './security.js';
+
+const adminUiDir = fileURLToPath(new URL('../admin-ui/', import.meta.url));
+
+export function createApp() {
+  const app = express();
+  app.disable('x-powered-by');
+  if (config.isProd) app.set('trust proxy', 1);
+
+  app.use(
+    helmet({
+      // The default also forces https for sub-requests, which breaks http://localhost.
+      contentSecurityPolicy: {
+        useDefaults: true,
+        directives: { 'upgrade-insecure-requests': config.isProd ? [] : null },
+      },
+    }),
+  );
+  app.use(
+    cors({
+      origin: config.corsOrigins.includes('*') ? true : config.corsOrigins,
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+      allowedHeaders: ['Content-Type', 'Authorization'],
+      maxAge: 600,
+    }),
+  );
+  // Photos for the AI scan are bigger than any other body, so this route parses its own
+  // (and only after the caller is signed in).
+  app.use(
+    '/api/ai',
+    requireAuth,
+    express.json({ limit: '20mb' }),
+    (req, _res, next) => {
+      req.body ??= {};
+      next();
+    },
+    aiRouter,
+  );
+  // Stripe signs the exact bytes it sends, so its webhook gets the raw body.
+  app.use('/api/stripe', express.raw({ type: 'application/json', limit: '1mb' }), stripeWebhookRouter);
+  app.use(express.json({ limit: '5mb' }));
+  app.use((req, _res, next) => {
+    req.body ??= {}; // Express 5 leaves body undefined when none was sent
+    next();
+  });
+
+  app.get('/health', async (_req, res) => {
+    try {
+      await pool.query('SELECT 1');
+      res.json({ status: 'ok' });
+    } catch {
+      res.status(503).json({ status: 'database_unreachable' });
+    }
+  });
+
+  app.use(legalRouter());
+  app.use('/billing', billingPageRouter);
+
+  if (config.admin.enabled) {
+    // Admin panel: a static, build-free web app plus its own API with its own sign-in.
+    app.use('/admin', express.static(adminUiDir, { index: 'index.html', maxAge: config.isProd ? '5m' : 0 }));
+    app.use('/api/admin', adminRouter);
+  }
+
+  app.use('/api/auth', authRouter);
+  app.use('/api/apple', appleWebhookRouter);
+  app.use('/api/client-errors', clientErrorsRouter);
+  app.use('/api/subscription', requireAuth, subscriptionRouter);
+  app.use('/api', requireAuth, meRouter);
+  app.use('/api', requireAuth, classroomRouter);
+  mountResources(app, requireAuth);
+
+  app.use((_req, _res, next) => next(new HttpError(404, 'Route not found.', 'not_found')));
+  app.use(errorHandler);
+  return app;
+}

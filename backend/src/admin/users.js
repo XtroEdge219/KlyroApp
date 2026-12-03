@@ -1,0 +1,407 @@
+import { Router } from 'express';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
+import { query, tx } from '../db.js';
+import { badRequest, cleanEmail, HttpError, notFound } from '../http.js';
+import { exposeDevCodes, sendCodeEmail, sendInviteEmail } from '../mailer.js';
+import { describeDevice } from '../routes/me.js';
+import { createOtp, revokeAllRefreshTokens, revokeSession } from '../security.js';
+import { getView } from '../subscriptions.js';
+import {
+  containsPattern,
+  monthStartUtc,
+  optionalText,
+  pageOf,
+  pageParams,
+  PLAN_BUCKETS,
+  planBucketSql,
+  SIGN_IN,
+  uuidParam,
+} from './common.js';
+import { audit } from './auth.js';
+
+export const usersRouter = Router();
+
+const SORTS = {
+  created: 'u.created_at DESC',
+  name: 'lower(u.name) ASC, u.created_at DESC',
+  active: 'last_active_at DESC NULLS LAST',
+};
+
+const summary = (r) => ({
+  id: r.id,
+  email: r.email,
+  name: r.name,
+  role: r.role,
+  emailVerified: r.email_verified,
+  googleLinked: r.google,
+  suspended: Boolean(r.suspended_at),
+  aiBlocked: r.ai_blocked,
+  plan: r.plan,
+  hasAvatar: r.has_avatar,
+  createdAt: r.created_at.toISOString(),
+  lastActiveAt: r.last_active_at?.toISOString() ?? null,
+});
+
+const LAST_ACTIVE_SQL = `GREATEST((SELECT max(r.last_used_at) FROM refresh_tokens r WHERE r.user_id = u.id),
+                     (SELECT max(a.last_seen_at) FROM user_activity a WHERE a.user_id = u.id))`;
+const JOINED_DAYS = { '7d': 7, '30d': 30, '90d': 90 };
+const ACTIVE_WITHIN = { today: '1 day', '7d': '7 days', '30d': '30 days' };
+
+// WHERE clause (on users u LEFT JOIN subscriptions s) shared by the list, the export and the counts.
+function userFilter(req) {
+  const where = [];
+  const params = [];
+  const add = (sql, value) => {
+    params.push(value);
+    where.push(sql.replaceAll('?', `$${params.length}`));
+  };
+  const { q, role, plan, status, signin, joined, active, ids } = req.query;
+
+  if (typeof q === 'string' && q.trim()) {
+    params.push(containsPattern(q), q.trim().toLowerCase());
+    const like = '$' + (params.length - 1);
+    where.push(`(u.email ILIKE ${like} OR u.name ILIKE ${like} OR u.id::text = $${params.length})`);
+  }
+  if (role === 'student' || role === 'teacher') add('u.role = ?', role);
+  if (PLAN_BUCKETS.includes(plan)) add(`${planBucketSql()} = ?`, plan);
+  if (status === 'suspended') where.push('u.suspended_at IS NOT NULL');
+  else if (status === 'unverified') where.push('NOT u.email_verified');
+  else if (status === 'ai_blocked') where.push('u.ai_blocked');
+  else if (status === 'active') where.push('u.suspended_at IS NULL AND u.email_verified');
+  if (Object.hasOwn(SIGN_IN, signin)) where.push(SIGN_IN[signin]);
+  if (Object.hasOwn(JOINED_DAYS, joined)) add(`u.created_at >= now() - make_interval(days => ?::int)`, JOINED_DAYS[joined]);
+  if (active === 'never') where.push(`${LAST_ACTIVE_SQL} IS NULL`);
+  else if (Object.hasOwn(ACTIVE_WITHIN, active)) where.push(`${LAST_ACTIVE_SQL} >= now() - interval '${ACTIVE_WITHIN[active]}'`);
+  if (typeof ids === 'string' && ids) {
+    const list = ids
+      .split(',')
+      .map((x) => x.trim().toLowerCase())
+      .filter((x) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x))
+      .slice(0, 500);
+    add('u.id = ANY(?::uuid[])', list);
+  }
+  return { where: where.length ? `WHERE ${where.join(' AND ')}` : '', params };
+}
+
+const USER_COLUMNS = `u.id, u.email, u.name, u.role, u.email_verified, u.google_sub IS NOT NULL AS google,
+            u.suspended_at, u.ai_blocked, u.created_at, u.avatar_updated_at IS NOT NULL AS has_avatar,
+            ${planBucketSql()} AS plan, ${LAST_ACTIVE_SQL} AS last_active_at`;
+
+// GET /api/admin/users?q=&role=&plan=&status=&signin=&joined=&active=&sort=&page=&pageSize=
+usersRouter.get('/users', async (req, res) => {
+  const { where, params } = userFilter(req);
+  const paging = pageParams(req.query);
+  params.push(paging.size, paging.offset);
+  const { rows } = await query(
+    `SELECT ${USER_COLUMNS}, count(*) OVER ()::int AS total
+       FROM users u LEFT JOIN subscriptions s ON s.user_id = u.id
+      ${where}
+      ORDER BY ${SORTS[req.query.sort] ?? SORTS.created}
+      LIMIT $${params.length - 1} OFFSET $${params.length}`,
+    params,
+  );
+  res.json(pageOf(rows.map(summary), rows[0]?.total ?? 0, paging));
+});
+
+// GET /api/admin/users/summary — headline counts for the Users page (whole user base, not the current filter).
+usersRouter.get('/users/summary', async (_req, res) => {
+  const { rows } = await query(
+    `SELECT count(*)::int AS total,
+            count(*) FILTER (WHERE u.suspended_at IS NULL AND u.email_verified)::int AS active,
+            count(*) FILTER (WHERE NOT u.email_verified)::int AS unverified,
+            count(*) FILTER (WHERE u.suspended_at IS NOT NULL)::int AS suspended,
+            count(*) FILTER (WHERE u.created_at >= now() - interval '7 days')::int AS "newWeek",
+            count(*) FILTER (WHERE ${planBucketSql()} = 'max')::int AS max
+       FROM users u LEFT JOIN subscriptions s ON s.user_id = u.id`,
+  );
+  res.json(rows[0]);
+});
+
+const EXPORT_LIMIT = 5000;
+const BOM = '\uFEFF'; // lets Excel read UTF-8 names
+// A cell starting with = + - @ (or a control character) would run as a formula in a spreadsheet; a leading ' keeps it text.
+const csvCell = (v) => {
+  let t = String(v ?? '');
+  if (/^[=+\-@\t\r]/.test(t)) t = `'${t}`;
+  return `"${t.replaceAll('"', '""')}"`;
+};
+const statusOf = (r) => (r.suspended_at ? 'Suspended' : r.email_verified ? 'Active' : 'Unverified');
+
+// GET /api/admin/users/export?<same filters as the list>&ids=a,b — CSV download, audited.
+usersRouter.get('/users/export', async (req, res) => {
+  const { where, params } = userFilter(req);
+  const { rows } = await query(
+    `SELECT ${USER_COLUMNS}
+       FROM users u LEFT JOIN subscriptions s ON s.user_id = u.id
+      ${where}
+      ORDER BY ${SORTS[req.query.sort] ?? SORTS.created}
+      LIMIT ${EXPORT_LIMIT}`,
+    params,
+  );
+  const lines = [['id', 'name', 'email', 'role', 'plan', 'status', 'joined', 'last_active'].join(',')];
+  for (const r of rows) {
+    lines.push(
+      [r.id, r.name, r.email, r.role, r.plan, statusOf(r), r.created_at.toISOString(), r.last_active_at?.toISOString() ?? '']
+        .map(csvCell)
+        .join(','),
+    );
+  }
+  await audit(req, 'users.export', { type: 'users', label: `${rows.length} users`, details: { count: rows.length, selected: Boolean(req.query.ids) } });
+  res.set({
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': `attachment; filename="studybuddy-users-${new Date().toISOString().slice(0, 10)}.csv"`,
+    'Cache-Control': 'no-store',
+  });
+  res.send(BOM + lines.join('\r\n') + '\r\n');
+});
+
+const inviteLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 30,
+  keyGenerator: (req) => req.admin?.id ?? ipKeyGenerator(req.ip),
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: { message: 'Too many invitations. Try again later.', code: 'rate_limited' } },
+});
+
+// POST /api/admin/users/invite — { email, role }. Emails an invitation; no account exists until they sign up.
+usersRouter.post('/users/invite', inviteLimiter, async (req, res) => {
+  const email = cleanEmail(req.body.email);
+  const role = req.body.role === 'teacher' ? 'teacher' : 'student';
+  const { rows } = await query('SELECT 1 FROM users WHERE lower(email) = $1', [email]);
+  if (rows[0]) throw new HttpError(409, 'An account with this email already exists.', 'email_taken');
+  const delivered = await sendInviteEmail(email, { role, invitedBy: req.admin.email });
+  await audit(req, 'user.invite', { type: 'user', label: email, details: { role, delivered } });
+  res.status(201).json({ ok: true, delivered });
+});
+
+async function loadUser(id) {
+  const { rows } = await query('SELECT * FROM users WHERE id = $1', [id]);
+  if (!rows[0]) throw notFound('No such user.');
+  return rows[0];
+}
+
+const target = (u, details) => ({ type: 'user', id: u.id, label: u.email, details });
+
+// GET /api/admin/users/:id — profile, activity, plan, usage and recent history.
+usersRouter.get('/users/:id', async (req, res) => {
+  const id = uuidParam(req.params.id);
+  const user = await loadUser(id);
+  const month = monthStartUtc();
+
+  const [sessions, counts, view, usage, events, history, activity, lastCalls] = await Promise.all([
+    query(
+      `SELECT session_id, user_agent, created_at, last_used_at FROM refresh_tokens
+        WHERE user_id = $1 AND expires_at > now() ORDER BY last_used_at DESC`,
+      [id],
+    ),
+    query(
+      `SELECT (SELECT count(*)::int FROM library_docs WHERE user_id = $1) AS docs,
+              (SELECT count(*)::int FROM saved_quizzes WHERE user_id = $1) AS quizzes,
+              (SELECT count(*)::int FROM quiz_attempts WHERE user_id = $1) AS attempts,
+              (SELECT count(*)::int FROM flashcards WHERE user_id = $1) AS flashcards,
+              (SELECT count(*)::int FROM chat_messages WHERE user_id = $1) AS chats,
+              (SELECT count(*)::int FROM classes WHERE user_id = $1) AS classes,
+              (SELECT count(*)::int FROM class_members WHERE student_id = $1) AS enrolled`,
+      [id],
+    ),
+    getView(id, user.email),
+    query(
+      `SELECT count(*) FILTER (WHERE kind = 'quiz' AND NOT released)::int AS quiz,
+              count(*) FILTER (WHERE kind = 'chat')::int AS chat,
+              count(*) FILTER (WHERE kind = 'chat_error')::int AS errors,
+              COALESCE(sum(COALESCE(prompt_tokens, 0) + COALESCE(completion_tokens, 0)), 0)::bigint AS tokens
+         FROM ai_usage_events WHERE user_id = $1 AND created_at >= $2`,
+      [id, month],
+    ),
+    query(
+      `SELECT id, source, type, subtype, created_at FROM subscription_events
+        WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 15`,
+      [id],
+    ),
+    query(
+      `SELECT id, admin_email, action, details, created_at FROM admin_audit_log
+        WHERE target_type = 'user' AND target_id = $1 ORDER BY created_at DESC, id DESC LIMIT 15`,
+      [id],
+    ),
+    query(
+      `SELECT count(*) FILTER (WHERE day >= (now() AT TIME ZONE 'utc')::date - 6)::int AS week,
+              count(*) FILTER (WHERE day >= (now() AT TIME ZONE 'utc')::date - 29)::int AS month,
+              count(*)::int AS total, to_char(min(day), 'YYYY-MM-DD') AS first_day, max(last_seen_at) AS last_seen_at
+         FROM user_activity WHERE user_id = $1`,
+      [id],
+    ),
+    query(
+      `SELECT kind, model, prompt_tokens, completion_tokens, latency_ms, error_code, created_at
+         FROM ai_usage_events WHERE user_id = $1 AND kind IN ('chat','chat_error')
+        ORDER BY created_at DESC, id DESC LIMIT 5`,
+      [id],
+    ),
+  ]);
+
+  const c = counts.rows[0];
+  res.json({
+    user: {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      emailVerified: user.email_verified,
+      googleLinked: Boolean(user.google_sub),
+      hasPassword: Boolean(user.password_hash),
+      institution: user.institution,
+      affiliation: user.affiliation,
+      studyGoal: user.study_goal,
+      subjects: user.subjects,
+      hasAvatar: Boolean(user.avatar_updated_at),
+      createdAt: user.created_at.toISOString(),
+      suspended: Boolean(user.suspended_at),
+      suspendedAt: user.suspended_at?.toISOString() ?? null,
+      suspendedReason: user.suspended_reason,
+      aiBlocked: user.ai_blocked,
+      locked: Boolean(user.locked_until && user.locked_until > new Date()),
+      failedLogins: user.failed_logins,
+    },
+    content: c,
+    activity: {
+      daysThisWeek: activity.rows[0].week,
+      daysThisMonth: activity.rows[0].month,
+      daysTotal: activity.rows[0].total,
+      trackedSince: activity.rows[0].first_day,
+      lastSeenAt: activity.rows[0].last_seen_at?.toISOString() ?? null,
+    },
+    sessions: sessions.rows.map((s) => ({
+      id: s.session_id,
+      device: describeDevice(s.user_agent),
+      createdAt: s.created_at.toISOString(),
+      lastUsedAt: s.last_used_at.toISOString(),
+    })),
+    subscription: {
+      plan: view.plan,
+      status: view.status,
+      source: view.source,
+      expiresAt: view.subscription.expiresAt,
+      autoRenew: view.subscription.autoRenew,
+      environment: view.subscription.environment,
+      productId: view.subscription.productId,
+      pendingPlan: view.subscription.pendingPlan,
+      adminGranted: view.subscription.environment === 'admin',
+      trial: view.trial,
+      limits: view.limits,
+    },
+    ai: {
+      quizUsed: usage.rows[0].quiz,
+      quizLimit: view.limits.aiQuizzesPerMonth,
+      chatCalls: usage.rows[0].chat,
+      errors: usage.rows[0].errors,
+      tokens: Number(usage.rows[0].tokens),
+      recent: lastCalls.rows.map((r) => ({
+        ok: r.kind === 'chat',
+        model: r.model,
+        tokens: r.prompt_tokens === null && r.completion_tokens === null ? null : (r.prompt_tokens ?? 0) + (r.completion_tokens ?? 0),
+        latencyMs: r.latency_ms,
+        errorCode: r.error_code,
+        at: r.created_at.toISOString(),
+      })),
+      resetsAt: view.usage.resetsAt,
+    },
+    subscriptionEvents: events.rows.map((e) => ({
+      id: e.id,
+      source: e.source,
+      type: e.type,
+      subtype: e.subtype,
+      at: e.created_at.toISOString(),
+    })),
+    history: history.rows.map((h) => ({
+      id: h.id,
+      admin: h.admin_email,
+      action: h.action,
+      details: h.details,
+      at: h.created_at.toISOString(),
+    })),
+  });
+});
+
+// POST /api/admin/users/:id/send-reset — emails the user a password-reset code (same flow as "Forgot password").
+usersRouter.post('/users/:id/send-reset', async (req, res) => {
+  const user = await loadUser(uuidParam(req.params.id));
+  if (!user.email_verified) throw new HttpError(409, 'This email address is not verified yet, so a reset code can’t be sent.', 'email_unverified');
+  const code = await createOtp(user.id, 'reset_password');
+  await sendCodeEmail(user.email, { code, purpose: 'reset_password' });
+  await audit(req, 'user.send_reset', target(user));
+  res.json({ ok: true, ...(exposeDevCodes ? { devCode: code } : {}) });
+});
+
+// POST /api/admin/users/:id/suspend — { reason? }. Signs the user out everywhere.
+usersRouter.post('/users/:id/suspend', async (req, res) => {
+  const id = uuidParam(req.params.id);
+  const reason = optionalText(req.body.reason, 'Reason', 300);
+  await tx(async (db) => {
+    const { rows } = await db.query(
+      `UPDATE users SET suspended_at = now(), suspended_reason = $2, updated_at = now()
+        WHERE id = $1 AND suspended_at IS NULL RETURNING id, email`,
+      [id, reason],
+    );
+    if (!rows[0]) {
+      await loadUser(id); // 404 when missing
+      throw new HttpError(409, 'This account is already suspended.', 'already_suspended');
+    }
+    await db.query('DELETE FROM refresh_tokens WHERE user_id = $1', [id]);
+    await audit(req, 'user.suspend', target(rows[0], { reason }), db);
+  });
+  res.json({ ok: true });
+});
+
+// POST /api/admin/users/:id/unsuspend
+usersRouter.post('/users/:id/unsuspend', async (req, res) => {
+  const id = uuidParam(req.params.id);
+  const { rows } = await query(
+    `UPDATE users SET suspended_at = NULL, suspended_reason = '', updated_at = now()
+      WHERE id = $1 AND suspended_at IS NOT NULL RETURNING id, email`,
+    [id],
+  );
+  if (!rows[0]) {
+    await loadUser(id);
+    throw new HttpError(409, 'This account is not suspended.', 'not_suspended');
+  }
+  await audit(req, 'user.unsuspend', target(rows[0]));
+  res.json({ ok: true });
+});
+
+// POST /api/admin/users/:id/unlock — clears the wrong-password lock.
+usersRouter.post('/users/:id/unlock', async (req, res) => {
+  const user = await loadUser(uuidParam(req.params.id));
+  await query('UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = $1', [user.id]);
+  await audit(req, 'user.unlock', target(user));
+  res.json({ ok: true });
+});
+
+// POST /api/admin/users/:id/revoke-sessions — signs the user out of every device.
+usersRouter.post('/users/:id/revoke-sessions', async (req, res) => {
+  const user = await loadUser(uuidParam(req.params.id));
+  await revokeAllRefreshTokens(user.id);
+  await audit(req, 'user.revoke_sessions', target(user));
+  res.json({ ok: true });
+});
+
+// DELETE /api/admin/users/:id/sessions/:sid — signs one device out.
+usersRouter.delete('/users/:id/sessions/:sid', async (req, res) => {
+  const user = await loadUser(uuidParam(req.params.id));
+  const { rowCount } = await revokeSession(user.id, uuidParam(req.params.sid));
+  if (!rowCount) throw notFound('That session is already gone.');
+  await audit(req, 'user.revoke_session', target(user, { sessionId: req.params.sid }));
+  res.json({ ok: true });
+});
+
+// DELETE /api/admin/users/:id — { confirmEmail }. Removes the account and all its data.
+usersRouter.delete('/users/:id', async (req, res) => {
+  const user = await loadUser(uuidParam(req.params.id));
+  if (String(req.body?.confirmEmail ?? '').trim().toLowerCase() !== user.email.toLowerCase()) {
+    throw badRequest('Type the account’s email to confirm deleting it.', 'confirm_mismatch');
+  }
+  await tx(async (db) => {
+    await db.query('DELETE FROM users WHERE id = $1', [user.id]); // cascades to all data
+    await audit(req, 'user.delete', target(user, { role: user.role }), db);
+  });
+  res.json({ ok: true });
+});

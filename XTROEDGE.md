@@ -1,0 +1,292 @@
+# StudyBuddy — project notes
+
+## Repo layout
+The Flutter app lives in `frontend/`, the API in `backend/`. Paths in these notes such as `lib/…`, `test/…` and `pubspec.yaml`
+are relative to `frontend/`; run all `flutter`/`dart` commands from there (e.g. the snapshot command under Tooling).
+
+## AI quiz (upload PDF/image → MCQs)
+Entry: Practice tab → "Quiz from my files" (`lib/screens/student/ai_quiz/`).
+
+Pipeline (`lib/core/services/quiz/`): validate file (extension + magic bytes + size) →
+extract text (PDF text layer via Syncfusion; images via vision-model OCR) → generate MCQs
+(OpenAI-compatible chat completions; offline cloze fallback for PDFs) → play → results → save/retake/regenerate.
+
+- **Built-in AI is the default** for signed-in server accounts: `AiClient.builtIn(api)` posts to `/api/ai/chat` (server holds the key; set
+  `AI_API_KEY` in `backend/.env`). `QuizServices.usesBuiltIn` / `aiReady` / `aiAvailable` decide; no popup or setup is shown.
+- Custom model (BYOK) is opt-in: Profile › Settings › Advanced › "Custom AI model" (`CustomAiRow`, `ai_settings_sheet.dart`;
+  `AiSettingsController.useCustom`, key `ai_use_custom`). Gemini / OpenAI / Local presets, any OpenAI-compatible base URL, key stored
+  on-device. Offline demo (no account) shows the fields directly. Older saved keys migrate to custom = on. Student settings only.
+- DI: `QuizServicesScope` (above `CupertinoApp`). Tests inject a fake picker and `pipelineOverride`.
+- Saved quizzes: `AppState.savedQuizzes`, key `saved_quizzes_v1`.
+- Limits: PDF 20 MB, image 10 MB, 5 files; pdf/png/jpg/jpeg/webp (HEIC rejected). 28k chars sent to the model.
+- Scanned PDFs have no text layer: upload them as images instead.
+
+## Tooling (Windows)
+`flutter.bat` can hang on its lock file; run the snapshot directly:
+`dart.exe --packages=<sdk>/packages/flutter_tools/.dart_tool/package_config.json <sdk>/bin/cache/flutter_tools.snapshot --no-version-check <args>`
+with `FLUTTER_ROOT` set.
+
+Tests: `test/quiz_services_test.dart` (services), `test/ai_quiz_flow_test.dart` (UI flow).
+
+## Design system (Liquid Glass + dark mode)
+- `lib/core/widgets/glass.dart`: `AppBackdrop`, `GlassSurface` (blur + saturation lift, specular rim, layered shadow;
+  `borderRadius` for uneven corners), `GlassTabBar`, `GlassScaffold`, `GlassSwitch`, `GlassBackButton`.
+- Colours: `AppColors` neutrals/glass/semantic backgrounds are getters resolved against `AppColors.dark`; brand colours
+  are `const`. Never hard-code light-only colours — use `AppColors.ink*`, `errorText`, `sheetFill`, `glass*` tokens.
+- Appearance: `AppSettings.appearance` (system/light/dark) is set via `AppearanceRow` (student + teacher settings) and
+  persisted under `appearance_v1`. `main.dart` flips `AppColors.dark` and calls `reassembleApplication()` so const
+  subtrees rebuild. Dev deep link: `/?step=main&role=student&appearance=dark`.
+- Because colour getters are not const, don't put `AppColors.<neutral>` inside `const` widgets.
+
+## Backend + sync (`backend/`)
+Express 5 + Neon Postgres API; see `backend/README.md`. Run: `cd backend && npm run migrate && npm run dev`; tests: `npm test`
+(hits the DB in `backend/.env`, gitignored).
+
+- Flutter side: `lib/core/services/api/` — `ApiClient` (bearer + single-flight refresh), `codec.dart` (model↔JSON),
+  `AuthBackend` (`RemoteAuthBackend` in the real app; `DemoAuthBackend` default in tests/catalog so no network is touched).
+- `StudyBuddyApp(api: ApiClient())` = server mode; `StudyBuddyApp()` = offline demo (used by tests). `--dart-define=API_BASE_URL=...`.
+- `AppState` mutations mirror to the server through an ordered fire-and-forget queue (`_sync`, retries, `syncError` → red banner).
+  Client generates ids (`newId`); server upserts with `PUT /api/<resource>/:id`. Sign-in loads `/api/bootstrap`.
+- Dev mode (no SMTP): register/forgot responses carry `devCode`; the verify screen shows it.
+- A `Stack` in `main.dart` builder must be `StackFit.expand` (all-positioned stacks collapse to 0 height).
+
+## Authorization (server accounts)
+Details in `backend/README.md`. Role is fixed at sign-up (`switchRole` is a no-op when `isRemote`; the Switch rows are hidden).
+Teacher classes get a server-issued join code (`ClassRoom.joinCode`, adopted from the PUT response); students join with it.
+`lib/screens/shared/account_access_screens.dart`: `MyClassesScreen` (student), `ClassAccessScreen` (teacher, from the class ⋯ menu),
+`SecurityScreen` (devices, password, delete account). These rows only show when `state.isRemote`. Tests: `test/account_access_test.dart`
+(fake server via `MockClient`) and `backend/test/authz.test.js`.
+
+## Profile picture
+Tap the avatar (`ProfileAvatar` in `lib/screens/shared/profile_photo.dart`) → viewer sheet with upload-from-device / remove.
+`lib/core/services/avatar_service.dart`: `AvatarPicker.instance` (swappable; tests use a fake), `prepareAvatar` centre-crops to a
+square PNG ≤512 px and under the server's 1 MB cap. `AppState.setAvatar` uploads first, so a failed upload keeps the old photo;
+offline demo mode keeps it in memory only; `signOut` clears it. Other people's pictures: `MemberAvatar` / `AppState.userAvatar`
+(cached per `userId@version`). Endpoints in `backend/README.md`. Tests: `test/profile_photo_test.dart`, `backend/test/avatar.test.js`.
+
+## Subscriptions (Free / Pro / Max)
+Server is authoritative; backend details and App Store Connect setup are in `backend/README.md`. Plan limits: `backend/src/plans.json`
+mirrored by `lib/core/services/subscription/plan_catalog.dart` (`test/subscription_controller_test.dart` fails if they drift).
+- `lib/core/services/subscription/`: `subscription_models.dart` (`SubscriptionInfo.resolve(now)` expires access locally at the
+  boundary), `subscription_backend.dart` (`RemoteSubscriptionBackend`; `LocalSubscriptionBackend` for demo/tests, `preview:` fakes a
+  plan), `store_gateway.dart` (`AppleStoreGateway` = StoreKit 2 via `in_app_purchase`; `UnavailableStoreGateway` off iOS),
+  `subscription_controller.dart` (trial, purchase → server verify → `finish`, restore, quota reserve/release, boundary timer).
+  `AppState.subscription` owns one; `SubscriptionController.preview(PlanId.x)` in tests.
+- A purchase is only finished with Apple after the server verified it; failures leave it queued for redelivery.
+- Billing periods: Pro/Max each have a monthly and a yearly product ($3/$30, $5/$50; yearly saves 17%). `BillingPeriod` in `plan_catalog.dart`;
+  `purchase(plan, period:)`, `priceFor(plan, period)`, `SubscriptionInfo.billing`. The paywall's Monthly/Yearly toggle defaults to how the user
+  pays now; holding the same plan on the other period shows "Switch to yearly billing". Both products must exist in App Store Connect (see README).
+- UI: `lib/screens/shared/subscription_screens.dart` — `showPaywall`, `showUpgradePrompt`, `PaywallScreen`, `UsageMeter`,
+  `SubscriptionSettingsRow` (Profile/Settings), `TrialEndedPromptHost` (wraps the signed-in shell, prompts once per trial end).
+- Gating: quiz setup (question cap, Hard, upload limits via `UploadLimits.fromPlanLimits`), generating screen (reserve ticket, released on
+  failure), results (save cap, regenerate). Client checks are UX only; the server re-checks on reserve and on saving quizzes.
+- Card payments (Stripe Checkout) for web/non-iOS; iOS stays App Store only. Server: `backend/src/stripeBilling.js` (see `backend/README.md`,
+  "Card payments"); needs `STRIPE_SECRET_KEY` + `STRIPE_WEBHOOK_SECRET`. Client: `SubscriptionController.canPayByCard` (server reports
+  `payments.stripe`), `_purchaseByCard` saves the checkout session id (`card_checkout_pending_v1`) then opens Stripe (same tab on web);
+  `confirmCheckout()` runs on `attach()` and app resume (`TrialEndedPromptHost`) and emits `checkoutResults`. Card subscribers cancel/resume
+  in-app (`setCardRenewal`) and `manage()` opens the Stripe portal. Fakes for tests: `test/fake_card_payments.dart` (mixin),
+  `test/subscription_card_test.dart`. Real Stripe is untested without keys.
+- Cancel/Manage (Apple subscribers) open Apple's subscriptions page (Apple does not allow in-app cancellation). Off iOS the paywall is read-only
+  ("Subscribe on iPhone").
+- Tests: `test/subscription_controller_test.dart`, `test/subscription_ui_test.dart`, gating in `test/ai_quiz_flow_test.dart`,
+  `backend/test/subscription.test.js`. Real StoreKit/sandbox purchases need a device or simulator with a sandbox Apple ID.
+- Open items before release: real Terms/Privacy URLs (currently in-app summaries), no ad system exists (`adFree` is a flag only).
+
+## Add material (library upload)
+`lib/screens/student/student_library_and_upload.dart` (`UploadMaterialScreen`, `ProcessingStatesScreen`). Three sources: files
+(PDF/photo, several at once), pasted text, web link. Ingestion is `lib/core/services/library/material_ingest.dart`
+(`MaterialIngestor`: files reuse the quiz extractor via `QuizServices`; `fromUrl` fetches + `HtmlText.parse`; `MaterialException` messages are
+user-safe). Title/subject autofill until the user edits them (`StudyAi.guessSubjectScored` needs a clear winner, else asks).
+- Text is stored on `LibraryDoc.content` (first 12,000 chars; server column `library_docs.content`, API cap 12,000) and chat/flashcards
+  answer from it (`StudyAi.bestPassages`, page citations). Older docs without content fall back to the topic-based answers.
+- Limits: `maxLibraryDocs` 10/100/300 (plans.json ↔ plan_catalog.dart; server `assertCanAddDoc` returns 402 `plan_limit`); files per add
+  = plan `maxFiles` capped by `AppState.libraryRoom`. Duplicate check: `AppState.findDuplicateDoc` (title or identical text) → "Add anyway".
+- Link fetch fails on Flutter web (CORS) — shows an honest message; works on mobile. Image OCR needs the AI key (AI settings).
+- 4th source **Scan**: `ScanCamera` (`core/services/library/scan_camera.dart`, `image_picker`; `QuizServices.camera`, swappable in tests)
+  takes up to 10 pages, each read by vision OCR (uses the built-in AI; shows "AI scan is ready", never opens a setup popup — when no AI is available it toasts a pointer to Settings › Advanced), merged into ONE item by `MaterialIngestor.fromScans`.
+  iOS needs `NSCameraUsageDescription` / `NSPhotoLibraryUsageDescription` (set in `ios/Runner/Info.plist`). Web falls back to a photo chooser.
+- **Auto generate** switches (Summary on, Flashcards on, Practice Quiz off): flashcards go straight to the deck; Practice Quiz only for one item
+  with a subject that has a question bank, and makes "Start practice quiz" the main CTA on `ProcessingStatesScreen` (`flashcardsAdded`, `practiceQuiz`).
+- Library meter shows an **Upgrade** pill on Free (always) and "See plans" on paid plans when nearly full.
+- Not built: crop/edge detection for scans, folders/tags. Tests: `test/library_upload_test.dart`, `backend/test/subscription.test.js`.
+
+## Solver tab
+`lib/screens/student/student_solver_and_mcqs.dart` (`SolveProblemInputScreen`, `ProblemSolutionScreen`), engine `lib/core/services/math_solver.dart`
+(offline, deterministic), AI helper `lib/core/services/solver/ai_solver.dart`.
+- Input: paged symbol keypad (`_MathKeypad`: 33 keys the engine parses, swipe or ">" (wraps to page 1), page dots below, delete pinned;
+  keys per page adapt to width via `_minKey` — 7 at 390pt → 5 pages, 5 at 320pt → 7 pages), a Paste button inside the field (becomes Clear once there is text),
+  a labelled "Scan photo" pill, history (empty state card "No solved problems yet" with the `HistoryArt` notebook illustration, `lib/core/widgets/history_art.dart`;
+  `AppEmptyState` takes `art:` instead of `icon:`). A white ← Back (`GlassBackButton(icon:, color:)`) returns to Home via `TabNav` and only shows inside the tab shell. Scan = pick image → `AiSolver.transcribe`
+  (vision model via `QuizServices.buildAiClient()`; null when AI is not configured → "Set up AI first" prompt). PDFs are refused.
+- History: `MathSolver.recentProblems`, persisted under `solver_history_v1` (max 20, `loadHistory/forget/clearHistory`).
+- Unsupported problems get "Solve with AI" (`AiSolver.solve` → JSON → `SolveResult(byAi: true)`). AI results are labelled, cannot be
+  auto-checked (no "Check my answer", no "Practice similar") and are not added to history. Key is on-device like the quiz AI.
+- Solution page: "One at a time" mode reveals steps and the answer on demand.
+- Tests: `test/solver_features_test.dart`, `test/student_solver_mcq_test.dart`.
+
+## Loaders
+`lib/core/widgets/app_loader.dart`: `AppSpinner` (brand-green arc, `size`/`color`; pulses instead of rotating with reduced motion),
+`AppLoader` (centred spinner + optional caption, for lists/cards), `AppLoadingScreen` (full screen, used by `_RootGate` while a session
+restores; matches the HTML boot screen in `web/index.html`, which has its own CSS spinner). Never use `CupertinoActivityIndicator` directly.
+Test: `test/app_loader_test.dart`.
+
+## Onboarding → account → free-trial flow
+Welcome → Role → Personalization (studies) → Permissions → `SignUpScreen` / `VerifyCodeScreen` (or Google) → `TrialOfferScreen` → Home.
+Questions come first and nothing is created until sign-up; the trial is tied to the account, so reinstalls/new phones never re-offer it.
+- `completeSignUp(context, OnboardingData, {account})` (`onboarding_screens.dart`) is the single exit from sign-up: it applies the answers
+  (`OnboardingData.applyTo(profile)` for server accounts, pushed with `pushProfile: true`) and calls `signIn(..., newAccount: true)`.
+- `AppState.trialOfferPending` (set by `signIn(newAccount: true)`, cleared by `dismissTrialOffer`, sign-out, session expiry, bootstrap failure).
+  `_RootGate` shows `AppLoadingScreen` until the subscription loads, then `TrialOfferScreen` only if `subscription.canStartTrial`; otherwise it dismisses.
+- `TrialOfferScreen` (`subscription_screens.dart`): "Start my N-day free trial" (`startTrial`), "Continue with the Free plan", Already purchased? (restore),
+  Terms/Privacy. No yearly plan: only monthly Pro/Max products exist. Existing-account sign-in never shows it.
+- Tests: `test/trial_offer_flow_test.dart`, `test/auth_screens_test.dart`.
+
+## Google sign-in
+Server-verified ID token flow; details + Cloud Console setup in `backend/README.md` ("Sign in with Google").
+- Build config: `--dart-define=GOOGLE_CLIENT_ID=<web client id>` (+ `GOOGLE_IOS_CLIENT_ID` on iOS); backend env `GOOGLE_CLIENT_IDS`. Without them
+  the button shows "isn't available yet" in server mode. In offline demo mode (`!auth.isRemote`) both social buttons stay simulated.
+- `lib/core/services/auth/google_auth.dart`: `GoogleAuth.instance` (swappable, tests set a fake) wraps `google_sign_in` v7. Web can't call `authenticate()`:
+  it must show Google's rendered button (`google_web_button*.dart`, conditional import) and tokens arrive on `GoogleAuth.idTokens`.
+- UI: `_SocialButtons` in `auth_screens.dart` → `AuthBackend.signInWithGoogle(idToken, {role})`; 409 `role_required` opens a student/teacher sheet and retries
+  (shared `_finishSocial(provider, signIn)` also serves Apple).
+- Google-only accounts: `UserProfile.hasPassword == false` → Security page hides "Change password" (they add one via Forgot password) and
+  account deletion asks for the account email (`confirmEmail`) instead of a password.
+- Tests: `test/google_signin_test.dart`, passwordless case in `test/account_access_test.dart`, `backend/test/google.test.js`. Real Google login needs real client ids (not testable offline).
+- Tooling: `C:\flutter\bin\cache\lockfile` may be unwritable here; `H:\flutter_sdk` works with the same snapshot command (`FLUTTER_ROOT=H:/flutter_sdk`).
+- Dev setup done (2026-12-02): Cloud project "My First Project", Web client "StudyBuddy Web" (origins `http://localhost:8099` + `http://localhost`); its id is in
+  `backend/.env` `GOOGLE_CLIENT_IDS` and passed as `--dart-define=GOOGLE_CLIENT_ID` when building `frontend/build/web` (served on :8099). Consent screen is in
+  Testing mode, so only listed test users can sign in. iOS/Android clients are not created yet.
+
+## Student subjects (select / add / rename / remove)
+A subject is just a name stored on `UserProfile.subjects` (synced via `PATCH /api/me`; backend `cleanSubjects` trims, collapses spaces, drops
+case-insensitive duplicates, max 30 × 80 chars; no migration). Rules + 18 suggestions: `lib/core/data/subject_catalog.dart` (`SubjectCatalog`: max 30,
+40 chars client-side, `mixed/all/other` reserved, `hasBank`).
+- `AppState` ("Student: subjects"): `mySubjects`, `studySubjects` (own list, else the 4 bank subjects so new accounts/tests still work), `addSubject`,
+  `renameSubject` (also re-files `LibraryDoc`s via `setDocSubject` and saved-quiz questions), `removeSubject` (library items keep their label),
+  `ensureSubject` (student only; adds a subject typed during upload), `practicePoolFor` = offline bank + questions from saved quizzes of that subject.
+- UI: `lib/screens/student/subjects_screen.dart` — `SubjectsScreen` (Profile › Study › My subjects; tap a row → Practice / Rename / Remove),
+  `promptAddSubject`, `pickSubject`, `showSubjectNameSheet` (used by onboarding too), `startSubjectPractice` (honest alert when a custom subject has no
+  questions; caps the count at the pool size when there is no bank).
+- Wired into: Practice tab chips (+ "Manage", "Add"), Mock test chips ("Add"), library upload chips (typed "Other" subjects join the list), library row menu
+  ("Change subject"), onboarding "Add" chip. The "Add" chips use `plus_circle` on purpose — stepper tests find `CupertinoIcons.plus`.
+- Subjects outside the bank (`SubjectCatalog.hasBank` false) are studied from the student's own material (library docs, "Quiz from my files").
+- Tests: `test/subjects_test.dart`, `backend/test/api.test.js` ("subjects: custom names…"). Flaky in the full run but green alone: `subscription_card_test.dart`
+  ("Pro and Max can be bought…" once hung 10 min) and `subscription_controller_test.dart` ("a wrong device clock…", clock-dependent).
+
+## Mock test
+`lib/screens/student/student_tests_and_profile.dart` (`CreateTestScreen`, `TestConfig`, `TestInstructionsScreen`, `TestTakingScreen`).
+- Subject chips include **Mixed** (all subjects). **Question source**: Offline Bank / My Files (questions from `AppState.savedQuizzes`;
+  Continue is disabled with none, and a files-only test is capped at what is saved) / Mixed (half from files, rest from the bank).
+- **Exam options**: auto-submit on timeout (off → clock stops at 00:00, toast, student submits), show explanations after test,
+  negative marking (−0.25 per wrong answer, skipped is free).
+- `QuizAttempt.negativeMarking` / `hideExplanations` are stored with the attempt (backend columns `negative_marking`,
+  `hide_explanations`; run `npm run migrate`). `QuizAttempt.score`/`percent` apply the penalty (percent floors at 0); the results screen
+  shows "Score x of n"; the review hides the explanation box when it was switched off.
+- **Instructions** (`TestInstructionsScreen`, stateful): each rule row has a right-hand checkbox (`_RuleBox`); the master "I read and understand
+  the test rules" row ticks/unticks all rules, ticking every rule ticks it, and **Start test stays disabled until all are ticked**. A "Grading
+  scheme" row (+1 / −0.25 / 0, info alert) follows the config. Bottom bar: Go Back · "N Qs • Xm" · Start test (`AppButton.iconAfter`);
+  below 360 px the summary moves above two equal buttons. Tests tap the master row first (`_agree` in the test file).
+- Tests: `test/student_tests_profile_test.dart`, `backend/test/api.test.js`.
+
+## Question screens (mock test + practice)
+`lib/core/widgets/question_card.dart`: `QuestionCard` (raised white card: topic/difficulty pills, read-aloud speaker, question text; stops reading when
+the question changes or the screen closes) and `QuestionNavBar` (floating bar: round Back, "2 / 10", green Next/Submit pill). Mock test
+(`TestTakingScreen`) uses both; `McqPracticeScreen` uses the card (keeps Check answer / Next question). A selected option keeps its letter in a green badge.
+Read aloud = `lib/core/services/speech_service.dart` (`SpeechService.instance`, `flutter_tts`; tests swap in a fake, web uses speechSynthesis).
+Tests: `test/student_tests_profile_test.dart` ("Test taking" group).
+Close buttons on both screens are `GlassBackButton(icon: xmark, label: 'Close …')` (round). Action bars: Instructions uses one glass pill holding
+`_BarPill` Go Back / "10 Qs • 15m" / green Start test; the Practice tab uses `_StartPracticeBar` (green gradient pill, "START PRACTICE" + white
+"10 Qs • Mixed ▶" chip; semantics label stays "Start practice · N questions" — tests find it by label, not text).
+
+## Admin panel (web, `backend/admin-ui` + `backend/src/admin`)
+Separate from the Flutter app: static vanilla-ES-module UI served at `/admin` (no build step) over `/api/admin/*`. Setup, security model and
+endpoints are in `backend/README.md` ("Admin panel"). Create an admin with `npm run admin:create -- --email … --name …`; `ADMIN_PANEL=false` removes it.
+- Admins are their own table (`admins`), JWT `{typ:'admin', tv}` 8 h, re-checked in the DB each request (`requireAdmin`); logout/password change bump `token_version`.
+  Token lives in sessionStorage. Errors are `{error:{message, code}}`; 401 `admin_session_expired` sends the UI back to sign-in.
+- Server routes: `src/admin/{auth,stats,users,subscriptions,ai,announcements,audit,common,index}.js`. Every mutation writes `admin_audit_log` (`audit.js`).
+- App-side effects: `users.suspended_at` blocks sign-in (403 `account_suspended`) and revokes refresh tokens; `users.ai_blocked` → 403 `ai_blocked` on `/api/ai/chat`.
+  Admin plan grant = subscription row with `environment='admin'`, `auto_renew=false`. Announcements insert `notifications` rows `adm-<id>` (verified, non-suspended users).
+  The Flutter app has no special copy yet for `account_suspended` / `ai_blocked` (shows the server message).
+- UI (`admin-ui/`): `js/app.js` shell + hash router (`#/users/:id?…`), `js/pages/*` (each exports `page({query, params})`), `js/components.js` (dialogs, tables, `asyncRegion`),
+  `js/charts.js` (SVG bar charts with table toggle, keyboard and tooltip), `styles.css` tokens (light/dark via `html[data-theme]`, set by blocking `js/theme.js`).
+  Render with `h()`/`textContent` only (never innerHTML with data); SVG colours via `el.style.fill` (CSP).
+- Usage (`src/admin/usage.js`, `user_activity` written by `touchActivity` in `requireAuth`, 5-min throttle) and AI settings (`src/settings.js`, `src/aiProvider.js`,
+  `src/admin/settings.js`): `.env` is the default, panel overrides live in `app_settings` key `ai` (merged per field, key AES-256-GCM via `SETTINGS_ENCRYPTION_KEY`,
+  never returned/audited, 15 s cache). `routes/ai.js` reads `getAiConfig()`. Plan control: `POST /users/:id/subscription/set` (409 `has_subscription` for Apple payers); UI `pages/planDialog.js`.
+- Tests: `backend/test/admin.test.js`. Tests preload `test/env.mjs` (blanks `SMTP_HOST`); single file: `node --import ./test/env.mjs --test test/<file>`. They hit the real DB in `backend/.env`.
+- Not built: 2FA, IP allowlist, admin management in the UI, chat-row retention in `ai_usage_events`.
+
+## Sign in with Apple
+Backend in `backend/README.md` ("Sign in with Apple"): `POST /api/auth/apple {identityToken, nonce, name?, role?}`, same `role_required` flow as Google.
+- `lib/core/services/auth/apple_auth.dart`: `AppleAuth.instance` (swappable) wraps `sign_in_with_apple`; only iOS/macOS (`isAvailable`), elsewhere the button
+  explains it. A random nonce is generated per attempt, its SHA-256 goes to Apple, the raw nonce goes to our server. Cancelling returns null.
+- `ios/Runner/Runner.entitlements` (`com.apple.developer.applesignin`) is referenced from all three Runner build configs; the App ID needs the capability.
+- Not done: revoking the Apple token on account deletion (needs a .p8 key + Apple `/auth/revoke`). Not testable offline.
+- Tests: `test/apple_signin_test.dart`, `backend/test/apple-signin.test.js`.
+
+## Class assignments (teacher → student)
+A teacher marks an exam assigned to a class (`exams` resource; server `routes/classroom.js` `assertAssignable` / `notifyAssigned`, due date optional).
+Students see "Assigned to you" (`lib/screens/student/assigned_tests_screens.dart`: `AssignmentRow`, `openAssignment`, taking via the mock-test engine,
+`AssignedResultScreen`). Marks are graded **by the server**; the answer key is revealed after the due date (immediately when none); error code
+`assignment_closed` once it has passed. Client side: `lib/core/services/classroom/assignments.dart`, `AppState.refreshAssignments`.
+Tests: `test/assignments_test.dart`, `backend/test/assignments.test.js`.
+
+## Study chat (AI + retrieval)
+`lib/core/services/study_chat_ai.dart` (`StudyChatResult.usedAi`): retrieves passages from `LibraryDoc.content` (`StudyAi.bestPassages`), asks the model through
+`QuizServices.buildAiClient()` / the built-in `/api/ai/chat`, and falls back to the offline `StudyAi` "Demo AI" (with the failure reason) when AI is off or fails.
+Server limits: per-minute limiter plus a **per-plan daily AI quota** (`plans.json` ↔ `plan_catalog.dart`, `assertDailyAllowance` in `routes/ai.js`, counts
+`ai_usage_events` kinds chat/quiz; 429 with a readable message). Needs `AI_API_KEY` in `backend/.env` (or the admin AI settings).
+Tests: `test/study_chat_ai_test.dart`, `backend/test/ai.test.js`.
+
+## Question bank, flashcards (SRS), reminders
+- Bank: `lib/core/data/question_bank*.dart` — 424 questions across Physics / Maths / Biology / CS, tagged topic + difficulty (`test/question_bank_test.dart`
+  checks counts, duplicates and answer indices).
+- Flashcards: `lib/core/services/srs.dart` (trimmed SM-2; Again/Hard/Good/Easy → `dueAt`, `interval`, `ease`, synced). Review screen in
+  `student_tests_and_profile.dart` (tap to flip, swipe right = Good, left = Again, buttons preview the next interval). Tests: `test/srs_test.dart`.
+- Reminders: `lib/core/services/reminders/` — `ReminderPlan` builds notifications (streak at risk, due cards, assignment due), `ReminderService` wraps
+  `flutter_local_notifications` (`supported` is false on web/desktop), `reminder_permission.dart` asks the OS. Tests install `fake_reminders.dart` via
+  `test/flutter_test_config.dart`. Users who chose notifications during onboarding before this shipped must toggle "Study reminders" once to grant OS permission.
+  Real delivery is unverified on a device.
+
+## Teacher scan = preview
+`teacher_omr_and_grading.dart`: scanning is labelled **Preview** (deterministic sample results, `exam_sets.dart`). For server accounts it is blocked with an
+explanation so fake marks can't reach real students. Real OMR (bubble detection) is not built.
+
+## Legal pages and crash reports
+- `backend/src/legal.js` serves `/terms` and `/privacy` (draft text — **needs legal review**; set `LEGAL_COMPANY`, `LEGAL_CONTACT_EMAIL`). The app links to them via
+  `AppState.legalUri` / `lib/screens/shared/legal.dart` (`showLegal`, `LegalLink`; the offline demo shows the in-app summary only). Tests: `test/legal_test.dart`, `backend/test/legal.test.js`.
+- `POST /api/client-errors` (`routes/clientErrors.js`, table `client_errors`) receives uncaught Flutter errors from `lib/core/services/error_reporter.dart`
+  (`ErrorReporter.install(api)` in `main.dart`; 10 per session, de-duplicated; `appVersion` is hardcoded to match pubspec — bump both). No dashboard yet: query the table.
+  Tests: `test/error_reporter_test.dart`.
+
+## CI
+`.github/workflows/ci.yml`: Flutter job (`flutter analyze lib --no-fatal-infos`, `flutter test`, `flutter build web`) and backend job (Postgres service,
+`npm run migrate`, `npm test`; the `sslmode=disable` URL skips TLS in `src/db.js`). Not yet run anywhere (no GitHub remote) — expect small fixes on the first run.
+Analyzer baseline: 16 pre-existing infos (curly braces etc.), no errors or warnings.
+
+## Audit & roadmap (updated 2026-12-02)
+The six "feels unfinished" gaps (AI chat, assignments, question bank, SRS, reminders, scan preview) and the Apple / legal / AI-quota / crash-report / CI
+blockers are done (sections above). Remaining, from reading the code:
+
+### Release blockers / hardening
+- Set real values: `AI_API_KEY`, `LEGAL_*`, the "Sign in with Apple" capability on the App ID, iOS/Android Google OAuth clients, App Store product ids. Have the legal text reviewed.
+- Revoke Apple tokens on account deletion (App Store guideline) — needs the .p8 secret.
+- Verify on real devices: local notifications (Android gradle changes, iOS permission), StoreKit sandbox, Apple/Google sign-in.
+- `/api/ai/chat` per-minute limiter is in-memory (resets on restart, not shared across instances); the daily quota is in Postgres.
+- The user's own AI key (custom model) is kept in `shared_preferences` (the sheet says "Stored on this device only"); proxy or secure-storage it for production.
+- Real crash reporting dashboard/alerting (Sentry/Crashlytics) instead of just the `client_errors` table.
+- Big files: `app_state.dart` and screen files of 1.7–2.7k lines (`student_tests_and_profile.dart` holds mock test + flashcards + profile + history). Split by feature.
+- Accessibility: Semantics added to the shared tap wrapper and the flashcard flip; still audit tap targets (≥44 px), focus order, 200% text scaling, reduced motion per screen.
+- Dark mode: visually spot-checked on Home only; run a pass per screen (`test/dark_mode_test.dart` is the only automated coverage).
+
+### New features worth adding (ordered by value/effort)
+1. **Study plan & daily goal**: exam date → daily quota of cards/questions, progress ring on Home, streak freeze.
+2. **Weak-topic practice**: attempts store topic per question; build "Practice my weak topics" and a topic mastery chart.
+3. "Explain this question" (AI) on mock-test/practice review; teacher "send reminder" to students who haven't submitted.
+4. **Notes/Library upgrades**: multi-page scan with crop, folders/tags, search inside note text, export (PDF/CSV for teachers).
+5. **Pomodoro / focus timer** with study-time stats; opt-in class streaks/leaderboards.
+6. **Localization** (Urdu/RTL first): no `flutter_localizations`/ARB yet; strings are hard-coded English. Plus an AI answer-language setting.
+7. **Offline mode**: the queue is fire-and-forget; add a cached bootstrap, a visible offline/syncing state and conflict handling.
+8. Weekly progress email (`mailer.js` exists); **ads** only if the Free plan needs them (`adFree` is a flag only).
+9. **Tablet/desktop layout**: the web build is a phone column; add a centred max width and a side nav at ≥ 900 px.
+10. **Admin panel**: 2FA, admin management UI, retention for `ai_usage_events`, per-user AI quota view.

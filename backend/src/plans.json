@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "trialDays": 7,
+  "trialPlan": "pro",
+  "subscriptionGroup": "studybuddy_premium",
+  "plans": {
+    "free": {
+      "rank": 0,
+      "name": "Free",
+      "priceUsdMonthly": 0,
+      "priceUsdYearly": 0,
+      "productId": null,
+      "productIdYearly": null,
+      "limits": {
+        "aiQuizzesPerMonth": 3,
+        "aiRequestsPerDay": 30,
+        "maxQuestionsPerQuiz": 10,
+        "maxFilesPerQuiz": 1,
+        "maxPdfMb": 5,
+        "maxImageMb": 3,
+        "maxContextChars": 8000,
+        "maxHardDifficulty": false,
+        "canRegenerate": false,
+        "maxSavedQuizzes": 5,
+        "maxLibraryDocs": 10,
+        "adFree": false,
+        "priorityAi": false
+      }
+    },
+    "pro": {
+      "rank": 1,
+      "name": "Pro",
+      "priceUsdMonthly": 3,
+      "priceUsdYearly": 30,
+      "productId": "com.studybuddy.studybuddy.pro.monthly",
+      "productIdYearly": "com.studybuddy.studybuddy.pro.yearly",
+      "limits": {
+        "aiQuizzesPerMonth": 60,
+        "aiRequestsPerDay": 300,
+        "maxQuestionsPerQuiz": 20,
+        "maxFilesPerQuiz": 5,
+        "maxPdfMb": 20,
+        "maxImageMb": 10,
+        "maxContextChars": 28000,
+        "maxHardDifficulty": true,
+        "canRegenerate": true,
+        "maxSavedQuizzes": 100,
+        "maxLibraryDocs": 100,
+        "adFree": true,
+        "priorityAi": false
+      }
+    },
+    "max": {
+      "rank": 2,
+      "name": "Max",
+      "priceUsdMonthly": 5,
+      "priceUsdYearly": 50,
+      "productId": "com.studybuddy.studybuddy.max.monthly",
+      "productIdYearly": "com.studybuddy.studybuddy.max.yearly",
+      "limits": {
+        "aiQuizzesPerMonth": 600,
+        "aiRequestsPerDay": 1500,
+        "maxQuestionsPerQuiz": 30,
+        "maxFilesPerQuiz": 10,
+        "maxPdfMb": 50,
+        "maxImageMb": 25,
+        "maxContextChars": 60000,
+        "maxHardDifficulty": true,
+        "canRegenerate": true,
+        "maxSavedQuizzes": 1000,
+        "maxLibraryDocs": 300,
+        "adFree": true,
+        "priorityAi": true
+      }
+    }
+  }
+}

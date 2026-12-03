@@ -1,0 +1,592 @@
+import 'dart:convert';
+
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:studybuddy/core/navigation/tab_nav.dart';
+import 'package:studybuddy/core/services/math_solver.dart';
+import 'package:studybuddy/core/services/quiz/ai_settings.dart';
+import 'package:studybuddy/core/services/quiz/quiz_services.dart';
+import 'package:studybuddy/core/services/quiz/quiz_source_file.dart';
+import 'package:studybuddy/core/services/solver/ai_solver.dart';
+import 'package:studybuddy/core/state/app_state.dart';
+import 'package:studybuddy/core/theme/app_theme.dart';
+import 'package:studybuddy/core/widgets/ios_widgets.dart';
+import 'package:studybuddy/models/models.dart';
+import 'package:studybuddy/screens/student/student_solver_and_mcqs.dart';
+
+const _configured = AiSettings(
+  baseUrl: 'https://ai.test/v1',
+  apiKey: 'key',
+  model: 'test-model',
+);
+const _unconfigured = AiSettings(baseUrl: '', apiKey: '', model: '');
+
+const _solutionJson = '''
+{"title":"Work and rate","topic":"Arithmetic",
+ "steps":[{"explanation":"Find the speed.","expression":"60 ÷ 1.5 = 40"},
+          {"explanation":"Multiply by the time.","expression":"40 × 2 = 80"}],
+ "answer":"80 km"}''';
+
+/// A chat-completions reply carrying [content].
+http.Response _chat(String content) => http.Response(
+  jsonEncode({
+    'choices': [
+      {
+        'message': {'content': content},
+      },
+    ],
+  }),
+  200,
+  headers: {'content-type': 'application/json'},
+);
+
+class _Picker implements QuizFilePicker {
+  List<PickedQuizFile> next;
+  int opened = 0;
+  _Picker(this.next);
+
+  @override
+  Future<List<PickedQuizFile>> pick({
+    int maxFiles = QuizFileLimits.maxFiles,
+  }) async {
+    opened++;
+    return next;
+  }
+}
+
+Uint8List _png() => Uint8List.fromList([
+  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, //
+  ...List.filled(64, 0),
+]);
+
+Uint8List _pdf() =>
+    Uint8List.fromList([...'%PDF-1.7\n'.codeUnits, ...List.filled(64, 0x20)]);
+
+class _Rig {
+  final _Picker picker;
+  final List<Map<String, Object?>> requests = [];
+  _Rig(this.picker);
+}
+
+Future<_Rig> _pump(
+  WidgetTester tester,
+  Widget home, {
+  AiSettings ai = _configured,
+  List<PickedQuizFile> files = const [],
+  String Function(Map<String, Object?> body)? reply,
+}) async {
+  GoogleFonts.config.allowRuntimeFetching = false;
+  tester.view.physicalSize = const Size(390, 1400) * 3;
+  tester.view.devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+
+  final rig = _Rig(_Picker(files));
+  final services = QuizServices(
+    aiSettings: AiSettingsController(initial: ai),
+    picker: rig.picker,
+    httpClient: () => MockClient((req) async {
+      final body = jsonDecode(req.body) as Map<String, Object?>;
+      rig.requests.add(body);
+      return _chat(reply?.call(body) ?? _solutionJson);
+    }),
+  );
+  final state = AppState();
+  state.signIn(
+    const UserProfile(
+      name: 'Jane Doe',
+      email: 'jane@oxford.edu',
+      role: UserRole.student,
+      affiliation: 'Undergraduate',
+      institution: 'Oxford',
+    ),
+  );
+  await tester.pumpWidget(
+    AppScope(
+      state: state,
+      child: QuizServicesScope(
+        services: services,
+        child: CupertinoApp(
+          debugShowCheckedModeBanner: false,
+          theme: appCupertinoTheme,
+          home: home,
+        ),
+      ),
+    ),
+  );
+  await tester.pump(const Duration(milliseconds: 100));
+  return rig;
+}
+
+String _problemText(WidgetTester tester) => tester
+    .widget<CupertinoTextField>(find.byType(CupertinoTextField))
+    .controller!
+    .text;
+
+/// Lets the toast timer fire so nothing is left pending.
+Future<void> _drain(WidgetTester tester) =>
+    tester.pump(const Duration(seconds: 3));
+
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    MathSolver.recentProblems.clear();
+  });
+
+  group('Keypad', () {
+    testWidgets('types symbols at the cursor and deletes', (tester) async {
+      await _pump(tester, const SolveProblemInputScreen());
+      await tester.enterText(find.byType(CupertinoTextField), '2x6');
+      await tester.pump();
+      // Cursor after "2x".
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: '2x6',
+          selection: TextSelection.collapsed(offset: 2),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(_sem('Insert ²'));
+      await tester.pump();
+      expect(_problemText(tester), '2x²6');
+
+      await tester.tap(_sem('Insert √('));
+      await tester.pump();
+      expect(_problemText(tester), '2x²√(6');
+
+      await tester.tap(_sem('Delete'));
+      await tester.pump();
+      expect(_problemText(tester), '2x²√6');
+    });
+
+    testWidgets('pages: next key and dots reveal more symbols', (tester) async {
+      await _pump(tester, const SolveProblemInputScreen());
+      expect(_sem('Symbols page 1 of 5'), findsOneWidget);
+      expect(_sem('Insert +'), findsNothing); // on page 2
+
+      await tester.tap(_sem('More symbols'));
+      await tester.pumpAndSettle();
+      await tester.tap(_sem('Insert +'));
+      await tester.pump();
+      expect(_problemText(tester), '+');
+
+      // Jump straight to the calculus page with its dot.
+      await tester.tap(_sem('Symbols page 4 of 5'));
+      await tester.pumpAndSettle();
+      expect(_sem('Insert +'), findsNothing);
+      await tester.tap(_sem('Insert derivative of '));
+      await tester.pump();
+      await tester.pumpAndSettle();
+
+      // Swiping works too, and delete stays reachable on every page.
+      await tester.drag(find.byType(PageView), const Offset(-300, 0));
+      await tester.pumpAndSettle();
+      await tester.tap(_sem('Delete'));
+      await tester.pump();
+      expect(_problemText(tester), '+derivative of');
+
+      // The next key wraps from the last page back to the first.
+      await tester.tap(_sem('More symbols'));
+      await tester.pumpAndSettle();
+      expect(_sem('Insert x'), findsOneWidget);
+    });
+
+    testWidgets('what the new keys type is understood by the solver', (
+      tester,
+    ) async {
+      expect(MathSolver.solve('derivative of x³').solved, isTrue);
+      expect(MathSolver.solve('integral of 3x² from 0 to 2').solved, isTrue);
+      expect(MathSolver.solve('20% of 50').solved, isTrue);
+    });
+
+    testWidgets('narrow screens get fewer keys per page, no overflow', (
+      tester,
+    ) async {
+      await _pump(tester, const SolveProblemInputScreen());
+      tester.view.physicalSize = const Size(320, 1400) * 3;
+      await tester.pump();
+      await tester.pump();
+      expect(_sem('Symbols page 1 of 7'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('keys append when the field was never focused', (tester) async {
+      await _pump(tester, const SolveProblemInputScreen());
+      await tester.tap(_sem('Insert x'));
+      await tester.pump();
+      await tester.tap(_sem('Insert ²'));
+      await tester.pump();
+      expect(_problemText(tester), 'x²');
+      // The built-in solver understands what the keypad types.
+      expect(MathSolver.solve('x² − 4 = 0').solved, isTrue);
+    });
+  });
+
+  group('Paste and layout', () {
+    String? clipboard;
+    setUp(() {
+      clipboard = null;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+            if (call.method == 'Clipboard.getData') {
+              return clipboard == null ? null : {'text': clipboard};
+            }
+            return null;
+          });
+    });
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null);
+    });
+
+    testWidgets('pastes the clipboard, then offers Clear', (tester) async {
+      await _pump(tester, const SolveProblemInputScreen());
+      expect(find.text('Paste'), findsOneWidget);
+      expect(_sem('Clear problem'), findsNothing);
+
+      clipboard = '  x² − 5x + 6 = 0 \n';
+      await tester.tap(_sem('Paste problem from clipboard'));
+      await tester.pumpAndSettle();
+      expect(_problemText(tester), 'x² − 5x + 6 = 0');
+      expect(find.text('Paste'), findsNothing);
+
+      await tester.tap(_sem('Clear problem'));
+      await tester.pump();
+      expect(_problemText(tester), isEmpty);
+      expect(find.text('Paste'), findsOneWidget);
+    });
+
+    testWidgets('says so when the clipboard is empty', (tester) async {
+      await _pump(tester, const SolveProblemInputScreen());
+      await tester.tap(_sem('Paste problem from clipboard'));
+      await tester.pumpAndSettle();
+      expect(find.text('Nothing to paste. Copy a problem first.'), findsOneWidget);
+      expect(_problemText(tester), isEmpty);
+      await _drain(tester);
+    });
+
+    testWidgets('Back returns to Home inside the tab shell only', (tester) async {
+      final went = <int>[];
+      await _pump(
+        tester,
+        TabNav(
+          currentIndex: 2,
+          goTo: went.add,
+          child: const SolveProblemInputScreen(),
+        ),
+      );
+      await tester.tap(_sem('Back'));
+      await tester.pump();
+      expect(went, [0]);
+    });
+
+    testWidgets('has no Back button outside a tab shell', (tester) async {
+      await _pump(tester, const SolveProblemInputScreen());
+      expect(_sem('Back'), findsNothing);
+    });
+
+    testWidgets('shows the empty history card and fits 320pt', (tester) async {
+      await _pump(tester, const SolveProblemInputScreen());
+      tester.view.physicalSize = const Size(320, 568) * 3;
+      await tester.pump();
+      expect(find.text('Scan photo'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('No solved problems yet'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('No solved problems yet'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('Scan a photo', () {
+    testWidgets('reads the problem into the field', (tester) async {
+      final rig = await _pump(
+        tester,
+        const SolveProblemInputScreen(),
+        files: [PickedQuizFile.memory('hw.png', _png())],
+        reply: (_) => '3x + 1 = 10',
+      );
+      await tester.tap(_sem('Scan a problem from a photo'));
+      await tester.pumpAndSettle();
+      expect(_problemText(tester), '3x + 1 = 10');
+      expect(rig.requests, hasLength(1));
+      final content =
+          ((rig.requests.single['messages']! as List).single as Map)['content']
+              as List;
+      expect(content.map((p) => (p as Map)['type']), contains('image_url'));
+      expect(
+        find.text('Problem read. Check it, then tap Solve.'),
+        findsOneWidget,
+      );
+      await _drain(tester);
+    });
+
+    testWidgets('asks to set up AI instead of opening the picker', (
+      tester,
+    ) async {
+      final rig = await _pump(
+        tester,
+        const SolveProblemInputScreen(),
+        ai: _unconfigured,
+        files: [PickedQuizFile.memory('hw.png', _png())],
+      );
+      await tester.tap(_sem('Scan a problem from a photo'));
+      await tester.pumpAndSettle();
+      expect(find.text('Set up AI first'), findsOneWidget);
+      expect(rig.picker.opened, 0);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(_problemText(tester), isEmpty);
+    });
+
+    testWidgets('refuses a PDF and says so', (tester) async {
+      final rig = await _pump(
+        tester,
+        const SolveProblemInputScreen(),
+        files: [PickedQuizFile.memory('hw.pdf', _pdf())],
+      );
+      await tester.tap(_sem('Scan a problem from a photo'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('not a PDF'), findsOneWidget);
+      expect(rig.requests, isEmpty);
+      await _drain(tester);
+    });
+
+    testWidgets('a photo with no problem leaves the field alone', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        const SolveProblemInputScreen(),
+        files: [PickedQuizFile.memory('blank.png', _png())],
+        reply: (_) => 'NO_TEXT',
+      );
+      await tester.tap(_sem('Scan a problem from a photo'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('No problem could be read'), findsOneWidget);
+      expect(_problemText(tester), isEmpty);
+      await _drain(tester);
+    });
+  });
+
+  group('Solve with AI', () {
+    const wordProblem = 'A train goes 60 km in 1.5 hours. How far in 2 hours?';
+
+    testWidgets('unsupported problem is offered to the AI and shown', (
+      tester,
+    ) async {
+      final rig = await _pump(
+        tester,
+        const ProblemSolutionScreen(problem: wordProblem),
+      );
+      expect(find.text('Solve with AI'), findsOneWidget);
+      await tester.tap(find.text('Solve with AI'));
+      await tester.pumpAndSettle();
+
+      expect(rig.requests, hasLength(1));
+      expect(find.text('Work and rate'), findsOneWidget);
+      expect(find.textContaining('Solved by AI'), findsOneWidget);
+      expect(find.text('Check my answer'), findsNothing);
+      expect(find.text('Practice similar'), findsNothing);
+      expect(find.text('80 km'), findsOneWidget);
+      expect(find.text('Make flashcard'), findsOneWidget);
+      expect(find.text('Solve with AI'), findsNothing);
+    });
+
+    testWidgets('without AI the same spot leads to settings', (tester) async {
+      await _pump(
+        tester,
+        const ProblemSolutionScreen(problem: wordProblem),
+        ai: _unconfigured,
+      );
+      expect(find.text('Solve with AI'), findsNothing);
+      expect(find.text('Set up AI'), findsOneWidget);
+      await tester.tap(find.text('Set up AI'));
+      await tester.pumpAndSettle();
+      expect(find.text('Custom AI model'), findsOneWidget);
+    });
+
+    testWidgets('a failed request shows why and can be retried', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        const ProblemSolutionScreen(problem: wordProblem),
+        reply: (_) => 'sorry, I cannot help',
+      );
+      await tester.tap(find.text('Solve with AI'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('could not be understood'), findsOneWidget);
+      expect(find.text('Solve with AI'), findsOneWidget);
+    });
+
+    test('parse accepts fences and prose, and refuses an empty answer', () {
+      final r = AiSolver.parse('p', '```json\n$_solutionJson\n```');
+      expect(r.byAi, isTrue);
+      expect(r.solved, isTrue);
+      expect(r.answer, '80 km');
+      expect(r.steps, hasLength(2));
+      expect(r.plainText, contains('Solved by AI'));
+      expect(
+        AiSolver.parse('p', 'Here you go: $_solutionJson').title,
+        'Work and rate',
+      );
+
+      expect(
+        () => AiSolver.parse('p', '{"steps":[],"answer":"1"}'),
+        throwsA(isA<SolverException>()),
+      );
+      expect(
+        () => AiSolver.parse('p', '{"error":"Which triangle?"}'),
+        throwsA(
+          isA<SolverException>().having(
+            (e) => e.message,
+            'message',
+            'Which triangle?',
+          ),
+        ),
+      );
+      expect(
+        () => AiSolver.parse('p', 'nonsense'),
+        throwsA(isA<SolverException>()),
+      );
+    });
+
+    test('a long list of steps is capped', () {
+      final steps = [
+        for (var i = 0; i < 30; i++) {'explanation': 's$i', 'expression': 'e$i'},
+      ];
+      final r = AiSolver.parse(
+        'p',
+        jsonEncode({'answer': '1', 'steps': steps}),
+      );
+      expect(r.steps, hasLength(AiSolver.maxSteps));
+    });
+  });
+
+  group('One step at a time', () {
+    testWidgets('hides later steps and the answer until asked', (tester) async {
+      await _pump(tester, const ProblemSolutionScreen(problem: '2x + 6 = 14'));
+      final total = MathSolver.solve('2x + 6 = 14').steps.length;
+      expect(find.text('ANSWER'), findsOneWidget);
+
+      await tester.tap(find.text('One at a time'));
+      await tester.pump();
+      expect(find.text('ANSWER'), findsNothing);
+      expect(find.text('Check my answer'), findsNothing);
+      expect(find.text('Show next step (1 of $total shown)'), findsOneWidget);
+
+      for (var shown = 1; shown < total; shown++) {
+        await tester.tap(find.textContaining('Show next step'));
+        await tester.pump();
+      }
+      expect(find.text('Show answer'), findsOneWidget);
+      expect(find.text('ANSWER'), findsNothing);
+
+      await tester.tap(find.text('Show answer'));
+      await tester.pump();
+      expect(find.text('ANSWER'), findsOneWidget);
+      expect(find.text('Check my answer'), findsOneWidget);
+
+      // Back to everything at once.
+      await tester.tap(find.text('All steps'));
+      await tester.pump();
+      expect(find.text('ANSWER'), findsOneWidget);
+    });
+  });
+
+  group('Small screens', () {
+    testWidgets('input, step-by-step and AI offer fit 320pt', (tester) async {
+      MathSolver.remember('2x + 6 = 14');
+      await _pump(tester, const SolveProblemInputScreen());
+      tester.view.physicalSize = const Size(320, 640) * 3;
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+
+      await _pump(tester, const ProblemSolutionScreen(problem: '2x + 6 = 14'));
+      tester.view.physicalSize = const Size(320, 640) * 3;
+      await tester.tap(find.text('One at a time'));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+
+      await _pump(
+        tester,
+        const ProblemSolutionScreen(
+          problem: 'A very long word problem that the built-in solver does not know about, asked on a small phone',
+        ),
+      );
+      tester.view.physicalSize = const Size(320, 640) * 3;
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('History', () {
+    test('is saved on the device and restored', () async {
+      MathSolver.remember('2x + 6 = 14');
+      MathSolver.remember('x² − 5x + 6 = 0');
+      await Future<void>.delayed(Duration.zero);
+
+      MathSolver.recentProblems.clear();
+      await MathSolver.loadHistory();
+      expect(MathSolver.recentProblems, ['x² − 5x + 6 = 0', '2x + 6 = 14']);
+
+      // Something solved before the load finishes stays on top, no repeats.
+      MathSolver.recentProblems
+        ..clear()
+        ..add('Derivative of x³');
+      await MathSolver.loadHistory();
+      expect(MathSolver.recentProblems.first, 'Derivative of x³');
+      expect(MathSolver.recentProblems, hasLength(3));
+    });
+
+    test('keeps the newest ${MathSolver.historyLimit} and can forget', () {
+      for (var i = 0; i < 30; i++) {
+        MathSolver.remember('$i + 1');
+      }
+      expect(MathSolver.recentProblems, hasLength(MathSolver.historyLimit));
+      expect(MathSolver.recentProblems.first, '29 + 1');
+      MathSolver.forget('29 + 1');
+      expect(MathSolver.recentProblems.first, '28 + 1');
+    });
+
+    testWidgets('Clear asks first, then empties the list for good', (
+      tester,
+    ) async {
+      MathSolver.remember('2x + 6 = 14');
+      await _pump(tester, const SolveProblemInputScreen());
+      expect(find.widgetWithText(AppRow, '2x + 6 = 14'), findsOneWidget);
+      expect(find.text('Algebra'), findsWidgets); // topic under the row
+
+      await tester.tap(find.text('Clear'));
+      await tester.pumpAndSettle();
+      expect(find.text('Clear recent problems?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(MathSolver.recentProblems, isNotEmpty);
+
+      await tester.tap(find.text('Clear'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Clear').last);
+      await tester.pumpAndSettle();
+      expect(MathSolver.recentProblems, isEmpty);
+      expect(find.widgetWithText(AppRow, '2x + 6 = 14'), findsNothing);
+      expect(
+        find.text('Problems you solve will show up here so you can reopen them.'),
+        findsOneWidget,
+      );
+    });
+  });
+}
+
+/// The widget carrying a semantics label (semantics are off in tests).
+Finder _sem(String label) => find.byWidgetPredicate(
+  (w) => w is Semantics && w.properties.label == label,
+);

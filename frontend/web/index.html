@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <!--
+    If you are serving your web app in a path other than the root, change the
+    href value below to reflect the base path you are serving from.
+
+    The path provided below has to start and end with a slash "/" in order for
+    it to work correctly.
+
+    For more details:
+    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
+
+    This is a placeholder for base href that will be replaced by the value of
+    the `--base-href` argument provided to `flutter build`.
+  -->
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="StudyBuddy — study smarter with quizzes, flashcards and an AI tutor built from your own notes.">
+
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="StudyBuddy">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>StudyBuddy</title>
+  <meta name="theme-color" content="#16A34A">
+  <link rel="manifest" href="manifest.json">
+  <style>
+    html, body { margin: 0; height: 100%; background: #EAF5EF; }
+    #boot {
+      position: fixed; inset: 0; z-index: 1;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background: linear-gradient(180deg, #D5F0E0 0%, #EAF5EF 45%, #F4F7F5 100%);
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
+      transition: opacity 240ms ease-out;
+    }
+    #boot.done { opacity: 0; pointer-events: none; }
+    #boot .stage { position: relative; width: 156px; height: 156px; display: flex; align-items: center; justify-content: center; }
+    #boot .plate {
+      position: absolute; inset: 0; border-radius: 46px;
+      background: linear-gradient(145deg, rgba(255,255,255,0.62), rgba(255,255,255,0.28));
+      border: 1px solid rgba(255,255,255,0.7);
+      box-shadow: 0 1px 0 rgba(255,255,255,0.8) inset, 0 20px 48px rgba(21, 128, 61, 0.14), 0 2px 8px rgba(17, 24, 39, 0.06);
+      -webkit-backdrop-filter: blur(24px) saturate(1.2); backdrop-filter: blur(24px) saturate(1.2);
+      animation: plate-in 720ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+    #boot .logo {
+      position: relative; overflow: hidden;
+      width: 96px; height: 96px; border-radius: 24px;
+      display: flex; align-items: center; justify-content: center;
+      background: linear-gradient(135deg, #16A34A, #15803D);
+      box-shadow: 0 9.6px 24px rgba(22, 163, 74, 0.35), 0 0 0 1px rgba(255,255,255,0.22) inset;
+      animation: logo-in 720ms cubic-bezier(0.34, 1.4, 0.64, 1) 130ms both;
+    }
+    #boot .logo::before {
+      content: ""; position: absolute; inset: 0; border-radius: inherit;
+      background: linear-gradient(180deg, rgba(255,255,255,0.24), rgba(255,255,255,0) 50%);
+    }
+    #boot .logo::after {
+      content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 28%;
+      background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,0.4), rgba(255,255,255,0));
+      transform: translateX(-120px) skewX(-20deg);
+      animation: sheen 700ms ease-in-out 650ms both;
+    }
+    #boot .logo svg { position: relative; }
+    #boot .name {
+      margin-top: 24px; font-size: 34px; font-weight: 700; line-height: 1.2;
+      letter-spacing: -0.8px; color: #111827;
+      animation: name-in 650ms cubic-bezier(0.22, 1, 0.36, 1) 450ms both;
+    }
+    #boot .spin {
+      margin-top: 32px; width: 36px; height: 36px; border-radius: 50%;
+      background: conic-gradient(from 0deg, rgba(22,163,74,0.2) 0deg, #16A34A 250deg, rgba(22,163,74,0.18) 250deg);
+      -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4.5px), #000 calc(100% - 4px));
+      mask: radial-gradient(farthest-side, transparent calc(100% - 4.5px), #000 calc(100% - 4px));
+      animation: spin 1s linear infinite, name-in 650ms cubic-bezier(0.22, 1, 0.36, 1) 700ms both;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes plate-in { from { opacity: 0; transform: scale(0.7); } to { opacity: 1; transform: none; } }
+    @keyframes logo-in { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: none; } }
+    @keyframes name-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+    @keyframes sheen { from { transform: translateX(-120px) skewX(-20deg); } to { transform: translateX(130px) skewX(-20deg); } }
+    @media (prefers-reduced-motion: reduce) { #boot *, #boot *::after { animation: none !important; } #boot .spin { opacity: 0.7; } }
+    @media (prefers-color-scheme: dark) {
+      html, body { background: #0C1B14; }
+      #boot { background: linear-gradient(180deg, #12301F 0%, #0C1B14 45%, #08100C 100%); }
+      #boot .plate {
+        background: linear-gradient(145deg, rgba(255,255,255,0.14), rgba(255,255,255,0.05));
+        border-color: rgba(255,255,255,0.16);
+        box-shadow: 0 1px 0 rgba(255,255,255,0.18) inset, 0 20px 48px rgba(0,0,0,0.4);
+      }
+      #boot .name { color: #F2F6F4; }
+    }
+  </style>
+</head>
+<body>
+  <div id="boot" role="img" aria-label="StudyBuddy">
+    <div class="stage"><div class="plate"></div>
+    <div class="logo">
+      <svg width="48" height="48" viewBox="0 0 24 24" fill="#fff" aria-hidden="true">
+        <path d="M12 6.2C10.4 5 8.2 4.5 5.5 4.5c-.8 0-1.5.7-1.5 1.5v11c0 .8.7 1.5 1.5 1.5 2.4 0 4.4.4 5.9 1.4.2.1.4.2.6.2V6.2zm1 0v12.9c.2 0 .4-.1.6-.2 1.5-1 3.5-1.4 5.9-1.4.8 0 1.5-.7 1.5-1.5V6c0-.8-.7-1.5-1.5-1.5-2.7 0-4.9.5-6.5 1.7z"/>
+      </svg>
+    </div></div>
+    <div class="name">StudyBuddy</div>
+    <div class="spin" role="progressbar" aria-label="Loading"></div>
+  </div>
+  <script>
+    // Remove the boot screen once Flutter has painted its own (identical) splash.
+    window.addEventListener("flutter-first-frame", function () {
+      var boot = document.getElementById("boot");
+      if (!boot) return;
+      boot.classList.add("done");
+      setTimeout(function () { boot.remove(); }, 300);
+    });
+  </script>
+  <!--
+    You can customize the "flutter_bootstrap.js" script.
+    This is useful to provide a custom configuration to the Flutter loader
+    or to give the user feedback during the initialization process.
+
+    For more details:
+    * https://docs.flutter.dev/platform-integration/web/initialization
+  -->
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
