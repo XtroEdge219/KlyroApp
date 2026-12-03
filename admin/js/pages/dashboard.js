@@ -14,7 +14,7 @@ function planCard(plans, total) {
         h(
           'li',
           null,
-          h('a', { class: 'bar-row', href: `#/users?plan=${p}` }, h('span', { class: 'bar-label' }, PLAN_LABEL[p] ?? p), h('span', { class: 'bar-track' }, h('span', { class: `bar-fill bar-${p}`, style: { width: `${pct(plans[p], total)}%` } })), h('span', { class: 'bar-value' }, fmtNum(plans[p]), h('small', null, ` ${pct(plans[p], total)}%`))),
+          h('a', { class: 'bar-row', href: `#/students?plan=${p}` }, h('span', { class: 'bar-label' }, PLAN_LABEL[p] ?? p), h('span', { class: 'bar-track' }, h('span', { class: `bar-fill bar-${p}`, style: { width: `${pct(plans[p], total)}%` } })), h('span', { class: 'bar-value' }, fmtNum(plans[p]), h('small', null, ` ${pct(plans[p], total)}%`))),
         ),
       ),
     ),
@@ -23,8 +23,8 @@ function planCard(plans, total) {
 
 function attentionCard(u) {
   const rows = [
-    { label: 'Unverified emails', n: u.unverified, href: '#/users?status=unverified', iconName: 'mail' },
-    { label: 'Suspended accounts', n: u.suspended, href: '#/users?status=suspended', iconName: 'ban' },
+    { label: 'Unverified emails', n: u.unverified, href: '#/students?status=unverified', iconName: 'mail' },
+    { label: 'Suspended accounts', n: u.suspended, href: '#/students?status=suspended', iconName: 'ban' },
     { label: 'AI blocked', n: u.aiBlocked, href: '#/ai?filter=blocked', iconName: 'sparkles' },
   ];
   return card(
@@ -79,8 +79,8 @@ function view(s) {
     h(
       'div',
       { class: 'stat-grid' },
-      statCard({ label: 'Total users', value: fmtNum(u.total), sub: `${fmtNum(u.newWeek)} new this week · ${fmtNum(u.newToday)} today`, href: '#/users' }),
-      statCard({ label: 'Active in 24 hours', value: fmtNum(u.activeDay), sub: `${fmtNum(u.activeWeek)} in the last 7 days`, href: '#/users?sort=active' }),
+      statCard({ label: 'Total users', value: fmtNum(u.total), sub: `${fmtNum(u.newWeek)} new this week · ${fmtNum(u.newToday)} today`, href: '#/students' }),
+      statCard({ label: 'Active in 24 hours', value: fmtNum(u.activeDay), sub: `${fmtNum(u.activeWeek)} in the last 7 days`, href: '#/usage' }),
       statCard({ label: 'Paid plans', value: fmtNum(paid), sub: `${fmtUsd(s.revenue.monthlyUsd)}/month billed through the App Store`, href: '#/subscriptions' }),
       statCard({ label: 'AI generations today', value: fmtNum(s.ai.quizToday + s.ai.chatToday), sub: `${fmtNum(s.ai.quizToday)} quizzes · ${fmtNum(s.ai.chatToday)} chat`, href: '#/ai' }),
     ),

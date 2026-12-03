@@ -47,7 +47,7 @@ Future<AppState> _signUp(WidgetTester tester) async {
   expect(state.signedIn, isFalse);
   await _tap(tester, 'Continue');
   expect(find.text('Permissions'), findsWidgets);
-  await _tap(tester, 'Continue');
+  await _tap(tester, 'Allow & Continue');
   expect(find.text('Create your account'), findsWidgets);
 
   await tester.enterText(find.byType(EditableText).at(0), 'Jane Doe');

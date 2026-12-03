@@ -19,6 +19,9 @@ class UserProfile {
   final List<String> subjects;
   final String studyGoal;
 
+  /// Minutes the student wants to study each day; 0 = not chosen yet.
+  final int dailyGoalMinutes;
+
   /// False for accounts created with Google, until the owner adds a password.
   final bool hasPassword;
 
@@ -30,6 +33,7 @@ class UserProfile {
     this.institution = '',
     this.subjects = const [],
     this.studyGoal = '',
+    this.dailyGoalMinutes = 0,
     this.hasPassword = true,
   });
 
@@ -41,6 +45,7 @@ class UserProfile {
     String? institution,
     List<String>? subjects,
     String? studyGoal,
+    int? dailyGoalMinutes,
   }) => UserProfile(
     name: name ?? this.name,
     email: email ?? this.email,
@@ -49,6 +54,7 @@ class UserProfile {
     institution: institution ?? this.institution,
     subjects: subjects ?? this.subjects,
     studyGoal: studyGoal ?? this.studyGoal,
+    dailyGoalMinutes: dailyGoalMinutes ?? this.dailyGoalMinutes,
     hasPassword: hasPassword,
   );
 

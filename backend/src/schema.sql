@@ -415,3 +415,7 @@ CREATE INDEX IF NOT EXISTS client_errors_created_idx ON client_errors (created_a
 -- apple_sub is Apple's stable id for the user (per app team); email may be a private relay address.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS apple_sub text;
 CREATE UNIQUE INDEX IF NOT EXISTS users_apple_sub_idx ON users (apple_sub) WHERE apple_sub IS NOT NULL;
+
+-- ───────── Daily study target ─────────
+-- Minutes the student wants to study per day (0 = not chosen); set during onboarding.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS daily_goal_minutes int NOT NULL DEFAULT 0;

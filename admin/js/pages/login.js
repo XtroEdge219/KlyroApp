@@ -1,5 +1,5 @@
 import { post, setToken } from '../api.js';
-import { h, icon } from '../dom.js';
+import { h, icon, svg } from '../dom.js';
 
 /** Sign-in screen. Calls [onSignedIn(admin)] on success. */
 export default function loginPage({ onSignedIn, notice }) {
@@ -14,7 +14,7 @@ export default function loginPage({ onSignedIn, notice }) {
     reveal.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
     reveal.replaceChildren(icon(show ? 'eye' : 'eyeOff', 16));
   });
-  const submit = h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, h('span', null, 'Sign in'));
+  const submit = h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, h('span', null, 'Sign in'), icon('arrowRight', 16));
 
   const isDark = () => document.documentElement.getAttribute('data-theme') === 'dark';
   const themeBtn = h('button', { class: 'btn btn-ghost btn-icon login-theme', type: 'button' });
@@ -36,6 +36,13 @@ export default function loginPage({ onSignedIn, notice }) {
   paintTheme();
 
   const point = (iconName, label, text) => h('li', null, h('span', { class: 'login-point-icon' }, icon(iconName, 18)), h('span', { class: 'login-point-body' }, h('span', { class: 'login-point-label' }, label), h('span', { class: 'login-point-text' }, text)));
+
+  // Decorative contour lines: concentric ellipses, drawn once and faded out by CSS.
+  const contours = svg(
+    'svg',
+    { class: 'login-contours', viewBox: '0 0 600 800', preserveAspectRatio: 'xMaxYMax slice', 'aria-hidden': 'true', focusable: 'false' },
+    ...Array.from({ length: 14 }, (_, i) => svg('ellipse', { cx: 560, cy: 720, rx: 70 + i * 44, ry: 56 + i * 38, transform: `rotate(${-18 + i * 1.5} 560 720)` })),
+  );
 
   const form = h(
     'form',
@@ -62,8 +69,8 @@ export default function loginPage({ onSignedIn, notice }) {
       },
     },
     notice ? h('p', { class: 'callout callout-info', role: 'status' }, icon('info', 18), h('span', null, notice)) : null,
-    h('div', { class: 'field' }, h('label', { for: 'login-email' }, 'Email'), email),
-    h('div', { class: 'field' }, h('label', { for: 'login-password' }, 'Password'), h('div', { class: 'input-affix' }, password, reveal)),
+    h('div', { class: 'field' }, h('label', { for: 'login-email' }, 'Email'), h('div', { class: 'input-lead' }, icon('mail', 16), email)),
+    h('div', { class: 'field' }, h('label', { for: 'login-password' }, 'Password'), h('div', { class: 'input-lead input-affix' }, icon('lock', 16), password, reveal)),
     error,
     submit,
   );
@@ -74,7 +81,8 @@ export default function loginPage({ onSignedIn, notice }) {
     h(
       'aside',
       { class: 'login-aside' },
-      h('div', { class: 'brand brand-lg' }, h('span', { class: 'brand-mark' }, icon('cap', 22)), h('span', null, 'StudyBuddy')),
+      contours,
+      h('div', { class: 'brand brand-lg' }, h('span', { class: 'brand-mark' }, icon('cap', 22)), h('span', null, 'StudyBuddy'), h('span', { class: 'brand-tag' }, 'Admin')),
       h(
         'div',
         { class: 'login-pitch' },
@@ -84,12 +92,12 @@ export default function loginPage({ onSignedIn, notice }) {
           'ul',
           { class: 'login-points' },
           point('users', 'Accounts', 'Manage students, teachers and admins'),
-          point('card', 'Plans', 'Set plan limits and prices, and oversee subscriptions'),
+          point('card', 'Plans', 'Set limits and prices, oversee subscriptions'),
           point('sparkles', 'AI usage', 'Track requests, tokens and the model in use'),
           point('log', 'Audit log', 'Every change is recorded'),
         ),
       ),
-      h('p', { class: 'login-foot' }, 'Admin access only'),
+      h('p', { class: 'login-foot' }, icon('lock', 14), 'Admin access only'),
     ),
     h(
       'section',
@@ -99,10 +107,10 @@ export default function loginPage({ onSignedIn, notice }) {
         'div',
         { class: 'login-card' },
         h('div', { class: 'brand login-brand-sm' }, h('span', { class: 'brand-mark' }, icon('cap', 20)), h('span', null, 'StudyBuddy Admin')),
-        h('h1', null, 'Sign in'),
-        h('p', { class: 'page-sub' }, 'Use your admin account. Accounts are created by the server owner.'),
+        h('span', { class: 'login-badge' }, icon('shield', 22)),
+        h('div', { class: 'login-head' }, h('h1', null, 'Welcome back'), h('p', { class: 'page-sub' }, 'Sign in with your admin account. Accounts are created by the server owner.')),
         form,
-        h('p', { class: 'login-note' }, 'Every change you make is recorded in the audit log.'),
+        h('p', { class: 'login-note' }, icon('log', 14), 'Every change you make is recorded in the audit log.'),
       ),
     ),
   );

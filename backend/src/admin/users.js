@@ -255,6 +255,7 @@ usersRouter.get('/users/:id', async (req, res) => {
       institution: user.institution,
       affiliation: user.affiliation,
       studyGoal: user.study_goal,
+      dailyGoalMinutes: user.daily_goal_minutes ?? 0,
       subjects: user.subjects,
       hasAvatar: Boolean(user.avatar_updated_at),
       createdAt: user.created_at.toISOString(),

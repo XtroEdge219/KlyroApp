@@ -24,6 +24,7 @@ export function publicUser(row) {
     institution: row.institution,
     subjects: row.subjects,
     studyGoal: row.study_goal,
+    dailyGoalMinutes: row.daily_goal_minutes ?? 0,
     settings: row.settings,
     emailVerified: row.email_verified,
     hasPassword: Boolean(row.password_hash),
@@ -123,6 +124,13 @@ export async function updateProfile(userId, body, currentRole) {
   if (body.affiliation !== undefined) set('affiliation', cleanText(body.affiliation, 'Affiliation', { max: 160 }));
   if (body.institution !== undefined) set('institution', cleanText(body.institution, 'Institution', { max: 160 }));
   if (body.studyGoal !== undefined) set('study_goal', cleanText(body.studyGoal, 'Study goal', { max: 160 }));
+  if (body.dailyGoalMinutes !== undefined) {
+    const m = body.dailyGoalMinutes;
+    if (!Number.isInteger(m) || m < 0 || m > 720) {
+      throw badRequest('Daily goal must be a whole number of minutes from 0 to 720.', 'invalid_field');
+    }
+    set('daily_goal_minutes', m);
+  }
   if (body.subjects !== undefined) set('subjects', JSON.stringify(cleanSubjects(body.subjects)), '::jsonb');
   if (body.settings !== undefined) {
     // Merge so a client sending one toggle never wipes the rest.

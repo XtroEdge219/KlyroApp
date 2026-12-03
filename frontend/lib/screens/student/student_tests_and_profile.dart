@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/cupertino.dart';
 
 import '../../core/data/question_bank.dart';
+import '../../core/data/study_targets.dart';
 import '../../core/data/subject_catalog.dart';
 import '../../core/services/api/api_client.dart';
 import '../../core/services/classroom/assignments.dart';
@@ -2212,6 +2213,20 @@ class ProfileAndSettingsScreen extends StatelessWidget {
     AppToast.show(context, 'Study goal set to ${_goals[i].toLowerCase()}');
   }
 
+  Future<void> _pickDailyTarget(BuildContext context) async {
+    final state = AppScope.read(context);
+    final i = await showAppActionSheet(
+      context,
+      title: 'Daily study target',
+      message: 'How long do you want to study each day?',
+      actions: [for (final m in StudyTarget.options) StudyTarget.label(m)],
+    );
+    if (i == null || !context.mounted) return;
+    final minutes = StudyTarget.options[i];
+    state.updateProfile((p) => p.copyWith(dailyGoalMinutes: minutes));
+    AppToast.show(context, 'Daily target set to ${StudyTarget.label(minutes)}');
+  }
+
   Future<void> _switchRole(BuildContext context) async {
     final state = AppScope.read(context);
     final ok = await showAppConfirm(
@@ -2385,6 +2400,13 @@ class ProfileAndSettingsScreen extends StatelessWidget {
               value: p.studyGoal.isEmpty ? 'Not set' : p.studyGoal,
               chevron: true,
               onTap: () => _pickGoal(context),
+            ),
+            AppRow(
+              icon: CupertinoIcons.clock_fill,
+              title: 'Daily study target',
+              value: StudyTarget.label(p.dailyGoalMinutes),
+              chevron: true,
+              onTap: () => _pickDailyTarget(context),
             ),
           ],
         ),

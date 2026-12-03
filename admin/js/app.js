@@ -14,7 +14,6 @@ import subscriptionsPage from './pages/subscriptions.js';
 import teachersPage from './pages/teachers.js';
 import usagePage from './pages/usage.js';
 import userDetailPage from './pages/userDetail.js';
-import usersPage from './pages/users.js';
 import { ensurePlans } from './plansStore.js';
 import { parseHash } from './router.js';
 
@@ -22,7 +21,6 @@ const app = document.getElementById('app');
 
 const NAV = [
   { path: '/dashboard', label: 'Overview', icon: 'dashboard' },
-  { path: '/users', label: 'Users', icon: 'users' },
   { path: '/students', label: 'Students', icon: 'cap' },
   { path: '/teachers', label: 'Teachers', icon: 'briefcase' },
   { path: '/subscriptions', label: 'Subscriptions', icon: 'card' },
@@ -36,8 +34,7 @@ const NAV = [
 
 const ROUTES = [
   { pattern: /^\/dashboard$/, page: dashboardPage, nav: '/dashboard', title: 'Overview' },
-  { pattern: /^\/users$/, page: usersPage, nav: '/users', title: 'Users' },
-  { pattern: /^\/users\/([0-9a-f-]{36})$/i, page: userDetailPage, nav: '/users', title: 'User', param: 'id' },
+  { pattern: /^\/users\/([0-9a-f-]{36})$/i, page: userDetailPage, nav: null, title: 'User', param: 'id' },
   { pattern: /^\/students$/, page: studentsPage, nav: '/students', title: 'Students' },
   { pattern: /^\/teachers$/, page: teachersPage, nav: '/teachers', title: 'Teachers' },
   { pattern: /^\/subscriptions$/, page: subscriptionsPage, nav: '/subscriptions', title: 'Subscriptions' },

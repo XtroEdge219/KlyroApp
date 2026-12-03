@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 
+import '../../core/data/study_targets.dart';
 import '../../core/data/subject_catalog.dart';
 import '../../core/services/reminders/reminder_permission.dart';
 import '../../core/state/app_state.dart';
@@ -10,6 +11,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/common_widgets.dart';
 import '../../core/widgets/ios_widgets.dart';
 import '../../core/widgets/glass.dart';
+import '../../core/widgets/permissions_art.dart';
 import '../../models/models.dart';
 import '../auth/auth_screens.dart';
 import '../student/subjects_screen.dart';
@@ -22,6 +24,7 @@ class OnboardingData {
   String level = 'Undergraduate / College';
   Set<String> subjects = {'Physics', 'Mathematics'};
   String goal = 'Exam preparation';
+  int dailyGoalMinutes = StudyTarget.fallback;
   String institution = '';
   String department = '';
   bool camera = true;
@@ -54,6 +57,7 @@ class OnboardingData {
           institution: institution.trim(),
           subjects: subjects.toList(),
           studyGoal: goal,
+          dailyGoalMinutes: dailyGoalMinutes,
         );
 
   UserProfile toProfile() {
@@ -78,6 +82,7 @@ class OnboardingData {
       institution: institution.trim(),
       subjects: subjects.toList(),
       studyGoal: goal,
+      dailyGoalMinutes: dailyGoalMinutes,
     );
   }
 }
@@ -123,7 +128,7 @@ void completeSignUp(
 /// gestures work. Finishing signs the user in through [AppState]; the root
 /// gate then swaps this whole flow for the role-specific tab shell.
 class OnboardingFlow extends StatefulWidget {
-  /// Dev deep link: `splash` (default), `welcome`, `role`, `auth` (sign in), `signup`,
+  /// Dev deep link: `splash` (default), `welcome`, `role`, `studies`, `auth` (sign in), `signup`,
   /// `forgot`, `verify`.
   final String initialStep;
 
@@ -142,6 +147,10 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         return WelcomeScreen(data: _data);
       case 'role':
         return RoleSelectionScreen(data: _data);
+      case 'studies':
+        return PersonalizationScreen(data: _data);
+      case 'permissions':
+        return PermissionsScreen(data: _data);
       case 'auth':
       case 'signin':
         return SignInScreen(data: _data);
@@ -481,12 +490,14 @@ class _RoleSelectionScreenState extends State<RoleSelectionScreen> {
     return AppPage(
       title: 'Your role',
       previousPageTitle: 'Back',
-      bottom: AppButton(
-        label: 'Continue',
+      largeTitle: false,
+      bottom: _StepBar(
+        step: 1,
         onPressed: () =>
             pushPage(context, PersonalizationScreen(data: widget.data)),
       ),
       children: [
+        const _StepProgress(step: 1),
         Padding(
           padding: const EdgeInsets.only(bottom: AppSpacing.xl),
           child: Text(
@@ -580,6 +591,357 @@ class _RoleCard extends StatelessWidget {
   }
 }
 
+// ───────────────────────── Shared onboarding chrome ─────────────────────────
+
+/// Number of numbered onboarding steps (role, studies, permissions).
+const _onboardingSteps = 3;
+
+/// Thin segmented bar at the top of a step: filled up to and including [step].
+class _StepProgress extends StatelessWidget {
+  final int step;
+  const _StepProgress({required this.step});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.standard),
+      child: Semantics(
+        label: 'Step $step of $_onboardingSteps',
+        child: Row(
+          children: [
+            for (var i = 1; i <= _onboardingSteps; i++) ...[
+              if (i > 1) const SizedBox(width: AppSpacing.xs),
+              Expanded(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: i <= step ? AppColors.primary : AppColors.glassEdge,
+                    borderRadius: BorderRadius.circular(AppRadius.full),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact "n of 3" pill with a mini progress bar, for a navigation bar.
+class _StepChip extends StatelessWidget {
+  final int step;
+  const _StepChip({required this.step});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'Step $step of $_onboardingSteps',
+      child: ExcludeSemantics(
+        child: Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: AppSpacing.xs + 2,
+          ),
+          decoration: BoxDecoration(
+            color: AppColors.glassStrong,
+            borderRadius: BorderRadius.circular(AppRadius.full),
+            border: Border.all(color: AppColors.glassBorder),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '$step of $_onboardingSteps',
+                style: AppTypography.caption.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              SizedBox(
+                width: 28,
+                height: 4,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(AppRadius.full),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      ColoredBox(color: AppColors.glassEdge),
+                      FractionallySizedBox(
+                        alignment: Alignment.centerLeft,
+                        widthFactor: step / _onboardingSteps,
+                        child: const ColoredBox(color: AppColors.primary),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Round progress ring ("2/3") that sits beside the main button.
+class _StepRing extends StatelessWidget {
+  final int step;
+  const _StepRing({required this.step});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'Step $step of $_onboardingSteps',
+      child: ExcludeSemantics(
+        child: Container(
+          width: 52,
+          height: 52,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: AppColors.glassStrong,
+            border: Border.all(color: AppColors.glassBorder),
+          ),
+          child: CustomPaint(
+            painter: _RingPainter(
+              progress: step / _onboardingSteps,
+              track: AppColors.glassEdge,
+            ),
+            child: Center(
+              child: Text(
+                '$step/$_onboardingSteps',
+                style: AppTypography.caption.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RingPainter extends CustomPainter {
+  final double progress;
+  final Color track;
+  const _RingPainter({required this.progress, required this.track});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const w = 4.0;
+    final rect = (Offset.zero & size).deflate(w / 2 + 3);
+    final p = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w
+      ..strokeCap = StrokeCap.round;
+    canvas.drawArc(rect, 0, 6.2832, false, p..color = track);
+    canvas.drawArc(
+      rect,
+      -1.5708,
+      6.2832 * progress,
+      false,
+      p..color = AppColors.primary,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_RingPainter old) =>
+      old.progress != progress || old.track != track;
+}
+
+/// Bottom bar of a step: a progress ring beside the main button.
+class _StepBar extends StatelessWidget {
+  final int step;
+  final VoidCallback? onPressed;
+  const _StepBar({required this.step, required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        _StepRing(step: step),
+        const SizedBox(width: AppSpacing.md),
+        Expanded(
+          child: AppButton(
+            label: 'Continue',
+            icon: CupertinoIcons.chevron_right,
+            iconAfter: true,
+            onPressed: onPressed,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Small upper-case label above a block that is not an [AppSection].
+class _BlockLabel extends StatelessWidget {
+  final String text;
+  final String? trailing;
+  const _BlockLabel(this.text, {this.trailing});
+
+  @override
+  Widget build(BuildContext context) {
+    final style = AppTypography.caption.copyWith(
+      letterSpacing: 0.4,
+      fontWeight: FontWeight.w600,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(left: 4, right: 4, bottom: AppSpacing.sm),
+      child: Row(
+        children: [
+          Expanded(child: Text(text.toUpperCase(), style: style)),
+          if (trailing != null)
+            Text(
+              trailing!,
+              style: style.copyWith(
+                color: AppColors.primaryDark,
+                letterSpacing: 0,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One single-choice row: tinted icon, title and a check that fills in.
+class _ChoiceRow extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _ChoiceRow({
+    required this.icon,
+    required this.title,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      inMutuallyExclusiveGroup: true,
+      child: AppTap(
+        onTap: onTap,
+        pressedOpacity: 0.7,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          constraints: const BoxConstraints(minHeight: 56),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.standard,
+            vertical: AppSpacing.md,
+          ),
+          color: selected
+              ? AppColors.primary.withValues(alpha: 0.09)
+              : const Color(0x00000000),
+          child: Row(
+            children: [
+              AppIconBadge(
+                icon: icon,
+                size: 32,
+                color: selected ? AppColors.primary : AppColors.textSecondary,
+                background: selected
+                    ? AppColors.primary.withValues(alpha: 0.14)
+                    : AppColors.inkSoft,
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Text(
+                  title,
+                  style: AppTypography.body.copyWith(
+                    fontSize: 16,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                width: 24,
+                height: 24,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: selected ? AppColors.primary : const Color(0x00000000),
+                  border: Border.all(
+                    color: selected
+                        ? AppColors.primary
+                        : AppColors.textMuted.withValues(alpha: 0.6),
+                    width: 1.5,
+                  ),
+                ),
+                child: selected
+                    ? const Icon(
+                        CupertinoIcons.checkmark_alt,
+                        size: 15,
+                        color: Color(0xFFFFFFFF),
+                      )
+                    : null,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Pill in the daily-target row.
+class _TargetOption extends StatelessWidget {
+  final int minutes;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _TargetOption({
+    required this.minutes,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      inMutuallyExclusiveGroup: true,
+      child: AppTap(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          height: 44,
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          decoration: BoxDecoration(
+            color: selected ? AppColors.primary : AppColors.glassStrong,
+            borderRadius: BorderRadius.circular(AppRadius.full),
+            border: Border.all(
+              color: selected ? AppColors.primary : AppColors.glassBorder,
+            ),
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              StudyTarget.label(minutes),
+              style: AppTypography.bodySecondary.copyWith(
+                fontWeight: FontWeight.w600,
+                color: selected ? const Color(0xFFFFFFFF) : AppColors.textPrimary,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 // ───────────────────────── Personalisation ─────────────────────────
 
 class PersonalizationScreen extends StatefulWidget {
@@ -596,11 +958,21 @@ class _PersonalizationScreenState extends State<PersonalizationScreen> {
     'Undergraduate / College',
     'Graduate / Competitive exam',
   ];
+  static const _levelIcons = {
+    'High school (AP / IB)': CupertinoIcons.book_fill,
+    'Undergraduate / College': CupertinoIcons.building_2_fill,
+    'Graduate / Competitive exam': CupertinoIcons.rosette,
+  };
   static const _goals = [
     'Exam preparation',
     'Daily revision',
     'Deep understanding',
   ];
+  static const _goalIcons = {
+    'Exam preparation': CupertinoIcons.scope,
+    'Daily revision': CupertinoIcons.calendar,
+    'Deep understanding': CupertinoIcons.lightbulb_fill,
+  };
   static const _subjects = [
     'Physics',
     'Mathematics',
@@ -624,6 +996,9 @@ class _PersonalizationScreenState extends State<PersonalizationScreen> {
     super.initState();
     if (!_levels.contains(widget.data.level)) {
       widget.data.level = _levels[1];
+    }
+    if (!StudyTarget.options.contains(widget.data.dailyGoalMinutes)) {
+      widget.data.dailyGoalMinutes = StudyTarget.fallback;
     }
   }
 
@@ -662,15 +1037,17 @@ class _PersonalizationScreenState extends State<PersonalizationScreen> {
   @override
   Widget build(BuildContext context) {
     final data = widget.data;
+    final picked = data.subjects.length;
     return AppPage(
       title: _isTeacher ? 'Your classroom' : 'Your studies',
-      bottom: AppButton(
-        label: 'Continue',
-        onPressed: data.subjects.isEmpty ? null : _next,
-      ),
+      largeTitle: false,
+      bottom: _StepBar(step: 2, onPressed: picked == 0 ? null : _next),
       children: [
+        const _StepProgress(step: 2),
         Text(
-          _isTeacher ? 'Used to set up your first classes and exam headers.' : 'We adjust question difficulty and explanation depth to your level.',
+          _isTeacher
+              ? 'Used to set up your first classes and exam headers.'
+              : 'We adjust question difficulty and explanation depth to your level.',
           style: AppTypography.bodySecondary,
         ),
         const SizedBox(height: AppSpacing.xl),
@@ -696,15 +1073,10 @@ class _PersonalizationScreenState extends State<PersonalizationScreen> {
             header: 'Academic level',
             children: [
               for (final level in _levels)
-                AppRow(
+                _ChoiceRow(
+                  icon: _levelIcons[level]!,
                   title: level,
-                  trailing: data.level == level
-                      ? const Icon(
-                          CupertinoIcons.checkmark_alt,
-                          size: 20,
-                          color: AppColors.primary,
-                        )
-                      : null,
+                  selected: data.level == level,
                   onTap: () => setState(() => data.level = level),
                 ),
             ],
@@ -713,29 +1085,18 @@ class _PersonalizationScreenState extends State<PersonalizationScreen> {
             header: 'Main goal',
             children: [
               for (final goal in _goals)
-                AppRow(
+                _ChoiceRow(
+                  icon: _goalIcons[goal]!,
                   title: goal,
-                  trailing: data.goal == goal
-                      ? const Icon(
-                          CupertinoIcons.checkmark_alt,
-                          size: 20,
-                          color: AppColors.primary,
-                        )
-                      : null,
+                  selected: data.goal == goal,
                   onTap: () => setState(() => data.goal = goal),
                 ),
             ],
           ),
         ],
-        Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: AppSpacing.sm),
-          child: Text(
-            _isTeacher ? 'SUBJECTS YOU TEACH' : 'FOCUS SUBJECTS',
-            style: AppTypography.caption.copyWith(
-              letterSpacing: 0.4,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
+        _BlockLabel(
+          _isTeacher ? 'Subjects you teach' : 'Focus subjects',
+          trailing: picked == 0 ? null : '$picked selected',
         ),
         Wrap(
           spacing: AppSpacing.sm,
@@ -747,12 +1108,16 @@ class _PersonalizationScreenState extends State<PersonalizationScreen> {
               for (final c in data.subjects)
                 if (!_subjects.contains(c)) c,
             ])
-              AppChip(
-                label: s,
+              Semantics(
+                button: true,
                 selected: data.subjects.contains(s),
-                onTap: () => setState(() {
-                  if (!data.subjects.remove(s)) data.subjects.add(s);
-                }),
+                child: AppChip(
+                  label: s,
+                  selected: data.subjects.contains(s),
+                  onTap: () => setState(() {
+                    if (!data.subjects.remove(s)) data.subjects.add(s);
+                  }),
+                ),
               ),
             AppChip(
               label: 'Add',
@@ -761,7 +1126,7 @@ class _PersonalizationScreenState extends State<PersonalizationScreen> {
             ),
           ],
         ),
-        if (data.subjects.isEmpty)
+        if (picked == 0)
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.sm),
             child: Text(
@@ -769,6 +1134,56 @@ class _PersonalizationScreenState extends State<PersonalizationScreen> {
               style: AppTypography.caption.copyWith(color: AppColors.error),
             ),
           ),
+        if (!_isTeacher) ...[
+          const SizedBox(height: AppSpacing.xl),
+          const _BlockLabel('Daily study target'),
+          GlassSurface(
+            padding: const EdgeInsets.all(AppSpacing.standard),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    for (final m in StudyTarget.options) ...[
+                      if (m != StudyTarget.options.first)
+                        const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: _TargetOption(
+                          minutes: m,
+                          selected: data.dailyGoalMinutes == m,
+                          onTap: () =>
+                              setState(() => data.dailyGoalMinutes = m),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1),
+                      child: Icon(
+                        CupertinoIcons.clock,
+                        size: 14,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '${StudyTarget.weekly(data.dailyGoalMinutes)}. '
+                        'You can change this any time in Profile.',
+                        style: AppTypography.caption,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -791,12 +1206,21 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
   @override
   Widget build(BuildContext context) {
     final data = widget.data;
+    final allowing = data.camera || data.notifications;
     return AppPage(
       title: 'Permissions',
+      largeTitle: false,
+      trailing: const _StepChip(step: 3),
       bottom: Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          AppButton(label: 'Continue', onPressed: _next),
+          AppButton(
+            label: allowing ? 'Allow & Continue' : 'Continue',
+            icon: CupertinoIcons.arrow_right,
+            iconAfter: true,
+            onPressed: _next,
+          ),
           const SizedBox(height: AppSpacing.xs),
           AppButton(
             label: 'Skip for now',
@@ -810,31 +1234,116 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
           ),
         ],
       ),
-      children: [
-        Text(
-          'StudyBuddy can scan paper notes and OMR sheets, and remind you when it is time to review.',
-          style: AppTypography.bodySecondary,
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.standard,
+            AppSpacing.sm,
+            AppSpacing.standard,
+            0,
+          ),
+          sliver: SliverList(
+            delegate: SliverChildListDelegate([
+              Text(
+                'StudyBuddy can scan paper notes and OMR sheets, and remind you when it is time to review.',
+                style: AppTypography.bodySecondary,
+              ),
+              const SizedBox(height: AppSpacing.xl),
+              AppSection(
+                margin: const EdgeInsets.only(bottom: AppSpacing.md),
+                children: [
+                  AppSwitchRow(
+                    icon: CupertinoIcons.camera_fill,
+                    title: 'Camera',
+                    subtitle: 'Scan notes, equations and OMR answer sheets.',
+                    value: data.camera,
+                    onChanged: (v) => setState(() => data.camera = v),
+                  ),
+                  AppSwitchRow(
+                    icon: CupertinoIcons.bell_fill,
+                    iconColor: AppColors.warning,
+                    title: 'Notifications',
+                    subtitle: 'Spaced-repetition reminders and exam updates.',
+                    value: data.notifications,
+                    onChanged: (v) => setState(() => data.notifications = v),
+                  ),
+                ],
+              ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: Icon(
+                      CupertinoIcons.lock_fill,
+                      size: 13,
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      'You can change these any time in Profile → Privacy.',
+                      style: AppTypography.caption.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ]),
+          ),
         ),
-        const SizedBox(height: AppSpacing.xl),
-        AppSection(
-          footer: 'You can change these any time in Profile → Privacy. Permissions are simulated in this demo build.',
-          children: [
-            AppSwitchRow(
-              icon: CupertinoIcons.camera_fill,
-              title: 'Camera',
-              subtitle: 'Scan notes, equations and OMR answer sheets.',
-              value: data.camera,
-              onChanged: (v) => setState(() => data.camera = v),
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.standard,
+              vertical: AppSpacing.lg,
             ),
-            AppSwitchRow(
-              icon: CupertinoIcons.bell_fill,
-              iconColor: AppColors.warning,
-              title: 'Notifications',
-              subtitle: 'Spaced-repetition reminders and exam updates.',
-              value: data.notifications,
-              onChanged: (v) => setState(() => data.notifications = v),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: PermissionsArt(width: 280),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.standard,
+                    vertical: AppSpacing.sm,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.glassStrong,
+                    borderRadius: BorderRadius.circular(AppRadius.full),
+                    border: Border.all(color: AppColors.glassBorder),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        CupertinoIcons.shield_fill,
+                        size: 14,
+                        color: AppColors.primary,
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Flexible(
+                        child: Text(
+                          'You’re in control • Used only when you scan or study',
+                          textAlign: TextAlign.center,
+                          style: AppTypography.caption.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ],
     );

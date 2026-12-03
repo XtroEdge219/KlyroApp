@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { query } from '../db.js';
-import { containsPattern, pageOf, pageParams, planBucketSql } from './common.js';
+import { containsPattern, pageOf, pageParams, planBucketSql, planBuckets } from './common.js';
 
 /**
  * Role views of the user base: GET /students and GET /teachers (plus a /summary for each) with the numbers
@@ -29,26 +29,40 @@ const person = (r) => ({
   plan: r.plan,
   emailVerified: r.email_verified,
   suspended: Boolean(r.suspended_at),
+  aiBlocked: r.ai_blocked,
   hasAvatar: r.has_avatar,
   createdAt: r.created_at.toISOString(),
   lastActiveAt: r.last_active_at?.toISOString() ?? null,
 });
 
-const BASE_COLUMNS = `u.id, u.email, u.name, u.email_verified, u.suspended_at, u.created_at,
+const BASE_COLUMNS = `u.id, u.email, u.name, u.email_verified, u.suspended_at, u.ai_blocked, u.created_at,
        u.avatar_updated_at IS NOT NULL AS has_avatar, ${planBucketSql()} AS plan, ${LAST_ACTIVE_SQL} AS last_active_at`;
 
-function searchWhere(role, q) {
+// Same status / plan filters as the account list used to have, so "needs a look" counts can be opened from here.
+const STATUS_WHERE = {
+  active: 'u.suspended_at IS NULL AND u.email_verified',
+  unverified: 'NOT u.email_verified',
+  suspended: 'u.suspended_at IS NOT NULL',
+  ai_blocked: 'u.ai_blocked',
+};
+
+function searchWhere(role, { q, status, plan } = {}) {
   const params = [role];
   let where = 'u.role = $1';
   if (typeof q === 'string' && q.trim()) {
     params.push(containsPattern(q));
-    where += ` AND (u.email ILIKE $2 OR u.name ILIKE $2)`;
+    where += ` AND (u.email ILIKE $${params.length} OR u.name ILIKE $${params.length})`;
+  }
+  if (Object.hasOwn(STATUS_WHERE, status)) where += ` AND ${STATUS_WHERE[status]}`;
+  if (planBuckets().includes(plan)) {
+    params.push(plan);
+    where += ` AND ${planBucketSql()} = $${params.length}`;
   }
   return { where, params };
 }
 
 async function listPeople(req, { role, columns, sorts, fallbackSort, map }) {
-  const { where, params } = searchWhere(role, req.query.q);
+  const { where, params } = searchWhere(role, req.query);
   const paging = pageParams(req.query);
   params.push(paging.size, paging.offset);
   const { rows } = await query(

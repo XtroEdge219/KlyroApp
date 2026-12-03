@@ -22,10 +22,16 @@ export default function userDetailPage({ params }) {
   const id = params.id;
   const region = asyncRegion({
     load: () => get(`/users/${id}`),
-    view: (d) => view(d, () => region.refresh()),
+    view: (d) => {
+      const students = d.user.role !== 'teacher';
+      back.href = students ? '#/students' : '#/teachers';
+      back.lastChild.textContent = students ? 'Students' : 'Teachers';
+      return view(d, () => region.refresh());
+    },
   });
   region.refresh();
-  const el = h('div', null, h('a', { class: 'back-link', href: '#/users' }, icon('back', 16), 'All users'), region);
+  const back = h('a', { class: 'back-link', href: '#/students' }, icon('back', 16), 'Back');
+  const el = h('div', null, back, region);
   el.destroy = () => region.dispose();
   return el;
 }
@@ -77,7 +83,7 @@ function view(d, reload) {
     }).then((ok) => {
       if (ok) {
         toast('Account deleted');
-        location.hash = '#/users';
+        location.hash = user.role === 'teacher' ? '#/teachers' : '#/students';
       }
     });
 
@@ -181,6 +187,7 @@ function view(d, reload) {
       user.institution ? ['Institution', user.institution] : null,
       user.affiliation ? ['Affiliation', user.affiliation] : null,
       user.studyGoal ? ['Study goal', user.studyGoal] : null,
+      user.dailyGoalMinutes ? ['Daily target', `${user.dailyGoalMinutes} min`] : null,
       user.subjects?.length ? ['Subjects', user.subjects.join(', ')] : null,
     ]),
   );

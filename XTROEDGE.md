@@ -218,6 +218,9 @@ endpoints are in `backend/README.md` ("Admin panel"). Create an admin with `npm 
   (`GET /students|/teachers` + `/summary`; students: tests, avg score, materials, flashcards, classes; teachers: classes, students, exams, lesson plans).
   `GET /users/:id` also returns `learning` (`learningOf`, rendered by `pages/learning.js` on the user page and side panel). Avg score = raw % correct
   (negative marking ignored). Tests: `backend/test/people.test.js`. Restart the backend after pulling: plain `node src/server.js` does not hot-reload.
+  There is **no separate Users list page** (removed): Students/Teachers carry the status (`active|unverified|suspended|ai_blocked`) + plan filters (`?status=&plan=`),
+  "Invite student/teacher" (`POST /users/invite`) and the row menu (change plan, reset password, suspend/reinstate). `#/users/:id` stays as the account page
+  (back link follows the role; `nav: null`); `pages/users.js` only exports `planBadge`/`userCell`. Old bulk-select/CSV export UI is gone (`/users/export` API remains).
 - Not built: 2FA, IP allowlist, admin management in the UI, chat-row retention in `ai_usage_events`.
 
 ## Plans management (admin)

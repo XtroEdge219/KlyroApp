@@ -1,19 +1,23 @@
-import { get } from '../api.js';
-import { asyncRegion, avatar, badge, btn, card, dataTable, emptyState, pageHeader, pager, searchBox, select } from '../components.js';
+import { get, post } from '../api.js';
+import { asyncRegion, avatar, badge, btn, card, dataTable, emptyState, formDialog, pageHeader, pager, searchBox, select, toast } from '../components.js';
 import { h } from '../dom.js';
 import { fmtDate, fmtNum, relTime } from '../format.js';
 import { actionMenu } from '../menu.js';
+import { planFilterOptions } from '../plansStore.js';
 import { replaceQuery } from '../router.js';
 import { dash, scoreCell } from './learning.js';
-import { copyText } from './userActions.js';
+import { changePlanFor, copyText, reinstateUser, sendPasswordReset, suspendUser } from './userActions.js';
 import { closeUserPanel, openUserPanel } from './userPanel.js';
 import { planBadge } from './users.js';
 
 const statusBadge = (p) => {
   if (p.suspended) return badge('Suspended', 'danger', 'ban');
   if (!p.emailVerified) return badge('Unverified', 'warn');
+  if (p.aiBlocked) return badge('AI blocked', 'warn', 'sparkles');
   return badge('Active', 'success');
 };
+
+const STATUSES = [{ value: '', label: 'Any status' }, { value: 'active', label: 'Active' }, { value: 'unverified', label: 'Unverified' }, { value: 'suspended', label: 'Suspended' }, { value: 'ai_blocked', label: 'AI blocked' }];
 
 const personButton = (p, onOpen) =>
   h(
@@ -105,6 +109,8 @@ export default function peoplePage(role) {
     const state = {
       q: query.q ?? '',
       sort: cfg.sorts.some((s) => s.value === query.sort) ? query.sort : defaultSort,
+      status: STATUSES.some((o) => o.value === query.status) ? query.status : '',
+      plan: planFilterOptions().some((o) => o.value === query.plan) ? query.plan : '',
       page: Number(query.page) || 1,
     };
     let openId = null;
@@ -114,17 +120,22 @@ export default function peoplePage(role) {
       for (const [id, cell] of cells) cell.closest('tr')?.classList.toggle('is-open', id === openId);
     };
     function openPanel(id) {
-      openUserPanel({ id, onChanged: () => { region.refresh(); stats.refresh(); }, onClose: () => { openId = null; paintOpen(); } });
+      openUserPanel({ id, onChanged: reload, onClose: () => { openId = null; paintOpen(); } });
       openId = id;
       paintOpen();
     }
+
+    const reload = () => {
+      region.refresh();
+      stats.refresh();
+    };
 
     const stats = asyncRegion({
       load: () => get(`${cfg.path}/summary`),
       view: (s) => h('div', { class: 'stat-grid' }, cfg.tiles(s).map(statTile)),
     });
 
-    const filtered = () => Boolean(state.q);
+    const filtered = () => Boolean(state.q || state.status || state.plan);
     const region = asyncRegion({
       load: () => get(cfg.path, { ...state }),
       emptyWhen: (d) => d.total === 0,
@@ -132,9 +143,9 @@ export default function peoplePage(role) {
         cells.clear();
         return emptyState({
           iconName: cfg.iconName,
-          title: filtered() ? `No ${cfg.noun} match that search` : `No ${cfg.noun} yet`,
-          text: filtered() ? 'Try a different name or email.' : cfg.emptyText,
-          action: filtered() ? btn('Clear search', { icon: 'x', onclick: () => { search.querySelector('input').value = ''; change({ q: '' }); } }) : null,
+          title: filtered() ? `No ${cfg.noun} match those filters` : `No ${cfg.noun} yet`,
+          text: filtered() ? 'Try a different search or clear a filter.' : cfg.emptyText,
+          action: filtered() ? btn('Clear filters', { icon: 'x', onclick: () => { search.querySelector('input').value = ''; change({ q: '', status: '', plan: '' }); } }) : null,
         });
       },
       view: (d) => {
@@ -167,7 +178,14 @@ export default function peoplePage(role) {
                     items: [
                       { label: 'View details', icon: 'eye', onSelect: () => openPanel(p.id) },
                       { label: 'Open full profile', icon: 'external', onSelect: () => { location.hash = `#/users/${p.id}`; } },
+                      { label: 'Change plan', icon: 'gift', onSelect: () => changePlanFor({ id: p.id, email: p.email }).then((ok) => ok && reload()) },
+                      { label: 'Reset password', icon: 'key', disabled: !p.emailVerified, onSelect: () => sendPasswordReset({ id: p.id, email: p.email }) },
+                      'separator',
                       { label: 'Copy email', icon: 'copy', onSelect: () => copyText(p.email, 'Email copied') },
+                      'separator',
+                      p.suspended
+                        ? { label: 'Reinstate account', icon: 'shield', onSelect: () => reinstateUser({ id: p.id, email: p.email }).then((ok) => ok && reload()) }
+                        : { label: 'Suspend account', icon: 'ban', danger: true, onSelect: () => suspendUser({ id: p.id, email: p.email }).then((ok) => ok && reload()) },
                     ],
                   }),
               },
@@ -183,7 +201,7 @@ export default function peoplePage(role) {
     function change(patch) {
       Object.assign(state, patch);
       if (!('page' in patch)) state.page = 1;
-      replaceQuery(cfg.path, { q: state.q, sort: state.sort === defaultSort ? '' : state.sort, page: state.page > 1 ? state.page : '' });
+      replaceQuery(cfg.path, { q: state.q, status: state.status, plan: state.plan, sort: state.sort === defaultSort ? '' : state.sort, page: state.page > 1 ? state.page : '' });
       region.refresh();
     }
 
@@ -191,16 +209,34 @@ export default function peoplePage(role) {
     const toolbar = h(
       'div',
       { class: 'toolbar' },
+      select(STATUSES, state.status, (status) => change({ status }), 'Filter by status'),
+      select(planFilterOptions(), state.plan, (plan) => change({ plan }), 'Filter by plan'),
       h('span', { class: 'toolbar-spacer' }),
       select(cfg.sorts, state.sort, (sort) => change({ sort }), 'Sort order', { prefix: 'Sort' }),
     );
+
+    async function invite() {
+      let sent = true;
+      let email = '';
+      const ok = await formDialog({
+        title: `Invite a ${role}`,
+        description: 'We email them an invitation. Their account is created when they sign up in the app with that address.',
+        fields: [{ name: 'email', label: 'Email', type: 'email', required: true, placeholder: 'name@school.edu', autocomplete: 'off', maxlength: 254 }],
+        submitLabel: 'Send invitation',
+        onSubmit: async (v) => {
+          email = v.email.trim();
+          sent = (await post('/users/invite', { email, role })).delivered;
+        },
+      });
+      if (ok) toast(sent ? `Invitation sent to ${email}` : `Invitation logged for ${email}. This server has no email set up, so nothing was sent.`);
+    }
 
     stats.refresh();
     region.refresh();
     const el = h(
       'div',
       { class: 'stack-lg' },
-      pageHeader({ title: cfg.title, subtitle: cfg.subtitle, actions: [search] }),
+      pageHeader({ title: cfg.title, subtitle: cfg.subtitle, actions: [search, btn(`Invite ${role}`, { variant: 'primary', icon: 'userPlus', onclick: invite })] }),
       stats,
       card({ className: 'card-flush users-card' }, toolbar, region),
     );

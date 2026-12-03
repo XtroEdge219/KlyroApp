@@ -108,6 +108,19 @@ describe('students and teachers', () => {
     assert.ok(t.data.classes >= 1 && t.data.students >= 1 && t.data.exams >= 1);
   });
 
+  test('status and plan filters narrow the list and ignore unknown values', async () => {
+    await pool.query('UPDATE users SET suspended_at = now() WHERE id = $1', [ben.id]);
+    const suspended = await api(`/students?q=${tag}&status=suspended`);
+    assert.deepEqual(suspended.data.items.map((s) => s.email), [ben.email]);
+    assert.equal(suspended.data.items[0].suspended, true);
+    const active = await api(`/students?q=${tag}&status=active`);
+    assert.deepEqual(active.data.items.map((s) => s.email), [ann.email]);
+    assert.equal((await api(`/students?q=${tag}&plan=free`)).data.total, 2, 'new accounts start on Free');
+    assert.equal((await api(`/students?q=${tag}&plan=max`)).data.total, 0);
+    assert.equal((await api(`/teachers?q=${tag}&status=suspended`)).data.total, 0);
+    assert.equal((await api(`/students?q=${tag}&status=nonsense&plan=nonsense`)).data.total, 2, 'unknown filters are ignored');
+  });
+
   test('unknown sort falls back instead of failing; paging works', async () => {
     assert.equal((await api('/students?sort=drop-table')).status, 200);
     const page = await api(`/students?q=${tag}&pageSize=1&page=2`);

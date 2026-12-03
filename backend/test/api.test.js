@@ -129,6 +129,18 @@ describe('profile', () => {
     assert.deepEqual(b.data.user.subjects, ['Physics', 'Mathematics']);
   });
 
+  test('daily study target is saved and validated', async () => {
+    const ok = await call('PATCH', '/api/me', { dailyGoalMinutes: 45 });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.data.user.dailyGoalMinutes, 45);
+    for (const bad of [-1, 721, 12.5, '30']) {
+      const r = await call('PATCH', '/api/me', { dailyGoalMinutes: bad });
+      assert.equal(r.status, 400, `rejects ${JSON.stringify(bad)}`);
+    }
+    const kept = await call('PATCH', '/api/me', { studyGoal: 'Daily revision' });
+    assert.equal(kept.data.user.dailyGoalMinutes, 45);
+  });
+
   test('subjects: custom names are kept, tidied and de-duplicated', async () => {
     const r = await call('PATCH', '/api/me', {
       subjects: ['Physics', ' organic   chemistry ', 'PHYSICS', 'Organic Chemistry', ''],

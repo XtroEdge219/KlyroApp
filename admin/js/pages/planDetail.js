@@ -28,7 +28,7 @@ function productRow(id) {
 function numbers(p) {
   const s = p.subscribers;
   if (p.free) {
-    return callout('info', h('strong', null, 'Everyone starts on Free. '), 'It has no subscriptions to count. ', h('a', { class: 'link', href: '#/users?plan=free' }, 'See who is on Free'));
+    return callout('info', h('strong', null, 'Everyone starts on Free. '), 'It has no subscriptions to count. ', h('a', { class: 'link', href: '#/students?plan=free' }, 'See who is on Free'));
   }
   const switching = s.pendingIn;
   const unmatched = s.store + s.card - s.monthly - s.yearly;

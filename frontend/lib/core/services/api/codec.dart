@@ -36,6 +36,7 @@ UserProfile userFromApi(Json j) => UserProfile(
   institution: j['institution'] as String? ?? '',
   subjects: _strings(j['subjects']),
   studyGoal: j['studyGoal'] as String? ?? '',
+  dailyGoalMinutes: j['dailyGoalMinutes'] as int? ?? 0,
   hasPassword: j['hasPassword'] as bool? ?? true,
 );
 
@@ -46,6 +47,7 @@ Json profileToApi(UserProfile p) => {
   'institution': p.institution,
   'subjects': p.subjects,
   'studyGoal': p.studyGoal,
+  'dailyGoalMinutes': p.dailyGoalMinutes,
 };
 
 Json settingsToApi(AppSettings s) => {
