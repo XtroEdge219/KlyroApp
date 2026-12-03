@@ -8,6 +8,7 @@ import { config } from './config.js';
 import { pool } from './db.js';
 import { errorHandler, HttpError } from './http.js';
 import { legalRouter } from './legal.js';
+import { loadPlans } from './plans.js';
 import { aiRouter } from './routes/ai.js';
 import { authRouter } from './routes/auth.js';
 import { classroomRouter } from './routes/classroom.js';
@@ -98,4 +99,15 @@ export function createApp() {
   app.use((_req, _res, next) => next(new HttpError(404, 'Route not found.', 'not_found')));
   app.use(errorHandler);
   return app;
+}
+
+// Serverless entry (Vercel): the platform imports this module and calls the default export per request.
+// The plan catalogue is loaded once per cold start; server.js remains the long-running entry.
+let ready;
+export default async function handler(req, res) {
+  ready ??= (async () => {
+    await loadPlans().catch((e) => console.warn('plans: using built-in catalogue:', e.message));
+    return createApp();
+  })();
+  return (await ready)(req, res);
 }
