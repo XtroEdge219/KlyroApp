@@ -214,6 +214,10 @@ endpoints are in `backend/README.md` ("Admin panel"). Create an admin with `npm 
   `src/admin/settings.js`): `.env` is the default, panel overrides live in `app_settings` key `ai` (merged per field, key AES-256-GCM via `SETTINGS_ENCRYPTION_KEY`,
   never returned/audited, 15 s cache). `routes/ai.js` reads `getAiConfig()`. Plan control: `POST /users/:id/subscription/set` (409 `has_subscription` for Apple payers); UI `pages/planDialog.js`.
 - Tests: `backend/test/admin.test.js`. Tests preload `test/env.mjs` (blanks `SMTP_HOST`); single file: `node --import ./test/env.mjs --test test/<file>`. They hit the real DB in `backend/.env`.
+- Students / Teachers pages (`src/admin/people.js`, `admin/js/pages/peoplePage.js` shared by `students.js` + `teachers.js`): role-scoped lists
+  (`GET /students|/teachers` + `/summary`; students: tests, avg score, materials, flashcards, classes; teachers: classes, students, exams, lesson plans).
+  `GET /users/:id` also returns `learning` (`learningOf`, rendered by `pages/learning.js` on the user page and side panel). Avg score = raw % correct
+  (negative marking ignored). Tests: `backend/test/people.test.js`. Restart the backend after pulling: plain `node src/server.js` does not hot-reload.
 - Not built: 2FA, IP allowlist, admin management in the UI, chat-row retention in `ai_usage_events`.
 
 ## Plans management (admin)

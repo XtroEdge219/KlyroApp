@@ -171,7 +171,7 @@ export async function trialDialog(trial) {
     description: 'What a new account gets for free before it has to pay. A trial that already started keeps the plan and the end date it was given.',
     fields: [
       { name: 'days', label: 'Trial length (days)', type: 'number', value: String(trial.days), min: 1, max: 90, required: true, hint: 'Between 1 and 90 days.' },
-      { name: 'plan', label: 'Plan during the trial', type: 'select', value: trial.plan, options: plans.map((p) => ({ value: p.id, label: p.name })), hint: 'Only plans that are on sale can be given as a trial.' },
+      { name: 'plan', label: 'Plan during the trial', type: 'select', value: trial.plan, required: true, options: plans.map((p) => ({ value: p.id, label: p.name })), hint: 'Only plans that are on sale can be given as a trial.' },
     ],
     submitLabel: 'Save trial',
     onSubmit: (v) => mutate(() => put('/trial-settings', { days: Number(v.days), plan: v.plan })),

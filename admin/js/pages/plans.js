@@ -4,7 +4,7 @@ import { fmtNum, fmtUsd, plural } from '../format.js';
 import { actionMenu } from '../menu.js';
 import { loadPlans } from '../plansStore.js';
 import { openPlanForm } from './planForm.js';
-import { callout, LIMIT_GROUPS, limitCell, monthlyText, NOT_IN_APP_HELP, planBadges, planMenuItems, savePercent, trialDialog, yearlyText } from './planKit.js';
+import { callout, LIMIT_GROUPS, limitCell, monthlyText, NOT_IN_APP_HELP, planBadges, planMenuItems, trialDialog, yearlyText } from './planKit.js';
 
 const sourceBits = (s) => [s.store && `${fmtNum(s.store)} store`, s.card && `${fmtNum(s.card)} card`, s.admin && `${fmtNum(s.admin)} admin`].filter(Boolean);
 
@@ -20,8 +20,7 @@ function planCell(p) {
 
 function priceCell(p) {
   if (p.free) return h('span', { class: 'muted' }, 'Free');
-  const save = savePercent(p);
-  return h('div', { class: 'cell-2' }, h('span', null, monthlyText(p)), h('small', null, yearlyText(p), save ? ` · save ${save}%` : ''));
+  return h('div', { class: 'cell-2' }, h('span', null, monthlyText(p)), h('small', null, yearlyText(p)));
 }
 
 function membersCell(p) {
@@ -37,7 +36,7 @@ function membersCell(p) {
 
 function limitsCell(p) {
   const l = p.limits;
-  return h('div', { class: 'cell-2' }, h('span', null, `${fmtNum(l.aiQuizzesPerMonth)} AI quizzes / month`), h('small', null, `${fmtNum(l.aiRequestsPerDay)} requests / day`));
+  return h('div', { class: 'cell-2' }, h('span', null, `${fmtNum(l.aiQuizzesPerMonth)} quizzes / month`), h('small', null, `${fmtNum(l.aiRequestsPerDay)} requests / day`));
 }
 
 function compareCard(plans, rules) {

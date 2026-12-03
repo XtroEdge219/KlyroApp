@@ -412,7 +412,7 @@ function build(sheet, { catalog, plan }) {
       h(
         'div',
         { class: 'sheet-user-text' },
-        h('strong', null, edit ? plan.name : 'New plan'),
+        h('strong', null, edit ? plan.name : 'A new paid plan'),
         h('span', null, edit ? `Plan id ${plan.id}${builtIn ? ' · built-in' : ''}` : 'Pick a name, set the price and choose what people get.'),
       ),
     ),

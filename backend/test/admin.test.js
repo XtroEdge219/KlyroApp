@@ -484,7 +484,6 @@ describe('announcements and audit', () => {
     );
     const count = async (range) => (await api('GET', `/audit?action=announcement&${q}&range=${range}&pageSize=1`)).data.total;
     const [d7, d30, d90, everything] = [await count('7d'), await count('30d'), await count('90d'), await count('all')];
-    console.log('DBG', d7, d30, d90, everything);
     assert.ok(d7 < everything && d30 < everything);
     assert.equal(d90, everything);
 

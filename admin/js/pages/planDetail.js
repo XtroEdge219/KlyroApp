@@ -29,6 +29,7 @@ function numbers(p) {
     return callout('info', h('strong', null, 'Everyone starts on Free. '), 'It has no subscriptions to count. ', h('a', { class: 'link', href: '#/users?plan=free' }, 'See who is on Free'));
   }
   const switching = s.pendingIn;
+  const unmatched = s.store + s.card - s.monthly - s.yearly;
   return h(
     'div',
     { class: 'stat-grid' },
@@ -39,7 +40,7 @@ function numbers(p) {
       href: s.total ? `#/subscriptions?state=paid&plan=${p.id}` : undefined,
     }),
     statCard({ label: 'Monthly revenue', value: fmtUsd(s.mrrUsd), sub: 'List prices, before store fees. Admin grants are left out.' }),
-    statCard({ label: 'Billing', value: `${fmtNum(s.monthly)} monthly`, sub: `${fmtNum(s.yearly)} yearly` }),
+    statCard({ label: 'Billing', value: `${fmtNum(s.monthly)} monthly`, sub: `${fmtNum(s.yearly)} yearly${unmatched > 0 ? ` · ${fmtNum(unmatched)} not matched to a product id` : ''}` }),
     statCard({ label: 'Renewal', value: `${fmtNum(s.renewing)} renewing`, sub: `${fmtNum(s.ending)} not renewing` }),
   );
 }
@@ -47,7 +48,7 @@ function numbers(p) {
 function pricingCard(p) {
   const sale = sellable(p);
   const save = savePercent(p);
-  return card(
+  const list = card(
     { title: 'Pricing and store', subtitle: p.free ? 'Free has no price.' : 'Changing a price only affects new subscribers.' },
     kv(
       p.free
@@ -61,6 +62,8 @@ function pricingCard(p) {
           ],
     ),
   );
+  list.querySelectorAll('.kv-row').forEach((row, i) => i >= 2 && row.classList.add('kv-row-stack'));
+  return list;
 }
 
 function limitsCard(p) {
@@ -101,7 +104,7 @@ function membersCard(p) {
   const allLink = `#/subscriptions?state=paid&plan=${p.id}`;
   return card(
     {
-      className: 'card-flush',
+      className: 'card-flush plans-card',
       title: 'Who’s on this plan',
       subtitle: total ? `${rows.length < total ? `The ${rows.length} most recent of ` : ''}${plural(total, 'member')}` : undefined,
       actions: total ? h('a', { class: 'link', href: allLink }, 'View all members') : null,
@@ -206,9 +209,9 @@ export default function planDetailPage({ params }) {
         h('div', { class: 'page-actions' }, actions),
       ),
       numbers(p),
-      h('div', { class: 'grid-2 grid-top' }, pricingCard(p), limitsCard({ ...p, limitRules: p.limitRules })),
+      h('div', { class: 'grid-2 grid-top' }, h('div', { class: 'stack-lg' }, pricingCard(p), aboutCard(p)), limitsCard(p)),
       membersCard(p),
-      h('div', { class: 'grid-2 grid-top' }, historyCard(p), aboutCard(p)),
+      historyCard(p),
     );
   }
 

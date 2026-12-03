@@ -1179,7 +1179,9 @@ body.has-panel { overflow: hidden; }
 .plan-name:hover { text-decoration: underline; text-underline-offset: 2px; }
 .plan-id { color: var(--text-3); font-size: 12px; }
 .plan-cell .badge-row { flex: 1 1 100%; }
-.plans-card .plan-col { min-width: 220px; }
+.plans-card .plan-col { min-width: 200px; }
+.plans-card > .card-head { padding-bottom: 12px; }
+.plans-card .cell-2 span { white-space: nowrap; }
 @media (max-width: 720px) {
   .plans-card .plan-col { min-width: 0; }
   .table-cards td.plan-col { text-align: left; padding-bottom: 8px; }
@@ -1193,6 +1195,7 @@ body.has-panel { overflow: hidden; }
 .table.compare { min-width: 520px; border-collapse: separate; border-spacing: 0; }
 .table.compare th, .table.compare td { text-align: center; white-space: nowrap; }
 .table.compare .compare-first { position: sticky; left: 0; z-index: 1; min-width: 208px; text-align: left; background: var(--surface); font-weight: 500; color: var(--text); box-shadow: 1px 0 0 var(--border); }
+.table.compare tbody th.compare-first { font-size: 14px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text); }
 .table.compare thead th { background: var(--surface-2); font-weight: 600; }
 .table.compare thead .compare-first { background: var(--surface-2); z-index: 2; }
 .table.compare .compare-plan small { display: block; color: var(--text-3); font-weight: 400; font-size: 12px; }
@@ -1260,7 +1263,10 @@ body.has-panel { overflow: hidden; }
 .sellable { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
 .sellable .badge { flex: none; }
 .sellable > span:last-child { flex: 1 1 200px; min-width: 0; }
-.card-body > .limit-group + .limit-group { margin-top: 20px; }
+.kv-row-stack { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.card-body > .limit-group + .limit-group { margin-top: 8px; }
+.card-body > .limit-group { gap: 0; }
+.card-body > .limit-group h4 { margin-bottom: 4px; }
 .limit-lines { display: flex; flex-direction: column; }
 .limit-line { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--border); }
 .limit-line:last-child { border-bottom: 0; }

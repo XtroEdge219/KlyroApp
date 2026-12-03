@@ -108,7 +108,11 @@ export const actionTone = (code) => ACTION_TONE[code] ?? 'neutral';
 // Plan fields as the audit log stores them (`limits.*` keys show the bare limit name).
 const CHANGE_LABEL = {
   priceUsdMonthly: 'monthly price', priceUsdYearly: 'yearly price', productId: 'monthly product id', productIdYearly: 'yearly product id',
-  active: 'availability', days: 'trial length', plan: 'trial plan',
+  active: 'availability', days: 'trial length', plan: 'trial plan', name: 'name', description: 'description', rank: 'rank',
+  'limits.aiQuizzesPerMonth': 'AI quizzes per month', 'limits.aiRequestsPerDay': 'AI requests per day', 'limits.maxContextChars': 'text sent to the AI',
+  'limits.maxQuestionsPerQuiz': 'questions per quiz', 'limits.maxFilesPerQuiz': 'files per quiz', 'limits.maxPdfMb': 'PDF size', 'limits.maxImageMb': 'image size',
+  'limits.maxHardDifficulty': 'hard difficulty', 'limits.canRegenerate': 'regenerate a quiz', 'limits.maxSavedQuizzes': 'saved quizzes',
+  'limits.maxLibraryDocs': 'library items', 'limits.adFree': 'no ads', 'limits.priorityAi': 'priority AI',
 };
 
 /** The facts in an audit `details` object, one short phrase each. */
@@ -118,7 +122,7 @@ export function detailParts(action, d = {}) {
   if (d.from && d.to) parts.push(`${PLAN_LABEL[d.from] ?? d.from} → ${PLAN_LABEL[d.to] ?? d.to}`);
   else if (d.plan) parts.push(`${PLAN_LABEL[d.plan] ?? d.plan}`);
   if (d.forever) parts.push('no end date');
-  if (Array.isArray(d.changed)) parts.push(d.changed.length ? `changed ${d.changed.map((k) => (action.startsWith('plan.') ? (CHANGE_LABEL[k] ?? k.replace(/^limits\./, '')) : k)).join(', ')}` : 'nothing changed');
+  if (Array.isArray(d.changed)) parts.push(d.changed.length ? `changed ${d.changed.map((k) => (action.startsWith('plan.') ? (CHANGE_LABEL[k] ?? k.replace(/^limits\./, '').replace(/([A-Z])/g, ' $1').toLowerCase()) : k)).join(', ')}` : 'nothing changed');
   if (action === 'plan.create') {
     if (d.price !== undefined) parts.push(d.price > 0 ? `$${d.price} a month` : 'no price yet');
     if (d.rank !== undefined) parts.push(`rank ${d.rank}`);
