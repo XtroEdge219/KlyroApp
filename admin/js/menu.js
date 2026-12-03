@@ -4,7 +4,8 @@ let openMenu = null; // only one action menu is open at a time
 
 /**
  * "⋯" button that opens a small action menu (the menu itself lives in <body>, like the dropdowns).
- * items: [{ label, icon?, onSelect, danger?, disabled? } | 'separator']
+ * items: [{ label, icon?, onSelect, danger?, disabled?, hint? } | 'separator']
+ * A disabled item with a `hint` stays reachable by keyboard and hover so the reason can be read; it just does nothing.
  */
 export function actionMenu({ label, items }) {
   let menu = null;
@@ -42,8 +43,10 @@ export function actionMenu({ label, items }) {
           : h(
               'button',
               {
-                type: 'button', role: 'menuitem', class: `menu-item${it.danger ? ' is-danger' : ''}`, disabled: it.disabled,
+                type: 'button', role: 'menuitem', class: `menu-item${it.danger ? ' is-danger' : ''}${it.hint ? ' has-hint' : ''}`, disabled: it.disabled && !it.hint,
+                'aria-disabled': it.disabled && it.hint ? 'true' : null, title: it.hint,
                 onclick: () => {
+                  if (it.disabled) return;
                   close();
                   trigger.focus();
                   it.onSelect();
@@ -54,7 +57,7 @@ export function actionMenu({ label, items }) {
                 },
               },
               it.icon ? icon(it.icon, 16) : null,
-              h('span', null, it.label),
+              it.hint ? h('span', { class: 'menu-text' }, h('span', null, it.label), h('small', null, it.hint)) : h('span', null, it.label),
             ),
       ),
     );

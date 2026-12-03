@@ -4,6 +4,7 @@ import { h, icon } from '../dom.js';
 import { filterChips, filterMenu } from '../filters.js';
 import { fmtDate, fmtDateTime, fmtNum, isForever, relTime } from '../format.js';
 import { actionMenu } from '../menu.js';
+import { paidFilterOptions, paidPlans } from '../plansStore.js';
 import { replaceQuery } from '../router.js';
 import { changePlanDialog, grantPlanDialog } from './planDialog.js';
 import { copyText } from './userActions.js';
@@ -17,7 +18,7 @@ const STATE_TABS = [
   { value: 'all', label: 'All' },
   { value: 'events', label: 'Events' },
 ];
-const PLANS = [{ value: '', label: 'Pro and Max' }, { value: 'pro', label: 'Pro only' }, { value: 'max', label: 'Max only' }];
+const PLANS = paidFilterOptions(); // refreshed from the plan catalogue each time the page opens
 const SOURCES = [{ value: '', label: 'Any source' }, { value: 'apple', label: 'App Store' }, { value: 'admin', label: 'Admin grant' }, { value: 'trial', label: 'Free trial' }];
 const RENEWALS = [{ value: '', label: 'Any' }, { value: 'renews', label: 'Renews automatically' }, { value: 'ends', label: 'Won’t renew' }];
 const ENDS = [{ value: '', label: 'Any time' }, { value: '7d', label: 'Within 7 days' }, { value: '30d', label: 'Within 30 days' }];
@@ -70,6 +71,7 @@ function saveFile(blob, name) {
 }
 
 export default function subscriptionsPage({ query }) {
+  PLANS.splice(0, PLANS.length, ...paidFilterOptions());
   const state = { state: query.state ?? 'current', q: query.q ?? '', page: Number(query.page) || 1 };
   for (const f of FIELDS) state[f.key] = f.options.some((o) => o.value === query[f.key]) ? query[f.key] : '';
   const events = () => state.state === 'events';
@@ -134,7 +136,7 @@ export default function subscriptionsPage({ query }) {
           sub: h('span', { class: 'stat-trend' }, icon('trend', 14), d.newThisWeek ? `+${fmtNum(d.newThisWeek)} this week` : 'None new this week'),
           href: '#/subscriptions',
         }),
-        statCard({ label: 'Paid plans', value: fmtNum(d.paid), sub: `Pro ${fmtNum(d.pro)} · Max ${fmtNum(d.max)}`, href: '#/subscriptions?state=paid' }),
+        statCard({ label: 'Paid plans', value: fmtNum(d.paid), sub: paidPlans().map((p) => `${p.name} ${fmtNum(d.byPlan?.[p.id] ?? d[p.id] ?? 0)}`).join(' · '), href: '#/subscriptions?state=paid' }),
         statCard({ label: 'Active trials', value: fmtNum(d.trials), sub: d.trialsEnding ? `${fmtNum(d.trialsEnding)} ending within 7 days` : 'None ending soon', href: '#/subscriptions?state=trial' }),
         statCard({ label: 'Admin grants', value: fmtNum(d.adminGrants), sub: d.adminForever ? `${fmtNum(d.adminForever)} with no end date` : 'All have an end date', href: '#/subscriptions?state=paid&source=admin' }),
       ),

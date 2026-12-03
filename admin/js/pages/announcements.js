@@ -20,7 +20,7 @@ const AUDIENCES = [
   { value: 'teachers', label: 'All teachers' },
   { value: 'free', label: 'People on the Free plan' },
   { value: 'trial', label: 'People on a trial' },
-  { value: 'paid', label: 'Pro and Max subscribers' },
+  { value: 'paid', label: 'Paid subscribers' },
   { value: 'user', label: 'One person' },
 ];
 const audienceLabel = (v) => AUDIENCES.find((a) => a.value === v)?.label ?? v;

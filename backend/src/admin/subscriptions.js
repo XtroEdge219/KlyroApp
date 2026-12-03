@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { query, tx } from '../db.js';
 import { HttpError, notFound } from '../http.js';
-import { PAID_PLAN_IDS } from '../plans.js';
+import { PAID_PLAN_IDS, assignablePlanIds, planNames } from '../plans.js';
 import {
   getView,
   hasPaidAccess,
@@ -101,8 +101,6 @@ subscriptionsRouter.get('/subscriptions/summary', async (_req, res) => {
   const { rows } = await query(
     `SELECT count(*) FILTER (WHERE ${STATES.current})::int AS current,
             count(*) FILTER (WHERE ${STATES.paid})::int AS paid,
-            count(*) FILTER (WHERE (${STATES.paid}) AND s.plan = 'pro')::int AS pro,
-            count(*) FILTER (WHERE (${STATES.paid}) AND s.plan = 'max')::int AS max,
             count(*) FILTER (WHERE ${STATES.trial})::int AS trials,
             count(*) FILTER (WHERE (${STATES.trial}) AND s.trial_ends_at <= now() + interval '7 days')::int AS trials_ending,
             count(*) FILTER (WHERE ${SOURCES.admin})::int AS admin_grants,
@@ -112,12 +110,15 @@ subscriptionsRouter.get('/subscriptions/summary', async (_req, res) => {
     [new Date('2099-01-01T00:00:00Z')],
   );
   const r = rows[0];
+  const perPlan = await query(`SELECT s.plan, count(*)::int AS n FROM subscriptions s WHERE ${STATES.paid} GROUP BY 1`);
+  const byPlan = Object.fromEntries(PAID_PLAN_IDS.map((id) => [id, perPlan.rows.find((x) => x.plan === id)?.n ?? 0]));
   res.json({
     current: r.current,
     newThisWeek: r.new_week,
     paid: r.paid,
-    pro: r.pro,
-    max: r.max,
+    byPlan,
+    pro: byPlan.pro ?? 0,
+    max: byPlan.max ?? 0,
     trials: r.trials,
     trialsEnding: r.trials_ending,
     adminGrants: r.admin_grants,
@@ -245,7 +246,7 @@ const target = (u, details) => ({ type: 'user', id: u.id, label: u.email, detail
 subscriptionsRouter.post('/users/:id/subscription/grant', async (req, res) => {
   const id = uuidParam(req.params.id);
   const plan = String(req.body.plan);
-  if (!PAID_PLAN_IDS.includes(plan)) throw new HttpError(400, 'Choose Pro or Max.', 'invalid_field');
+  if (!assignablePlanIds().includes(plan)) throw new HttpError(400, `Choose ${planNames()}.`, 'invalid_field');
   const days = intField(req.body.days, 'Days', { min: 1, max: 365 });
   const note = optionalText(req.body.note, 'Note', 200);
 
@@ -282,8 +283,8 @@ subscriptionsRouter.post('/users/:id/subscription/grant', async (req, res) => {
 subscriptionsRouter.post('/users/:id/subscription/set', async (req, res) => {
   const id = uuidParam(req.params.id);
   const plan = String(req.body.plan);
-  if (plan !== 'free' && !PAID_PLAN_IDS.includes(plan)) {
-    throw new HttpError(400, 'Choose Free, Pro or Max.', 'invalid_field');
+  if (plan !== 'free' && !assignablePlanIds().includes(plan)) {
+    throw new HttpError(400, `Choose Free, ${planNames()}.`, 'invalid_field');
   }
   const note = optionalText(req.body.note, 'Note', 200);
   const forever = req.body.forever === true;

@@ -6,11 +6,16 @@ import announcementsPage from './pages/announcements.js';
 import auditPage from './pages/audit.js';
 import dashboardPage from './pages/dashboard.js';
 import loginPage from './pages/login.js';
+import planDetailPage from './pages/planDetail.js';
+import plansPage from './pages/plans.js';
 import settingsPage from './pages/settings.js';
+import studentsPage from './pages/students.js';
 import subscriptionsPage from './pages/subscriptions.js';
+import teachersPage from './pages/teachers.js';
 import usagePage from './pages/usage.js';
 import userDetailPage from './pages/userDetail.js';
 import usersPage from './pages/users.js';
+import { ensurePlans } from './plansStore.js';
 import { parseHash } from './router.js';
 
 const app = document.getElementById('app');
@@ -18,7 +23,10 @@ const app = document.getElementById('app');
 const NAV = [
   { path: '/dashboard', label: 'Overview', icon: 'dashboard' },
   { path: '/users', label: 'Users', icon: 'users' },
+  { path: '/students', label: 'Students', icon: 'cap' },
+  { path: '/teachers', label: 'Teachers', icon: 'briefcase' },
   { path: '/subscriptions', label: 'Subscriptions', icon: 'card' },
+  { path: '/plans', label: 'Plans', icon: 'layers' },
   { path: '/usage', label: 'Usage', icon: 'activity' },
   { path: '/ai', label: 'AI usage', icon: 'sparkles' },
   { path: '/settings', label: 'AI settings', icon: 'settings' },
@@ -30,7 +38,11 @@ const ROUTES = [
   { pattern: /^\/dashboard$/, page: dashboardPage, nav: '/dashboard', title: 'Overview' },
   { pattern: /^\/users$/, page: usersPage, nav: '/users', title: 'Users' },
   { pattern: /^\/users\/([0-9a-f-]{36})$/i, page: userDetailPage, nav: '/users', title: 'User', param: 'id' },
+  { pattern: /^\/students$/, page: studentsPage, nav: '/students', title: 'Students' },
+  { pattern: /^\/teachers$/, page: teachersPage, nav: '/teachers', title: 'Teachers' },
   { pattern: /^\/subscriptions$/, page: subscriptionsPage, nav: '/subscriptions', title: 'Subscriptions' },
+  { pattern: /^\/plans$/, page: plansPage, nav: '/plans', title: 'Plans' },
+  { pattern: /^\/plans\/([a-z][a-z0-9]{1,19})$/, page: planDetailPage, nav: '/plans', title: 'Plan', param: 'id' },
   { pattern: /^\/usage$/, page: usagePage, nav: '/usage', title: 'Usage' },
   { pattern: /^\/ai$/, page: aiPage, nav: '/ai', title: 'AI usage' },
   { pattern: /^\/settings$/, page: settingsPage, nav: '/settings', title: 'AI settings' },
@@ -162,6 +174,7 @@ async function route(force = false) {
   document.title = `${match.r.title} · StudyBuddy Admin`;
   const seq = ++routeSeq;
   try {
+    await ensurePlans(); // plan names and filter options come from the catalogue
     const el = await match.r.page({ query, params: match.r.param ? { [match.r.param]: match.m[1].toLowerCase() } : {} });
     if (seq !== routeSeq) {
       el.destroy?.();

@@ -84,7 +84,7 @@ export default function loginPage({ onSignedIn, notice }) {
           'ul',
           { class: 'login-points' },
           point('users', 'Accounts', 'Manage students, teachers and admins'),
-          point('card', 'Plans', 'Oversee Free, Pro and Max subscriptions'),
+          point('card', 'Plans', 'Set plan limits and prices, and oversee subscriptions'),
           point('sparkles', 'AI usage', 'Track requests, tokens and the model in use'),
           point('log', 'Audit log', 'Every change is recorded'),
         ),

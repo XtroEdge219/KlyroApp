@@ -5,6 +5,7 @@ import { h } from '../dom.js';
 import { filterChips, filterMenu } from '../filters.js';
 import { fmtDate, fmtNum, fmtTokens, plural, relTime } from '../format.js';
 import { breakdownBar, deltaBadge, metricCard } from '../metrics.js';
+import { planFilterOptions } from '../plansStore.js';
 import { replaceQuery } from '../router.js';
 import { planBadge, userCell } from './users.js';
 
@@ -19,7 +20,7 @@ const SORTS = [
   { value: 'created', label: 'Newest first' },
 ];
 
-const PLANS = [{ value: '', label: 'All plans' }, { value: 'free', label: 'Free' }, { value: 'trial', label: 'Trial' }, { value: 'pro', label: 'Pro' }, { value: 'max', label: 'Max' }];
+const PLANS = planFilterOptions(); // refreshed from the plan catalogue each time the page opens
 const SIGNINS = [{ value: '', label: 'Any method' }, { value: 'password', label: 'Email & password' }, { value: 'google', label: 'Google' }, { value: 'apple', label: 'Apple' }];
 const ACTIVITY = [{ value: '', label: 'Everyone' }, { value: 'active', label: 'Opened the app in this range' }, { value: 'inactive', label: 'Did not open the app in this range' }];
 const FIELDS = [
@@ -33,6 +34,7 @@ const STUDENT_CONTENT = [['docs', 'doc'], ['flashcards', 'flashcard'], ['attempt
 const TEACHER_CONTENT = [['classes', 'class', 'classes'], ['exams', 'exam'], ['lessonPlans', 'lesson plan'], ['pupils', 'pupil']];
 
 export default function usagePage({ query }) {
+  PLANS.splice(0, PLANS.length, ...planFilterOptions());
   const state = {
     role: query.role === 'teacher' ? 'teacher' : 'student',
     days: ['7', '30', '90'].includes(query.days) ? query.days : '30',

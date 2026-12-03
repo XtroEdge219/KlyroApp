@@ -12,7 +12,7 @@ const AUDIENCES = {
   teachers: "AND u.role = 'teacher'",
   free: `AND ${planBucketSql()} = 'free'`,
   trial: `AND ${planBucketSql()} = 'trial'`,
-  paid: `AND ${planBucketSql()} IN ('pro','max')`,
+  paid: `AND ${planBucketSql()} NOT IN ('free','trial')`,
 };
 
 /** Who gets it: verified, non-suspended accounts matching the audience. */

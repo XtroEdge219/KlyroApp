@@ -90,16 +90,32 @@ export async function loadPlans() {
   return { updatedAt: rows[0].updated_at, updatedBy: rows[0].updated_by };
 }
 
-/** Stores [doc] and makes it live here. Other instances pick it up within the sync interval. */
-export async function savePlans(doc, adminEmail, db = { query }) {
+/** Writes [doc] (inside the caller's transaction); call adoptCatalog() once it has committed. */
+export async function writePlans(doc, adminEmail, db = { query }) {
   const { rows } = await db.query(
     `INSERT INTO app_settings (key, value, updated_at, updated_by) VALUES ('plans', $1::jsonb, now(), $2)
      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now(), updated_by = EXCLUDED.updated_by
      RETURNING updated_at`,
     [JSON.stringify(doc), adminEmail ?? ''],
   );
+  return rows[0].updated_at;
+}
+
+/** Makes a stored catalogue live here. Other instances pick it up within the sync interval. */
+export function adoptCatalog(doc, updatedAt) {
   setCatalog(doc);
-  loadedAt = rows[0].updated_at.getTime();
+  loadedAt = updatedAt.getTime();
+}
+
+/** The stored catalogue document (or the defaults), read fresh from the database. */
+export async function readCatalog(db = { query }) {
+  const { rows } = await db.query("SELECT value, updated_at, updated_by FROM app_settings WHERE key = 'plans'");
+  const stored = rows[0] && usable(rows[0].value) ? rows[0] : null;
+  return {
+    doc: clone(stored ? stored.value : DEFAULT_CATALOG),
+    updatedAt: stored?.updated_at ?? null,
+    updatedBy: stored?.updated_by ?? '',
+  };
 }
 
 let syncTimer = null;

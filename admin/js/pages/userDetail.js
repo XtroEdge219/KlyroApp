@@ -2,7 +2,9 @@ import { del, get, post } from '../api.js';
 import { asyncRegion, attempt, avatar, badge, btn, card, confirmDialog, copyButton, formDialog, kv, meter, mono, toast } from '../components.js';
 import { h, icon } from '../dom.js';
 import { actionLabel, describeDetails, fmtDate, fmtDateTime, isForever, fmtMs, fmtNum, fmtTokens, PLAN_LABEL, relTime, ROLE_LABEL } from '../format.js';
+import { planLabel, plansNow } from '../plansStore.js';
 import { changePlanDialog } from './planDialog.js';
+import { learningTitle, learningView } from './learning.js';
 import { planBadge } from './users.js';
 
 const STATUS_TEXT = {
@@ -91,7 +93,7 @@ function view(d, reload) {
   const extendTrial = () =>
     formDialog({
       title: sub.trial.active ? 'Extend the trial' : 'Start a trial',
-      description: sub.trial.active ? 'Adds days to the end of the current trial.' : 'Starts a free Pro trial for this account.',
+      description: sub.trial.active ? 'Adds days to the end of the current trial.' : `Starts a free ${planLabel(plansNow()?.trial?.plan ?? 'pro')} trial for this account.`,
       fields: [{ name: 'days', label: 'Days', type: 'number', value: '7', min: 1, max: 90, required: true, hint: 'Between 1 and 90.' }],
       submitLabel: sub.trial.active ? 'Extend trial' : 'Start trial',
       onSubmit: (v) => post(`/users/${id}/trial/extend`, { days: Number(v.days) }),
@@ -197,7 +199,7 @@ function view(d, reload) {
   const plan = card(
     { title: 'Plan & trial' },
     kv([
-      ['Plan', h('span', { class: 'inline' }, planBadge(sub.plan), sub.plan === 'free' ? null : `${PLAN_LABEL[sub.plan]} access`)],
+      ['Plan', h('span', { class: 'inline' }, planBadge(sub.plan), sub.plan === 'free' ? null : `${PLAN_LABEL[sub.plan] ?? sub.plan} access`)],
       ['Status', sub.adminGranted ? 'Given by an admin' : (STATUS_TEXT[sub.status] ?? sub.status)],
       ['Source', source],
       endDate ? [sub.autoRenew ? 'Renews' : 'Ends', isForever(endDate) ? 'No end date' : `${fmtDate(endDate)} (${relTime(endDate)})`] : null,
@@ -290,6 +292,8 @@ function view(d, reload) {
     ),
   );
 
+  const learning = card({ title: learningTitle(d.learning) }, learningView(d.learning));
+
   // ───── history ─────
   const history = card(
     { title: 'Admin actions on this account' },
@@ -304,5 +308,5 @@ function view(d, reload) {
       : h('ul', { class: 'timeline' }, d.subscriptionEvents.map((e) => h('li', null, h('span', { class: 'timeline-dot' }), h('div', null, h('p', { class: 'timeline-text' }, h('strong', null, e.type), e.subtype ? ` · ${e.subtype}` : ''), h('p', { class: 'timeline-meta' }, `${e.source} · ${fmtDateTime(e.at)}`))))),
   );
 
-  return h('div', { class: 'stack-lg' }, header, suspendedNote, h('div', { class: 'grid-2 grid-top' }, h('div', { class: 'stack-lg' }, account, sessions, history), h('div', { class: 'stack-lg' }, plan, aiCard, activity, content, events)));
+  return h('div', { class: 'stack-lg' }, header, suspendedNote, h('div', { class: 'grid-2 grid-top' }, h('div', { class: 'stack-lg' }, account, sessions, history), h('div', { class: 'stack-lg' }, plan, aiCard, learning, activity, content, events)));
 }

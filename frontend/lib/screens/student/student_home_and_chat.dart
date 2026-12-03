@@ -872,17 +872,45 @@ class _WeakTopicRow extends StatelessWidget {
             label: 'Practice $topic',
             button: true,
             excludeSemantics: true,
-            child: AppButton(
-              label: 'Practice',
-              icon: CupertinoIcons.play_fill,
-              style: AppButtonStyle.tinted,
-              expand: false,
-              height: 40,
+            child: CupertinoButton(
+              padding: EdgeInsets.zero,
+              minimumSize: const Size(44, 44),
+              pressedOpacity: 0.7,
               onPressed: () => pushFullScreen(
                 context,
                 McqPracticeScreen(
                   title: 'Practice: $topic',
                   questions: StudyAi.questionsForTopic(topic),
+                ),
+              ),
+              child: Container(
+                height: 22,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(11),
+                  border: Border.all(
+                    color: AppColors.primary.withValues(alpha: 0.2),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      CupertinoIcons.play_fill,
+                      size: 9,
+                      color: AppColors.primaryDark,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Practice',
+                      style: AppTypography.caption.copyWith(
+                        color: AppColors.primaryDark,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),

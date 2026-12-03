@@ -1,9 +1,10 @@
 /// The plans StudyBuddy sells and what each one allows.
 ///
-/// This mirrors `backend/src/plans.json`, which is the source of truth the
-/// server enforces. A test keeps the two identical; the app also replaces the
-/// numbers with whatever the server reports, so a catalog change never needs
-/// an app update to take effect.
+/// This mirrors `backend/src/plans.json`, the server's built-in defaults. A test
+/// keeps the two identical. Admins can change prices, limits and product ids
+/// from the admin panel; the server sends the result with every subscription
+/// response and [applyServerCatalog] adopts it, so those changes never need an
+/// app update. Plans themselves (names, order) are fixed by [PlanId].
 enum PlanId {
   free,
   pro,
@@ -164,7 +165,7 @@ const kTrialDays = 7;
 /// The plan whose limits a trial grants.
 const kTrialPlan = PlanId.pro;
 
-const kPlans = <PlanId, PlanInfo>{
+const _kDefaultPlans = <PlanId, PlanInfo>{
   PlanId.free: PlanInfo(
     PlanId.free,
     0,
@@ -230,6 +231,47 @@ const kPlans = <PlanId, PlanInfo>{
     ),
   ),
 };
+
+/// The plans in effect: the built-in defaults, overlaid by what the server reports.
+final Map<PlanId, PlanInfo> kPlans = Map.of(_kDefaultPlans);
+
+/// Adopts the numbers in the server's `catalog` (prices, limits, product ids)
+/// for the plans this build knows. Unknown plans and malformed values are ignored.
+void applyServerCatalog(Object? catalog) {
+  final plans = catalog is Map ? catalog['plans'] : null;
+  if (plans is! Map) return;
+  for (final id in PlanId.values) {
+    final j = plans[id.name];
+    if (j is! Map) continue;
+    final old = kPlans[id]!;
+    int n(String k, int d) => j[k] is num ? (j[k] as num).toInt() : d;
+    String? s(String k, String? d) {
+      if (!j.containsKey(k)) return d;
+      final v = j[k];
+      return v == null ? null : (v is String ? v : d);
+    }
+    kPlans[id] = id == PlanId.free
+        ? PlanInfo(
+            id,
+            0,
+            null,
+            PlanLimits.fromJson(j['limits'], old.limits),
+          )
+        : PlanInfo(
+            id,
+            n('priceUsdMonthly', old.priceUsdMonthly),
+            s('productId', old.productId),
+            PlanLimits.fromJson(j['limits'], old.limits),
+            priceUsdYearly: n('priceUsdYearly', old.priceUsdYearly),
+            productIdYearly: s('productIdYearly', old.productIdYearly),
+          );
+  }
+}
+
+/// Back to the built-in plans (tests, sign-out).
+void resetPlanCatalog() => kPlans
+  ..clear()
+  ..addAll(_kDefaultPlans);
 
 PlanLimits limitsFor(PlanId plan) => kPlans[plan]!.limits;
 

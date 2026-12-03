@@ -136,6 +136,8 @@ class SubscriptionInfo {
     Map<String, Object?> j, {
     DateTime? received,
   }) {
+    // The server's current prices and limits come along with every response.
+    applyServerCatalog(j['catalog']);
     final plan = PlanId.parse(j['plan']);
     final sub = _map(j['subscription']);
     final trial = _map(j['trial']);

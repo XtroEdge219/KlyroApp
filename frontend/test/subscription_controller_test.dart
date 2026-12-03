@@ -193,6 +193,73 @@ void main() {
       }
     });
 
+    group('server catalog', () {
+      tearDown(resetPlanCatalog);
+
+      test('adopts the prices, limits and product ids the server reports', () {
+        final json = {
+          'plans': {
+            'pro': {
+              'priceUsdMonthly': 4,
+              'priceUsdYearly': 40,
+              'productId': 'com.studybuddy.studybuddy.pro.monthly.v2',
+              'limits': {'aiQuizzesPerMonth': 99, 'maxHardDifficulty': false},
+            },
+            'gold': {'priceUsdMonthly': 9}, // not in this build: ignored
+          },
+        };
+        final info = SubscriptionInfo.fromJson({
+          'plan': 'pro',
+          'catalog': json,
+        });
+        final pro = kPlans[PlanId.pro]!;
+        expect(pro.priceUsdMonthly, 4);
+        expect(pro.priceUsdYearly, 40);
+        expect(pro.productId, 'com.studybuddy.studybuddy.pro.monthly.v2');
+        expect(
+          pro.productIdYearly,
+          'com.studybuddy.studybuddy.pro.yearly',
+          reason: 'fields the server leaves out keep their value',
+        );
+        expect(pro.limits.aiQuizzesPerMonth, 99);
+        expect(pro.limits.hardDifficulty, isFalse);
+        expect(pro.limits.maxPdfMb, 20, reason: 'untouched limits stay');
+        expect(kProductIds, contains('com.studybuddy.studybuddy.pro.monthly.v2'));
+        expect(
+          info.limits.aiQuizzesPerMonth,
+          99,
+          reason: 'without its own `limits`, the account gets the catalog values',
+        );
+        expect(kPlans[PlanId.max]!.priceUsdMonthly, 5);
+      });
+
+      test('Free stays free, and junk is ignored', () {
+        applyServerCatalog({
+          'plans': {
+            'free': {
+              'priceUsdMonthly': 7,
+              'productId': 'x.y.z',
+              'limits': {'aiQuizzesPerMonth': 5},
+            },
+            'max': {'priceUsdMonthly': 'lots', 'productId': 42},
+          },
+        });
+        expect(kPlans[PlanId.free]!.priceUsdMonthly, 0);
+        expect(kPlans[PlanId.free]!.productId, isNull);
+        expect(kPlans[PlanId.free]!.limits.aiQuizzesPerMonth, 5);
+        expect(kPlans[PlanId.max]!.priceUsdMonthly, 5);
+        expect(
+          kPlans[PlanId.max]!.productId,
+          'com.studybuddy.studybuddy.max.monthly',
+          reason: 'a wrongly typed value keeps the built-in one',
+        );
+        applyServerCatalog('nonsense');
+        applyServerCatalog(null);
+        resetPlanCatalog();
+        expect(kPlans[PlanId.max]!.productId, 'com.studybuddy.studybuddy.max.monthly');
+      });
+    });
+
     test('plans only get more generous going up', () {
       final f = limitsFor(PlanId.free);
       final p = limitsFor(PlanId.pro);

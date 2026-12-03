@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { query } from '../db.js';
 import { limitsFor, TRIAL_PLAN } from '../plans.js';
 import { audit } from './auth.js';
-import { containsPattern, csvCell, pageOf, pageParams, PLAN_BUCKETS, planBucketSql, sendCsv, SIGN_IN, utcDay } from './common.js';
+import { containsPattern, csvCell, pageOf, pageParams, planBuckets, planBucketSql, sendCsv, SIGN_IN, utcDay } from './common.js';
 
 export const usageRouter = Router();
 
@@ -147,7 +147,7 @@ async function loadUsage(req, paging) {
     where.push(`(u.email ILIKE $${params.length} OR u.name ILIKE $${params.length})`);
   }
   const { plan, signin, activity } = req.query;
-  if (PLAN_BUCKETS.includes(plan)) {
+  if (planBuckets().includes(plan)) {
     params.push(plan);
     where.push(`${planBucketSql()} = $${params.length}`);
   }

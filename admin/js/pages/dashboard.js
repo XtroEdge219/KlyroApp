@@ -4,19 +4,17 @@ import { asyncRegion, badge, btn, card, link, pageHeader, statCard } from '../co
 import { h, icon } from '../dom.js';
 import { actionLabel, fmtNum, fmtUsd, pct, PLAN_LABEL, relTime } from '../format.js';
 
-const PLAN_ORDER = ['free', 'trial', 'pro', 'max'];
-
 function planCard(plans, total) {
   return card(
     { title: 'Plans', subtitle: 'Where every account stands right now' },
     h(
       'ul',
       { class: 'bars' },
-      PLAN_ORDER.map((p) =>
+      Object.keys(plans).map((p) => // Free, Trial, then every paid plan in rank order
         h(
           'li',
           null,
-          h('a', { class: 'bar-row', href: `#/users?plan=${p}` }, h('span', { class: 'bar-label' }, PLAN_LABEL[p]), h('span', { class: 'bar-track' }, h('span', { class: `bar-fill bar-${p}`, style: { width: `${pct(plans[p], total)}%` } })), h('span', { class: 'bar-value' }, fmtNum(plans[p]), h('small', null, ` ${pct(plans[p], total)}%`))),
+          h('a', { class: 'bar-row', href: `#/users?plan=${p}` }, h('span', { class: 'bar-label' }, PLAN_LABEL[p] ?? p), h('span', { class: 'bar-track' }, h('span', { class: `bar-fill bar-${p}`, style: { width: `${pct(plans[p], total)}%` } })), h('span', { class: 'bar-value' }, fmtNum(plans[p]), h('small', null, ` ${pct(plans[p], total)}%`))),
         ),
       ),
     ),
@@ -74,7 +72,7 @@ function activityCard(items) {
 
 function view(s) {
   const u = s.users;
-  const paid = s.plans.pro + s.plans.max;
+  const paid = Object.entries(s.plans).reduce((n, [id, c]) => (id === 'free' || id === 'trial' ? n : n + c), 0);
   return h(
     'div',
     { class: 'stack-lg' },

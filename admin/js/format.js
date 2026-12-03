@@ -54,6 +54,7 @@ export const initials = (name, email) => {
   return ((parts[0]?.[0] ?? '?') + (parts.length > 1 ? parts[1][0] : '')).toUpperCase();
 };
 
+// A shared registry: plansStore.js fills in custom plans' names once the catalogue loads. Unknown ids read as the id.
 export const PLAN_LABEL = { free: 'Free', trial: 'Trial', pro: 'Pro', max: 'Max' };
 export const ROLE_LABEL = { student: 'Student', teacher: 'Teacher' };
 
@@ -82,6 +83,11 @@ export const ACTION_LABEL = {
   'settings.ai.reset': 'Reset AI settings to defaults',
   'settings.ai.test': 'Tested AI connection',
   'announcement.send': 'Sent announcement',
+  'plan.create': 'Created a plan',
+  'plan.update': 'Edited a plan',
+  'plan.delete': 'Deleted a plan',
+  'plan.reset': 'Reset a plan to its defaults',
+  'plan.trial.update': 'Changed the free trial',
   'admin.login': 'Signed in',
   'admin.logout': 'Signed out',
   'admin.password_change': 'Changed password',
@@ -93,10 +99,17 @@ const ACTION_TONE = {
   'user.delete': 'danger',
   'user.suspend': 'warn', 'user.revoke_sessions': 'warn', 'user.revoke_session': 'warn', 'user.send_reset': 'warn',
   'subscription.revoke': 'warn', 'trial.reset': 'warn', 'ai.block': 'warn', 'ai.reset_quota': 'warn', 'settings.ai.reset': 'warn',
+  'plan.delete': 'danger', 'plan.reset': 'warn', 'plan.create': 'success',
   'user.unsuspend': 'success', 'user.unlock': 'success', 'user.invite': 'success',
   'subscription.set': 'success', 'subscription.grant': 'success', 'trial.extend': 'success', 'ai.unblock': 'success',
 };
 export const actionTone = (code) => ACTION_TONE[code] ?? 'neutral';
+
+// Plan fields as the audit log stores them (`limits.*` keys show the bare limit name).
+const CHANGE_LABEL = {
+  priceUsdMonthly: 'monthly price', priceUsdYearly: 'yearly price', productId: 'monthly product id', productIdYearly: 'yearly product id',
+  active: 'availability', days: 'trial length', plan: 'trial plan',
+};
 
 /** The facts in an audit `details` object, one short phrase each. */
 export function detailParts(action, d = {}) {
@@ -105,7 +118,11 @@ export function detailParts(action, d = {}) {
   if (d.from && d.to) parts.push(`${PLAN_LABEL[d.from] ?? d.from} → ${PLAN_LABEL[d.to] ?? d.to}`);
   else if (d.plan) parts.push(`${PLAN_LABEL[d.plan] ?? d.plan}`);
   if (d.forever) parts.push('no end date');
-  if (Array.isArray(d.changed)) parts.push(d.changed.length ? `changed ${d.changed.join(', ')}` : 'nothing changed');
+  if (Array.isArray(d.changed)) parts.push(d.changed.length ? `changed ${d.changed.map((k) => (action.startsWith('plan.') ? (CHANGE_LABEL[k] ?? k.replace(/^limits\./, '')) : k)).join(', ')}` : 'nothing changed');
+  if (action === 'plan.create') {
+    if (d.price !== undefined) parts.push(d.price > 0 ? `$${d.price} a month` : 'no price yet');
+    if (d.rank !== undefined) parts.push(`rank ${d.rank}`);
+  }
   if (action === 'settings.ai.test') parts.push(d.ok ? `OK (${d.model})` : 'failed');
   if (d.days) parts.push(`${d.days} day${d.days === 1 ? '' : 's'}`);
   if (d.until && !d.forever) parts.push(`until ${fmtDate(d.until)}`);

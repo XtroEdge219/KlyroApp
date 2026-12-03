@@ -216,6 +216,16 @@ endpoints are in `backend/README.md` ("Admin panel"). Create an admin with `npm 
 - Tests: `backend/test/admin.test.js`. Tests preload `test/env.mjs` (blanks `SMTP_HOST`); single file: `node --import ./test/env.mjs --test test/<file>`. They hit the real DB in `backend/.env`.
 - Not built: 2FA, IP allowlist, admin management in the UI, chat-row retention in `ai_usage_events`.
 
+## Plans management (admin)
+The plan catalogue is DB-backed: `backend/src/plans.json` is the built-in default, overrides live in `app_settings` key `plans` (one full document).
+`backend/src/plans.js` exposes live ES bindings (`PLANS`, `PLAN_IDS`, `TRIAL_DAYS`…) mutated in place by `setCatalog`; `loadPlans()` at boot,
+`startPlanSync()` (20 s) for other instances. Mutations (`src/admin/plans.js`: `/api/admin/plans`, `/plans/:id`, `/reset`, `/trial-settings`) run in a
+transaction under an advisory lock, then `adoptCatalog`. `subscriptions.plan` CHECKs were dropped (custom plan ids are allowed).
+- Built-ins free/pro/max exist in the app build (`PlanId` enum): editable (price, limits, product ids, description) but not renamed/archived/deleted.
+  Custom plans are server-only: the app does not show or sell them until an app update. Archived plans stay valid for their subscribers; delete is blocked while anyone is on a plan.
+- Client: `SubscriptionInfo.fromJson` calls `applyServerCatalog(j['catalog'])` → `kPlans` (mutable, reset with `resetPlanCatalog()`). Drift test still compares defaults with plans.json.
+- UI: `admin/js/pages/plans*.js`, `admin/js/plansStore.js` (replaces hard-coded Pro/Max lists). Tests: `backend/test/plans.test.js`, "server catalog" group in `subscription_controller_test.dart`.
+
 ## Sign in with Apple
 Backend in `backend/README.md` ("Sign in with Apple"): `POST /api/auth/apple {identityToken, nonce, name?, role?}`, same `role_required` flow as Google.
 - `lib/core/services/auth/apple_auth.dart`: `AppleAuth.instance` (swappable) wraps `sign_in_with_apple`; only iOS/macOS (`isAvailable`), elsewhere the button

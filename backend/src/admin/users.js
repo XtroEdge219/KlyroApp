@@ -12,12 +12,13 @@ import {
   optionalText,
   pageOf,
   pageParams,
-  PLAN_BUCKETS,
+  planBuckets,
   planBucketSql,
   SIGN_IN,
   uuidParam,
 } from './common.js';
 import { audit } from './auth.js';
+import { learningOf } from './people.js';
 
 export const usersRouter = Router();
 
@@ -63,7 +64,7 @@ function userFilter(req) {
     where.push(`(u.email ILIKE ${like} OR u.name ILIKE ${like} OR u.id::text = $${params.length})`);
   }
   if (role === 'student' || role === 'teacher') add('u.role = ?', role);
-  if (PLAN_BUCKETS.includes(plan)) add(`${planBucketSql()} = ?`, plan);
+  if (planBuckets().includes(plan)) add(`${planBucketSql()} = ?`, plan);
   if (status === 'suspended') where.push('u.suspended_at IS NOT NULL');
   else if (status === 'unverified') where.push('NOT u.email_verified');
   else if (status === 'ai_blocked') where.push('u.ai_blocked');
@@ -114,7 +115,9 @@ usersRouter.get('/users/summary', async (_req, res) => {
             count(*) FILTER (WHERE ${planBucketSql()} = 'max')::int AS max
        FROM users u LEFT JOIN subscriptions s ON s.user_id = u.id`,
   );
-  res.json(rows[0]);
+  const perPlan = await query(`SELECT ${planBucketSql()} AS bucket, count(*)::int AS n FROM users u LEFT JOIN subscriptions s ON s.user_id = u.id GROUP BY 1`);
+  const byPlan = Object.fromEntries(planBuckets().map((id) => [id, perPlan.rows.find((x) => x.bucket === id)?.n ?? 0]));
+  res.json({ ...rows[0], byPlan });
 });
 
 const EXPORT_LIMIT = 5000;
@@ -263,6 +266,7 @@ usersRouter.get('/users/:id', async (req, res) => {
       failedLogins: user.failed_logins,
     },
     content: c,
+    learning: await learningOf(user),
     activity: {
       daysThisWeek: activity.rows[0].week,
       daysThisMonth: activity.rows[0].month,

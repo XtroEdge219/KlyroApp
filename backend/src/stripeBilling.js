@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { config } from './config.js';
 import { query, tx } from './db.js';
 import { HttpError } from './http.js';
-import { billingForProduct, PLANS, planForProduct } from './plans.js';
+import { billingForProduct, PLANS, planForProduct, planNames } from './plans.js';
 import { getView, hasPaidAccess, lockRow, recordEvent, writeState } from './subscriptions.js';
 import { stripeCall } from './stripe.js';
 
@@ -24,8 +24,8 @@ const date = (seconds) => (seconds == null ? null : new Date(seconds * 1000));
 export function productIdFor(plan, billing) {
   const p = PLANS[plan];
   const id = billing === 'yearly' ? p?.productIdYearly : p?.productId;
-  if (!id || !['monthly', 'yearly'].includes(billing)) {
-    throw new HttpError(400, 'Choose Pro or Max, billed monthly or yearly.', 'invalid_field');
+  if (!id || p.active === false || !['monthly', 'yearly'].includes(billing)) {
+    throw new HttpError(400, `Choose ${planNames()}, billed monthly or yearly.`, 'invalid_field');
   }
   return id;
 }

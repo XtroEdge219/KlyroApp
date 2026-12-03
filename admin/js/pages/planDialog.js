@@ -1,14 +1,33 @@
 import { get, post, ApiError } from '../api.js';
 import { avatar, btn, confirmDialog, toast } from '../components.js';
 import { h, icon } from '../dom.js';
-import { fmtDate, isForever, PLAN_LABEL, relTime } from '../format.js';
+import { fmtDate, fmtNum, isForever, PLAN_LABEL, relTime } from '../format.js';
+import { activePaidPlans, ensurePlans, paidNames, plansNow } from '../plansStore.js';
 import { openSheet } from '../sheet.js';
 
-const PLANS = [
-  { value: 'free', title: 'Free', text: 'Basic limits, no payment' },
-  { value: 'pro', title: 'Pro', text: 'Higher limits for daily study' },
-  { value: 'max', title: 'Max', text: 'Highest limits, every feature' },
-];
+// What a tile says when the plan has no description of its own.
+const BUILT_IN_TEXT = {
+  free: 'Basic limits, no payment',
+  pro: 'Higher limits for daily study',
+  max: 'Highest limits, every feature',
+};
+
+/** Free, then every plan that can be given out. A person on an archived plan still sees it, so the dialog can show where they are. */
+function planChoices(currentPlan) {
+  const all = plansNow()?.plans;
+  if (!all) {
+    return ['free', 'pro', 'max'].map((id) => ({ value: id, title: PLAN_LABEL[id], text: BUILT_IN_TEXT[id] }));
+  }
+  const offered = [all.find((p) => p.free), ...activePaidPlans()].filter(Boolean);
+  const held = all.find((p) => p.id === currentPlan && !offered.includes(p));
+  if (held) offered.push(held);
+  return offered.map((p) => ({
+    value: p.id,
+    title: p.name,
+    text: p.description || BUILT_IN_TEXT[p.id] || `${fmtNum(p.limits.aiQuizzesPerMonth)} AI quizzes a month`,
+    archived: !p.active,
+  }));
+}
 const SOURCE_LABEL = { admin: 'Admin grant', apple: 'App Store', trial: 'Free trial' };
 const PRESETS = [
   { label: '30 days', days: 30 },
@@ -38,6 +57,7 @@ const endOfDay = (value) => {
  * Resolves true when the plan was changed.
  */
 export async function changePlanDialog({ userId, email, name, current }) {
+  await ensurePlans();
   const sheet = openSheet({ label: 'Manage subscription' });
   manage(sheet, { userId, email, name, current });
   return sheet.closed;
@@ -45,6 +65,7 @@ export async function changePlanDialog({ userId, email, name, current }) {
 
 /** "Grant plan": find a user first, then the same panel. Resolves true when a plan was set. */
 export async function grantPlanDialog() {
+  await ensurePlans();
   const sheet = openSheet({ label: 'Grant a plan' });
   pickUser(sheet);
   return sheet.closed;
@@ -119,7 +140,7 @@ function pickUser(sheet) {
     },
   });
   sheet.render({
-    head: h('div', { class: 'sheet-intro' }, h('p', null, 'Pick who gets the plan. Pro and Max given here need no payment and can be ended at any time.')),
+    head: h('div', { class: 'sheet-intro' }, h('p', null, `Pick who gets the plan. ${paidNames()} given here need no payment and can be ended at any time.`)),
     body: h('div', { class: 'sheet-section' }, h('label', { class: 'sheet-label', for: 'grant-user' }, 'Find a user'), h('label', { class: 'search sheet-search' }, icon('search', 16), input), status, results),
     foot: [],
   });
@@ -138,7 +159,8 @@ function describeCurrent(c) {
 
 function manage(sheet, { userId, email, name, current, onBack }) {
   const apple = current.source === 'apple' && !current.adminGranted;
-  const initialPlan = current.plan === 'pro' || current.plan === 'max' ? current.plan : 'free';
+  const choices = planChoices(current.plan);
+  const initialPlan = current.plan && choices.some((c) => c.value === current.plan) ? current.plan : 'free';
   const grantEnd = current.adminGranted && current.expiresAt && new Date(current.expiresAt) > new Date() ? current.expiresAt : null;
   const initialForever = grantEnd ? isForever(grantEnd) : false;
   const initialDate = grantEnd && !initialForever ? toInput(new Date(grantEnd)) : inDays(30);
@@ -180,7 +202,7 @@ function manage(sheet, { userId, email, name, current, onBack }) {
   }
 
   // ── plan tiles
-  const tiles = PLANS.map((p) => {
+  const tiles = choices.map((p) => {
     const input = h('input', {
       type: 'radio', name: 'sheet-plan', value: p.value, checked: p.value === form.plan,
       onchange: () => {
@@ -188,7 +210,7 @@ function manage(sheet, { userId, email, name, current, onBack }) {
         paint();
       },
     });
-    const tile = h('label', { class: 'sheet-choice' }, input, h('span', { class: 'sheet-choice-body' }, h('strong', null, p.title), h('small', null, p.text)), h('span', { class: 'sheet-radio', 'aria-hidden': 'true' }, icon('check', 14)));
+    const tile = h('label', { class: 'sheet-choice' }, input, h('span', { class: 'sheet-choice-body' }, h('strong', null, p.title), h('small', null, p.archived ? `Archived. ${p.text}` : p.text)), h('span', { class: 'sheet-radio', 'aria-hidden': 'true' }, icon('check', 14)));
     return { p, input, tile };
   });
   const tileGroup = h('div', { class: 'sheet-choices', role: 'radiogroup', 'aria-label': 'Plan' }, tiles.map((t) => t.tile));

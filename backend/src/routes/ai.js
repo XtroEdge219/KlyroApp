@@ -3,6 +3,7 @@ import { callProvider, readUsage } from '../aiProvider.js';
 import { query } from '../db.js';
 import { badRequest, HttpError } from '../http.js';
 import { getAiConfig } from '../settings.js';
+import { isTopPlan } from '../plans.js';
 import { getLimits } from '../subscriptions.js';
 
 // The app's built-in AI. The provider key lives only here; the app talks to this
@@ -92,7 +93,7 @@ async function assertDailyAllowance(userId) {
   if (rows[0].n >= limits.aiRequestsPerDay) {
     throw new HttpError(
       429,
-      plan === 'max'
+      isTopPlan(plan)
         ? 'You’ve reached today’s AI limit. It frees up again within 24 hours.'
         : `You’ve used today’s ${limits.aiRequestsPerDay} AI requests on your plan. Try again tomorrow or upgrade for more.`,
       'daily_limit',

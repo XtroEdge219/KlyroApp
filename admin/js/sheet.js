@@ -8,18 +8,18 @@ const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:n
  * A modal panel that slides in from the right (full width on phones), with a fixed header and footer
  * around a scrolling body. Focus stays inside, Escape and a click on the backdrop close it.
  *
- *   const sheet = openSheet({ label: 'Manage subscription' });
+ *   const sheet = openSheet({ label: 'Manage subscription' });   // wide: true for long forms
  *   sheet.render({ head, body, foot });   // any of the three; call again to swap content
  *   sheet.busy = true;                    // blocks closing while a request is running
  *   sheet.close(result);                  // sheet.closed resolves with `result`
  */
-export function openSheet({ label }) {
+export function openSheet({ label, wide = false }) {
   const previous = document.activeElement;
   const head = h('header', { class: 'sheet-head' });
   const body = h('div', { class: 'sheet-body' });
   const foot = h('footer', { class: 'sheet-foot', hidden: true });
   const closeBtn = btn('', { variant: 'ghost', icon: 'x', ariaLabel: 'Close', onclick: () => api.close(false) });
-  const panel = h('aside', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': label }, h('div', { class: 'sheet-top' }, h('h2', { class: 'sheet-title' }, label), closeBtn), head, body, foot);
+  const panel = h('aside', { class: `sheet${wide ? ' sheet-wide' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': label }, h('div', { class: 'sheet-top' }, h('h2', { class: 'sheet-title' }, label), closeBtn), head, body, foot);
   const backdrop = h('div', { class: 'sheet-backdrop' }, panel);
 
   let resolve;

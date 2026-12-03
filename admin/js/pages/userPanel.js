@@ -3,6 +3,7 @@ import { asyncRegion, avatar, badge, btn } from '../components.js';
 import { h, icon } from '../dom.js';
 import { dropdownOpen } from '../dropdown.js';
 import { actionLabel, describeDetails, fmtDate, fmtNum, relTime, ROLE_LABEL } from '../format.js';
+import { learningTitle, learningView } from './learning.js';
 import { changePlanFor, reinstateUser, sendPasswordReset, suspendUser } from './userActions.js';
 import { planBadge } from './users.js';
 
@@ -110,6 +111,7 @@ export function openUserPanel({ id, onChanged, onClose }) {
         ),
         user.suspended ? h('p', { class: 'callout callout-danger panel-note', role: 'status' }, icon('ban', 16), h('span', null, user.suspendedReason || 'Suspended, no reason recorded.')) : null,
       ),
+      d.learning ? h('section', { class: 'panel-section' }, h('h3', null, learningTitle(d.learning)), learningView(d.learning)) : null,
       h(
         'section',
         { class: 'panel-actions' },

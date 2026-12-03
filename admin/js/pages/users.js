@@ -3,12 +3,13 @@ import { asyncRegion, attempt, avatar, badge, btn, card, dataTable, emptyState, 
 import { h, icon } from '../dom.js';
 import { filterChips, filterMenu } from '../filters.js';
 import { fmtDate, fmtNum, PLAN_LABEL, relTime, ROLE_LABEL } from '../format.js';
+import { activePaidPlans, planFilterOptions } from '../plansStore.js';
 import { actionMenu } from '../menu.js';
 import { replaceQuery } from '../router.js';
 import { changePlanFor, copyText, reinstateUser, sendPasswordReset, suspendUser } from './userActions.js';
 import { closeUserPanel, openUserPanel } from './userPanel.js';
 
-export const planBadge = (plan) => badge(PLAN_LABEL[plan] ?? plan, { free: 'neutral', trial: 'info', pro: 'success', max: 'warn' }[plan] ?? 'neutral');
+export const planBadge = (plan) => badge(PLAN_LABEL[plan] ?? plan, { free: 'neutral', trial: 'info', pro: 'success', max: 'warn' }[plan] ?? 'brand');
 
 export function statusBadges(u) {
   const out = [];
@@ -23,7 +24,7 @@ export const userCell = (u) =>
   h('a', { class: 'user-cell', href: `#/users/${u.id}` }, avatar(u.name, u.email), h('span', { class: 'user-cell-text' }, h('strong', null, u.name || u.email.split('@')[0]), h('span', null, u.email)));
 
 const ROLES = [{ value: '', label: 'All roles' }, { value: 'student', label: 'Students' }, { value: 'teacher', label: 'Teachers' }];
-const PLANS = [{ value: '', label: 'All plans' }, { value: 'free', label: 'Free' }, { value: 'trial', label: 'Trial' }, { value: 'pro', label: 'Pro' }, { value: 'max', label: 'Max' }];
+const PLANS = planFilterOptions(); // refreshed from the plan catalogue each time the page opens
 const STATUSES = [{ value: '', label: 'Any status' }, { value: 'active', label: 'Active' }, { value: 'unverified', label: 'Unverified' }, { value: 'suspended', label: 'Suspended' }, { value: 'ai_blocked', label: 'AI blocked' }];
 const SIGNINS = [{ value: '', label: 'Any method' }, { value: 'password', label: 'Email & password' }, { value: 'google', label: 'Google' }, { value: 'apple', label: 'Apple' }];
 const JOINED = [{ value: '', label: 'Any time' }, { value: '7d', label: 'Last 7 days' }, { value: '30d', label: 'Last 30 days' }, { value: '90d', label: 'Last 90 days' }];
@@ -45,8 +46,17 @@ const QUICK = [
   { key: 'all', label: 'All', set: { status: '', plan: '' } },
   { key: 'active', label: 'Active', set: { status: 'active', plan: '' } },
   { key: 'unverified', label: 'Unverified', set: { status: 'unverified', plan: '' } },
-  { key: 'max', label: 'Max Plan', set: { status: '', plan: 'max' } },
+  { key: 'top', label: 'Max Plan', set: { status: '', plan: 'max' } },
 ];
+
+/** The plan the last tile and quick filter follow: the highest-ranked paid plan on sale (Max, until another is added). */
+const topPlan = () => activePaidPlans().at(-1) ?? { id: 'max', name: 'Max' };
+
+function syncPlans() {
+  PLANS.splice(0, PLANS.length, ...planFilterOptions());
+  const top = topPlan();
+  Object.assign(QUICK.find((q) => q.key === 'top'), { label: `${top.name} Plan`, set: { status: '', plan: top.id } });
+}
 
 const userButton = (u, onOpen) =>
   h(
@@ -66,6 +76,7 @@ function statTile({ label, value, pill, variant, onclick }) {
 }
 
 export default function usersPage({ query }) {
+  syncPlans();
   const state = { q: query.q ?? '', sort: query.sort ?? 'created', page: Number(query.page) || 1 };
   for (const k of FILTER_KEYS) state[k] = FIELDS.find((f) => f.key === k).options.some((o) => o.value === query[k]) ? query[k] : '';
   const filtered = () => Boolean(state.q || FILTER_KEYS.some((k) => state[k]));
@@ -87,13 +98,15 @@ export default function usersPage({ query }) {
     view: (s) => {
       const pct = (n) => `${s.total ? Math.round((n / s.total) * 100) : 0}%`;
       const show = (key) => () => change({ ...QUICK.find((q) => q.key === key).set });
+      const top = topPlan();
+      const topCount = s.byPlan?.[top.id] ?? s[top.id] ?? 0;
       return h(
         'div',
         { class: 'stat-grid' },
         statTile({ label: 'Total Users', value: s.total, pill: s.newWeek ? `+${fmtNum(s.newWeek)} this week` : 'All accounts', variant: 'success', onclick: show('all') }),
         statTile({ label: 'Active', value: s.active, pill: pct(s.active), variant: 'success', onclick: show('active') }),
         statTile({ label: 'Unverified', value: s.unverified, pill: pct(s.unverified), variant: 'warn', onclick: show('unverified') }),
-        statTile({ label: 'Max Plan', value: s.max, pill: pct(s.max), variant: 'warn', onclick: show('max') }),
+        statTile({ label: `${top.name} Plan`, value: topCount, pill: pct(topCount), variant: 'warn', onclick: show('top') }),
       );
     },
   });

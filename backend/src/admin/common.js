@@ -1,4 +1,5 @@
 import { badRequest, notFound } from '../http.js';
+import { PAID_PLAN_IDS } from '../plans.js';
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -15,7 +16,8 @@ export const planBucketSql = (s = 's') => `(CASE
 // WHERE fragments (on users u) for how someone signs in
 export const SIGN_IN = { password: 'u.password_hash IS NOT NULL', google: 'u.google_sub IS NOT NULL', apple: 'u.apple_sub IS NOT NULL' };
 
-export const PLAN_BUCKETS = ['free', 'trial', 'pro', 'max'];
+/** Every value `planBucketSql` can produce right now: free, trial and each paid plan. */
+export const planBuckets = () => ['free', 'trial', ...PAID_PLAN_IDS];
 
 export function pageParams(q, { def = 10, max = 100 } = {}) {
   const page = Math.max(1, Number.parseInt(q.page, 10) || 1);

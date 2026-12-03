@@ -8,7 +8,8 @@ import { replaceQuery } from '../router.js';
 const GROUPS = [
   { value: '', label: 'All' },
   { value: 'user', label: 'Accounts' },
-  { value: 'subscription', label: 'Plans' },
+  { value: 'subscription', label: 'Subscriptions' },
+  { value: 'plan', label: 'Plan catalogue' },
   { value: 'trial', label: 'Trials' },
   { value: 'ai', label: 'AI' },
   { value: 'announcement', label: 'Announcements' },
@@ -40,6 +41,8 @@ function targetCell(a) {
   if (!a.targetLabel) return '—';
   // a deleted account has nowhere to link to
   if (a.targetType === 'user' && a.targetId && a.action !== 'user.delete') return link(`#/users/${a.targetId}`, a.targetLabel);
+  // a deleted plan has no page; the trial settings live on the plans list
+  if (a.targetType === 'plan' && a.targetId && a.action !== 'plan.delete') return link(a.targetId === 'trial' ? '#/plans' : `#/plans/${a.targetId}`, a.targetLabel);
   return h('span', { class: 'audit-target' }, a.targetLabel);
 }
 

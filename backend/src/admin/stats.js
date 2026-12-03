@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { query } from '../db.js';
-import { monthlyUsdForProduct, PLANS } from '../plans.js';
+import { monthlyUsdForProduct, PAID_PLAN_IDS, PLANS } from '../plans.js';
 import { getAiConfig } from '../settings.js';
 import { monthStartUtc, planBucketSql, utcDay } from './common.js';
 
@@ -116,12 +116,7 @@ statsRouter.get('/stats', async (_req, res) => {
       activeDay: active.rows[0].day,
       activeWeek: active.rows[0].week,
     },
-    plans: {
-      free: bucket.free ?? 0,
-      trial: bucket.trial ?? 0,
-      pro: bucket.pro ?? 0,
-      max: bucket.max ?? 0,
-    },
+    plans: Object.fromEntries(['free', 'trial', ...PAID_PLAN_IDS].map((id) => [id, bucket[id] ?? 0])),
     // Gross, before Apple's commission, from list prices in plans.json.
     revenue: { billedSubscribers: billed, monthlyUsd: mrr },
     ai: {

@@ -3,6 +3,8 @@ import { aiAdminRouter } from './ai.js';
 import { announcementsRouter } from './announcements.js';
 import { auditRouter } from './audit.js';
 import { adminAuthRouter, requireAdmin } from './auth.js';
+import { peopleRouter } from './people.js';
+import { plansRouter } from './plans.js';
 import { settingsRouter } from './settings.js';
 import { statsRouter } from './stats.js';
 import { subscriptionsRouter } from './subscriptions.js';
@@ -21,4 +23,4 @@ adminRouter.use((_req, res, next) => {
 });
 adminRouter.use('/auth', adminAuthRouter);
 adminRouter.use(requireAdmin);
-adminRouter.use(statsRouter, usersRouter, subscriptionsRouter, aiAdminRouter, usageRouter, settingsRouter, announcementsRouter, auditRouter);
+adminRouter.use(statsRouter, usersRouter, peopleRouter, subscriptionsRouter, plansRouter, aiAdminRouter, usageRouter, settingsRouter, announcementsRouter, auditRouter);
