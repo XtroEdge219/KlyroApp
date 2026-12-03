@@ -1,4 +1,5 @@
-import { fileURLToPath } from 'node:url';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
@@ -21,7 +22,6 @@ import {
 } from './routes/subscription.js';
 import { requireAuth } from './security.js';
 
-const adminUiDir = fileURLToPath(new URL('../admin-ui/', import.meta.url));
 
 export function createApp() {
   const app = express();
@@ -79,7 +79,11 @@ export function createApp() {
 
   if (config.admin.enabled) {
     // Admin panel: a static, build-free web app plus its own API with its own sign-in.
-    app.use('/admin', express.static(adminUiDir, { index: 'index.html', maxAge: config.isProd ? '5m' : 0 }));
+    if (existsSync(join(config.admin.uiDir, 'index.html'))) {
+      app.use('/admin', express.static(config.admin.uiDir, { index: 'index.html', maxAge: config.isProd ? '5m' : 0 }));
+    } else {
+      console.warn(`Admin UI not found at ${config.admin.uiDir}; /admin is off (the /api/admin API still runs). Set ADMIN_UI_DIR.`);
+    }
     app.use('/api/admin', adminRouter);
   }
 

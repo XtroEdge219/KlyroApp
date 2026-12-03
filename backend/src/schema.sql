@@ -201,7 +201,7 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   app_account_token        uuid NOT NULL DEFAULT gen_random_uuid(),
   trial_started_at         timestamptz,
   trial_ends_at            timestamptz,
-  plan                     text CHECK (plan IN ('pro','max')),
+  plan                     text,
   status                   text NOT NULL DEFAULT 'none'
                              CHECK (status IN ('none','active','grace','billing_retry','expired','revoked')),
   product_id               text,
@@ -211,11 +211,14 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   period_started_at        timestamptz,
   access_until             timestamptz,
   auto_renew               boolean NOT NULL DEFAULT true,
-  pending_plan             text CHECK (pending_plan IN ('pro','max')),
+  pending_plan             text,
   last_signed_at           timestamptz NOT NULL DEFAULT 'epoch',
   created_at               timestamptz NOT NULL DEFAULT now(),
   updated_at               timestamptz NOT NULL DEFAULT now()
 );
+-- Plans are managed from the admin panel, so the ids are no longer fixed to pro/max.
+ALTER TABLE subscriptions DROP CONSTRAINT IF EXISTS subscriptions_plan_check;
+ALTER TABLE subscriptions DROP CONSTRAINT IF EXISTS subscriptions_pending_plan_check;
 CREATE UNIQUE INDEX IF NOT EXISTS subscriptions_app_account_token_idx ON subscriptions (app_account_token);
 CREATE UNIQUE INDEX IF NOT EXISTS subscriptions_original_tx_idx
   ON subscriptions (original_transaction_id) WHERE original_transaction_id IS NOT NULL;

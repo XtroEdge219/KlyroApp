@@ -192,7 +192,7 @@ test-mode purchase (card `4242 4242 4242 4242`) before going live.
 ## Admin panel
 
 A separate web panel for running the app: users, plans, AI usage, announcements and an audit log. It is served by this same
-process at `/admin` (static files in `admin-ui/`, no build step) and talks to `/api/admin/*`.
+process at `/admin` (static files in the top-level `admin/` folder next to `backend/`, no build step; `ADMIN_UI_DIR` overrides the location) and talks to `/api/admin/*`.
 
 ```bash
 npm run migrate                                     # adds admins, admin_audit_log, admin_announcements, users.suspended_*/ai_blocked

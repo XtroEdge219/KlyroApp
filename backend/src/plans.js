@@ -1,17 +1,121 @@
 import { readFileSync } from 'node:fs';
+import { query } from './db.js';
 
-const catalog = JSON.parse(readFileSync(new URL('./plans.json', import.meta.url), 'utf8'));
+// The plan catalogue. `plans.json` holds the built-in defaults (and ships inside the app build);
+// the admin panel may override them. Overrides live in `app_settings` (key 'plans') as one full
+// document and are applied in place, so every importer keeps seeing the current plans through the
+// live bindings below. Call loadPlans() at start-up; startPlanSync() keeps other instances current.
 
-export const TRIAL_DAYS = catalog.trialDays;
-export const TRIAL_PLAN = catalog.trialPlan;
-export const PLANS = catalog.plans;
-export const PLAN_IDS = Object.keys(PLANS);
-export const PAID_PLAN_IDS = PLAN_IDS.filter((p) => PLANS[p].productId);
+export const DEFAULT_CATALOG = JSON.parse(readFileSync(new URL('./plans.json', import.meta.url), 'utf8'));
+
+/** Plans the app build knows by name (its enum). They can be edited but never removed. */
+export const BUILT_IN_IDS = Object.keys(DEFAULT_CATALOG.plans);
+export const LIMIT_KEYS = Object.keys(DEFAULT_CATALOG.plans.free.limits);
+
+export let TRIAL_DAYS = DEFAULT_CATALOG.trialDays;
+export let TRIAL_PLAN = DEFAULT_CATALOG.trialPlan;
+export let PLANS = {};
+export let PLAN_IDS = [];
+/** Every plan except Free, archived ones included (their subscribers still resolve). */
+export let PAID_PLAN_IDS = [];
+
+const clone = (v) => JSON.parse(JSON.stringify(v));
+
+function normalizePlan(id, p) {
+  return {
+    ...p,
+    description: typeof p.description === 'string' ? p.description : '',
+    active: p.active !== false,
+    productId: p.productId ?? null,
+    productIdYearly: p.productIdYearly ?? null,
+  };
+}
+
+/** Installs [doc] as the live catalogue (plans sorted by rank). */
+export function setCatalog(doc) {
+  const entries = Object.entries(doc.plans)
+    .map(([id, p]) => [id, normalizePlan(id, p)])
+    .sort((a, b) => a[1].rank - b[1].rank);
+  PLANS = Object.fromEntries(entries);
+  PLAN_IDS = entries.map(([id]) => id);
+  PAID_PLAN_IDS = PLAN_IDS.filter((id) => id !== 'free');
+  TRIAL_DAYS = doc.trialDays;
+  TRIAL_PLAN = doc.trialPlan;
+}
+
+/** The current catalogue as a plain document (what is stored and what the panel edits). */
+export const catalogDocument = () => ({
+  version: DEFAULT_CATALOG.version,
+  trialDays: TRIAL_DAYS,
+  trialPlan: TRIAL_PLAN,
+  subscriptionGroup: DEFAULT_CATALOG.subscriptionGroup,
+  plans: clone(PLANS),
+});
+
+setCatalog(DEFAULT_CATALOG);
+
+// A stored document must still hold Free and a usable trial plan; anything else falls back to defaults.
+function usable(doc) {
+  const plans = doc?.plans;
+  return (
+    plans &&
+    typeof plans === 'object' &&
+    plans.free?.limits &&
+    Number.isInteger(doc.trialDays) &&
+    plans[doc.trialPlan] &&
+    doc.trialPlan !== 'free'
+  );
+}
+
+let loadedAt = null; // updated_at of the stored document in use
+
+/** Reads the stored catalogue (if any) and makes it live. Returns who last changed it. */
+export async function loadPlans() {
+  const { rows } = await query("SELECT value, updated_at, updated_by FROM app_settings WHERE key = 'plans'");
+  if (!rows[0]) {
+    if (loadedAt) setCatalog(DEFAULT_CATALOG); // the override was removed elsewhere
+    loadedAt = null;
+    return { updatedAt: null, updatedBy: '' };
+  }
+  if (!usable(rows[0].value)) {
+    console.error('[plans] stored catalogue is unusable; using the built-in plans');
+    setCatalog(DEFAULT_CATALOG);
+    return { updatedAt: null, updatedBy: '' };
+  }
+  const at = rows[0].updated_at.getTime();
+  if (loadedAt !== at) {
+    setCatalog(rows[0].value);
+    loadedAt = at;
+  }
+  return { updatedAt: rows[0].updated_at, updatedBy: rows[0].updated_by };
+}
+
+/** Stores [doc] and makes it live here. Other instances pick it up within the sync interval. */
+export async function savePlans(doc, adminEmail, db = { query }) {
+  const { rows } = await db.query(
+    `INSERT INTO app_settings (key, value, updated_at, updated_by) VALUES ('plans', $1::jsonb, now(), $2)
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now(), updated_by = EXCLUDED.updated_by
+     RETURNING updated_at`,
+    [JSON.stringify(doc), adminEmail ?? ''],
+  );
+  setCatalog(doc);
+  loadedAt = rows[0].updated_at.getTime();
+}
+
+let syncTimer = null;
+export function startPlanSync(everyMs = 20_000) {
+  if (syncTimer) return;
+  syncTimer = setInterval(() => {
+    loadPlans().catch((e) => console.error('[plans] sync failed:', e.message));
+  }, everyMs);
+  syncTimer.unref();
+}
 
 export const limitsFor = (plan) => PLANS[plan]?.limits ?? PLANS.free.limits;
 
 /** Maps an App Store product id to our plan id, or null when it isn't one of ours. */
 export function planForProduct(productId) {
+  if (!productId) return null;
   return (
     PAID_PLAN_IDS.find((p) => PLANS[p].productId === productId || PLANS[p].productIdYearly === productId) ?? null
   );
@@ -33,15 +137,32 @@ export function monthlyUsdForProduct(productId) {
 
 export const rankOf = (plan) => PLANS[plan]?.rank ?? 0;
 
-/** What the client needs to render the plan catalogue. */
+/** The highest-ranked plan that is still offered. */
+export const isTopPlan = (plan) => {
+  const top = PAID_PLAN_IDS.filter((id) => PLANS[id].active).at(-1);
+  return plan === top;
+};
+
+/** Paid plans an admin may put someone on or the app may sell: not archived. */
+export const assignablePlanIds = () => PAID_PLAN_IDS.filter((id) => PLANS[id].active);
+
+/** "Pro or Max", "Pro, Max or Gold" — for messages. */
+export function planNames(ids = assignablePlanIds()) {
+  const names = ids.map((id) => PLANS[id].name);
+  return names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`;
+}
+
+/** What the client needs to render the plan catalogue (archived plans are not offered). */
 export function publicCatalog() {
   return {
     trialDays: TRIAL_DAYS,
     plans: Object.fromEntries(
-      PLAN_IDS.map((id) => [
+      PLAN_IDS.filter((id) => PLANS[id].active).map((id) => [
         id,
         {
           name: PLANS[id].name,
+          description: PLANS[id].description,
+          rank: PLANS[id].rank,
           priceUsdMonthly: PLANS[id].priceUsdMonthly,
           priceUsdYearly: PLANS[id].priceUsdYearly,
           productId: PLANS[id].productId,

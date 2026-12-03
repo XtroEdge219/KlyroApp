@@ -400,10 +400,11 @@ class StudentHomeScreen extends StatelessWidget {
             message: 'Every topic you have practised is at 80% or higher. Keep it up.',
           )
         else
-          Column(
+          AppSection(
+            margin: EdgeInsets.zero,
             children: [
               for (final w in weak)
-                _WeakTopicCard(topic: w.key, percent: w.value),
+                _WeakTopicRow(topic: w.key, percent: w.value),
             ],
           ),
       ],
@@ -813,48 +814,70 @@ class _AttemptRow extends StatelessWidget {
   }
 }
 
-class _WeakTopicCard extends StatelessWidget {
+/// One row of the "Weakest topics" list: topic, accuracy, a progress bar and a
+/// compact Practice button that opens a set for that topic.
+class _WeakTopicRow extends StatelessWidget {
   final String topic;
   final int percent;
-  const _WeakTopicCard({required this.topic, required this.percent});
+  const _WeakTopicRow({required this.topic, required this.percent});
 
   @override
   Widget build(BuildContext context) {
     final color = percent >= 50 ? AppColors.warning : AppColors.error;
     return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.md),
-      child: AppCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.standard,
+        vertical: AppSpacing.md,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Text(
-                    topic,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.headline,
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        topic,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.headline,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          '$percent% correct',
+                          maxLines: 1,
+                          style: AppTypography.caption.copyWith(
+                            color: color,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: AppSpacing.sm),
-                Text(
-                  '$percent% correct',
-                  style: AppTypography.caption.copyWith(
-                    color: color,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
+                const SizedBox(height: AppSpacing.sm),
+                AppProgressBar(value: percent / 100, color: color),
               ],
             ),
-            const SizedBox(height: AppSpacing.sm),
-            AppProgressBar(value: percent / 100, color: color),
-            const SizedBox(height: AppSpacing.md),
-            AppButton(
-              label: 'Practice this',
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Semantics(
+            label: 'Practice $topic',
+            button: true,
+            excludeSemantics: true,
+            child: AppButton(
+              label: 'Practice',
               icon: CupertinoIcons.play_fill,
               style: AppButtonStyle.tinted,
-              height: 44,
+              expand: false,
+              height: 40,
               onPressed: () => pushFullScreen(
                 context,
                 McqPracticeScreen(
@@ -863,8 +886,8 @@ class _WeakTopicCard extends StatelessWidget {
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

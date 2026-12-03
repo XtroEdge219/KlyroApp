@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const env = process.env;
@@ -86,6 +87,8 @@ export const config = {
   admin: {
     // Set ADMIN_PANEL=false to remove /admin and /api/admin entirely (e.g. on a public replica).
     enabled: (env.ADMIN_PANEL ?? 'true') !== 'false',
+    // The web UI lives in its own top-level folder (../admin next to backend/); ADMIN_UI_DIR points elsewhere (e.g. a deploy bundle).
+    uiDir: env.ADMIN_UI_DIR ? resolve(env.ADMIN_UI_DIR) : fileURLToPath(new URL('../../admin/', import.meta.url)),
     tokenTtlSeconds: 8 * 60 * 60,
   },
   legal: {

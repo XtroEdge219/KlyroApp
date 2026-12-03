@@ -198,8 +198,8 @@ Close buttons on both screens are `GlassBackButton(icon: xmark, label: 'Close �
 `_BarPill` Go Back / "10 Qs • 15m" / green Start test; the Practice tab uses `_StartPracticeBar` (green gradient pill, "START PRACTICE" + white
 "10 Qs • Mixed ▶" chip; semantics label stays "Start practice · N questions" — tests find it by label, not text).
 
-## Admin panel (web, `backend/admin-ui` + `backend/src/admin`)
-Separate from the Flutter app: static vanilla-ES-module UI served at `/admin` (no build step) over `/api/admin/*`. Setup, security model and
+## Admin panel (web, `admin/` + `backend/src/admin`)
+Separate from the Flutter app: static vanilla-ES-module UI (folder `admin/` next to `backend/`) served by the backend at `/admin` (no build step) over `/api/admin/*`. Setup, security model and
 endpoints are in `backend/README.md` ("Admin panel"). Create an admin with `npm run admin:create -- --email … --name …`; `ADMIN_PANEL=false` removes it.
 - Admins are their own table (`admins`), JWT `{typ:'admin', tv}` 8 h, re-checked in the DB each request (`requireAdmin`); logout/password change bump `token_version`.
   Token lives in sessionStorage. Errors are `{error:{message, code}}`; 401 `admin_session_expired` sends the UI back to sign-in.
@@ -207,7 +207,7 @@ endpoints are in `backend/README.md` ("Admin panel"). Create an admin with `npm 
 - App-side effects: `users.suspended_at` blocks sign-in (403 `account_suspended`) and revokes refresh tokens; `users.ai_blocked` → 403 `ai_blocked` on `/api/ai/chat`.
   Admin plan grant = subscription row with `environment='admin'`, `auto_renew=false`. Announcements insert `notifications` rows `adm-<id>` (verified, non-suspended users).
   The Flutter app has no special copy yet for `account_suspended` / `ai_blocked` (shows the server message).
-- UI (`admin-ui/`): `js/app.js` shell + hash router (`#/users/:id?…`), `js/pages/*` (each exports `page({query, params})`), `js/components.js` (dialogs, tables, `asyncRegion`),
+- UI (`admin/`, top-level folder served by the backend at `/admin`; `ADMIN_UI_DIR` overrides): `js/app.js` shell + hash router (`#/users/:id?…`), `js/pages/*` (each exports `page({query, params})`), `js/components.js` (dialogs, tables, `asyncRegion`),
   `js/charts.js` (SVG bar charts with table toggle, keyboard and tooltip), `styles.css` tokens (light/dark via `html[data-theme]`, set by blocking `js/theme.js`).
   Render with `h()`/`textContent` only (never innerHTML with data); SVG colours via `el.style.fill` (CSP).
 - Usage (`src/admin/usage.js`, `user_activity` written by `touchActivity` in `requireAuth`, 5-min throttle) and AI settings (`src/settings.js`, `src/aiProvider.js`,

@@ -94,7 +94,7 @@ void main() {
       await _scrollTo(tester, find.text('Waves Practice'));
       expect(find.text('Waves Practice'), findsOneWidget);
       await _scrollTo(tester, find.text('Weakest topics'));
-      expect(find.text('Practice this'), findsWidgets);
+      expect(find.bySemanticsLabel(RegExp(r'^Practice \S')), findsWidgets);
 
       await tester.drag(find.byType(Scrollable).first, const Offset(0, 3000));
       await tester.pumpAndSettle();
