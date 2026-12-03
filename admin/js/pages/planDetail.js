@@ -132,7 +132,7 @@ function membersCard(p) {
 
 function historyCard(p) {
   return card(
-    { title: 'Change history', subtitle: p.updatedAt ? `Last saved ${relTime(p.updatedAt)}${p.updatedBy ? ` by ${p.updatedBy}` : ''}` : 'Every edit to this plan is recorded' },
+    { title: 'Change history', subtitle: p.history.length ? `Last changed ${relTime(p.history[0].at)} by ${p.history[0].by}` : 'Every edit to this plan is recorded' },
     p.history.length
       ? h(
           'ul',

@@ -1282,3 +1282,4 @@ body.has-panel { overflow: hidden; }
 .note-list li .icon { margin-top: 3px; color: var(--text-3); }
 .note-list strong { color: var(--text); font-weight: 600; }
 @media (max-width: 480px) { .plan-page .stat-grid { grid-template-columns: minmax(0, 1fr); } }
+.plans-card > .card-head a.link { white-space: nowrap; }
