@@ -3,7 +3,13 @@ import 'dart:ui';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 
+import '../services/perf/render_budget.dart';
 import '../theme/app_theme.dart';
+
+/// A [BackdropFilter] that is skipped on machines that draw in software
+/// (see [RenderBudget]); the translucent fill still reads as glass.
+Widget backdropBlur({required ImageFilter filter, required Widget child}) =>
+    RenderBudget.lite ? child : BackdropFilter(filter: filter, child: child);
 
 /// App-wide backdrop. Frosted surfaces blur whatever scrolls beneath them,
 /// so this gives them something to pick up: a pale sky-to-mint wash topped by
@@ -141,7 +147,7 @@ class GlassSurface extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: r,
-        child: BackdropFilter(
+        child: backdropBlur(
           filter: filter(blur),
           child: CustomPaint(
             foregroundPainter: _GlassRimPainter(r),
@@ -521,7 +527,7 @@ class GlassBackButton extends StatelessWidget {
                 ],
               ),
               child: ClipOval(
-                child: BackdropFilter(
+                child: backdropBlur(
                   filter: GlassSurface.filter(14),
                   child: Container(
                     alignment: Alignment.center,

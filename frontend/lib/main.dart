@@ -8,6 +8,7 @@ import 'core/navigation/tab_scaffolds.dart';
 import 'core/services/api/api_client.dart';
 import 'core/services/api/auth_backend.dart';
 import 'core/services/error_reporter.dart';
+import 'core/services/perf/render_budget.dart';
 import 'core/services/quiz/quiz_services.dart';
 import 'core/services/reminders/reminder_scheduler.dart';
 import 'core/services/quiz/saved_quiz_store.dart';
@@ -23,6 +24,7 @@ void main() {
   WidgetsFlutterBinding.ensureInitialized();
   final api = ApiClient();
   ErrorReporter.install(api);
+  RenderBudget.watch();
   runApp(StudyBuddyApp(api: api));
 }
 

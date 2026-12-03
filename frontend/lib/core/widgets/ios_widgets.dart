@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/material.dart' show Colors, Material, Divider;
 
 import '../../models/models.dart';
+import '../services/perf/render_budget.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import 'glass.dart';
@@ -14,7 +15,7 @@ import 'app_loader.dart';
 
 /// Pushes [page] on the nearest navigator (stays inside the current tab).
 Future<T?> pushPage<T>(BuildContext context, Widget page) =>
-    Navigator.of(context).push<T>(CupertinoPageRoute<T>(builder: (_) => page));
+    Navigator.of(context).push<T>(AppPageRoute<T>(builder: (_) => page));
 
 /// Pushes [page] on the root navigator so it covers the tab bar. Use for
 /// immersive flows (taking a test, scanning, grading).
@@ -23,7 +24,7 @@ Future<T?> pushFullScreen<T>(
   Widget page, {
   bool fullscreenDialog = false,
 }) => Navigator.of(context, rootNavigator: true).push<T>(
-  CupertinoPageRoute<T>(
+  AppPageRoute<T>(
     builder: (_) => page,
     fullscreenDialog: fullscreenDialog,
   ),

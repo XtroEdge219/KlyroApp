@@ -9,6 +9,7 @@ import '../../core/services/api/api_client.dart';
 import '../../core/services/auth/apple_auth.dart';
 import '../../core/services/auth/google_auth.dart';
 import '../../core/services/auth/google_web_button.dart';
+import '../../core/services/perf/render_budget.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/app_loader.dart';
@@ -30,8 +31,7 @@ Future<void> _showApiError(
   return showAppAlert(context, title: title, message: e.message);
 }
 
-Route<void> _route(Widget page) =>
-    CupertinoPageRoute<void>(builder: (_) => page);
+Route<void> _route(Widget page) => AppPageRoute<void>(builder: (_) => page);
 
 /// Page chrome shared by every authorization screen: glass backdrop, an
 /// icon tile, a large title, and a frosted form card with room for footer
