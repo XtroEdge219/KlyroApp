@@ -1,9 +1,9 @@
-// CORS lives in proxy.js (Next runs it ahead of every /api request). The in-process test bridge skips
+// CORS lives in src/proxy.js (Next runs it ahead of every /api request). The in-process test bridge skips
 // the proxy, so it is exercised directly here.
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { createApp } from './helpers/app.mjs';
-import { proxy } from '../proxy.js';
+import { proxy } from '../src/proxy.js';
 
 const req = (method, origin) => new Request('http://localhost/api/me', { method, headers: origin ? { origin } : {} });
 

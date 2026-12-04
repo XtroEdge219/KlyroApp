@@ -39,7 +39,7 @@ Tests: `test/quiz_services_test.dart` (services), `test/ai_quiz_flow_test.dart` 
 - Because colour getters are not const, don't put `AppColors.<neutral>` inside `const` widgets.
 
 ## Backend + sync (`backend/`)
-Next.js 16 (App Router route handlers, plain JavaScript) + Neon Postgres API, migrated from Express; see `backend/README.md`. Routes live in `src/app/**/route.js` (thin: each wraps its handler in `route()` from `src/lib/route.js`), logic in `src/lib/**`, schema in `db/schema.sql`, CORS in `proxy.js`. Rate limits are rows in Postgres (`rate_limits`), not in memory, so they hold on serverless. Deploys to Vercel (root dir `backend`). Run: `cd backend && npm run migrate && npm run dev`; tests: `npm test`
+Next.js 16 (App Router route handlers, plain JavaScript) + Neon Postgres API, migrated from Express; see `backend/README.md`. Routes live in `src/app/**/route.js` (thin: each wraps its handler in `route()` from `src/lib/route.js`), logic in `src/lib/**`, schema in `db/schema.sql`, CORS in `src/proxy.js` (must sit inside `src/`, else Next ignores it). Rate limits are rows in Postgres (`rate_limits`), not in memory, so they hold on serverless. Deploys to Vercel (root dir `backend`). Run: `cd backend && npm run migrate && npm run dev`; tests: `npm test`
 (hits the DB in `backend/.env`, gitignored).
 
 - Flutter side: `lib/core/services/api/` — `ApiClient` (bearer + single-flight refresh), `codec.dart` (model↔JSON),
