@@ -23,6 +23,8 @@ export const config = {
   refreshTtlDays: 60,
   otpTtlMinutes: 10,
   otpMaxAttempts: 5,
+  // Where the student web app is hosted; `/` redirects there (otherwise a small status page is shown).
+  webAppUrl: ['http://', 'https://'].some((p) => (env.WEB_APP_URL || '').trim().startsWith(p)) ? env.WEB_APP_URL.trim() : '',
   corsOrigins: (env.CORS_ORIGINS || '*')
     .split(',')
     .map((s) => s.trim())
