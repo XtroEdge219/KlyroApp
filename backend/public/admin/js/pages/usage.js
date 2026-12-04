@@ -46,7 +46,7 @@ export default function usagePage({ query }) {
   const filtered = () => Boolean(state.q || FILTER_KEYS.some((k) => state[k]));
   const noun = () => (state.role === 'teacher' ? 'teachers' : 'students');
 
-  const overview = asyncRegion({ load: () => get('/usage/overview', { days: state.days }), view: (o) => overviewView(o, state.role) });
+  const overview = asyncRegion({ load: () => get('/usage/overview', { days: state.days }), skeleton: 'stats', view: (o) => overviewView(o, state.role) });
 
   const people = asyncRegion({
     load: () => get('/usage/users', { ...state }),
@@ -80,18 +80,20 @@ export default function usagePage({ query }) {
     }
   }
   const search = searchBox({ placeholder: 'Search name or email', value: state.q, onInput: (q) => change({ q }) });
+  // sort lives in the form too, but is not an applied-filter chip
+  const MENU_FIELDS = [...FIELDS, { key: 'sort', label: 'Sort by', options: SORTS }];
   const menu = filterMenu({
-    fields: FIELDS,
+    fields: MENU_FIELDS,
     values: () => state,
     onChange: change,
-    onClear: () => change(Object.fromEntries(FILTER_KEYS.map((k) => [k, '']))),
+    onClear: () => change({ ...Object.fromEntries(FILTER_KEYS.map((k) => [k, ''])), sort: SORTS[0].value }),
   });
   const chips = filterChips({ fields: FIELDS, values: () => state, onRemove: (key) => change({ [key]: '' }) });
   const clearBtn = btn('Clear all', { variant: 'ghost', size: 'sm', icon: 'x', onclick: () => {
     search.querySelector('input').value = '';
-    change({ q: '', ...Object.fromEntries(FILTER_KEYS.map((k) => [k, ''])) });
+    change({ q: '', ...Object.fromEntries(FILTER_KEYS.map((k) => [k, ''])), sort: SORTS[0].value });
   } });
-  const tableFilters = h('div', { class: 'toolbar' }, search, menu.el, clearBtn, h('span', { class: 'toolbar-spacer' }), select(SORTS, state.sort, (sort) => change({ sort }), 'Sort order'));
+  const tableFilters = h('div', { class: 'toolbar' }, search, menu.el, clearBtn);
   function paintFilters() {
     menu.sync();
     chips.sync();

@@ -1,6 +1,10 @@
 import { btn } from './components.js';
 import { h, icon } from './dom.js';
+import { datePicker, today } from './datepicker.js';
 import { dropdown, dropdownOpen } from './dropdown.js';
+import { fmtDate } from './format.js';
+
+const dayLabel = (day) => fmtDate(`${day}T12:00:00`);
 
 let uid = 0;
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
@@ -8,12 +12,16 @@ const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:n
 /**
  * "Filters" button that opens a centred dialog with one labelled dropdown per field.
  * fields: [{ key, label, wide?, options: [{ value, label }] }] — the first option of each is the "any" choice.
+ * A field with type: 'date' is a date picker instead (empty = any); pairMin / pairMax name the field it must not precede / follow.
  * values(): current { key: value }; onChange({ key: value }) is called on every pick.
  * Call sync() after the values changed from outside; destroy() when the page goes away.
  */
 export function filterMenu({ fields, values, onChange, onClear }) {
   const base = `flt-${++uid}`;
   const dds = {};
+  const hints = {};
+  const isDate = (f) => f.type === 'date';
+  const anyValue = (f) => (isDate(f) ? '' : f.options[0].value);
   const count = h('span', { class: 'filter-count' });
   const trigger = h(
     'button',
@@ -35,8 +43,14 @@ export function filterMenu({ fields, values, onChange, onClear }) {
         { class: 'filter-grid' },
         fields.map((f) => {
           const id = `${base}-${f.key}`;
-          dds[f.key] = dropdown({ id, options: f.options, value: values()[f.key], ariaLabel: f.label, block: true, onChange: (v) => onChange({ [f.key]: v }) });
-          return h('div', { class: f.wide ? 'filter-field filter-field-wide' : 'filter-field' }, h('label', { class: 'filter-label', for: id }, f.label), dds[f.key]);
+          if (isDate(f)) {
+            hints[f.key] = h('p', { class: 'filter-hint', id: `${id}-hint`, hidden: true });
+            dds[f.key] = datePicker({ id, value: values()[f.key], max: today(), ariaLabel: f.label, block: true, placeholder: 'Any date', onChange: (v) => onChange({ [f.key]: v }) });
+            dds[f.key].setAttribute('aria-describedby', hints[f.key].id);
+          } else {
+            dds[f.key] = dropdown({ id, options: f.options, value: values()[f.key], ariaLabel: f.label, block: true, onChange: (v) => onChange({ [f.key]: v }) });
+          }
+          return h('div', { class: f.wide ? 'filter-field filter-field-wide' : 'filter-field' }, h('label', { class: 'filter-label', for: id }, f.label), dds[f.key], hints[f.key]);
         }),
       ),
       h('div', { class: 'filter-foot' }, btn('Clear all', { variant: 'ghost', onclick: () => onClear() }), btn('Done', { variant: 'primary', onclick: () => close(true) })),
@@ -92,8 +106,20 @@ export function filterMenu({ fields, values, onChange, onClear }) {
     const v = values();
     let n = 0;
     for (const f of fields) {
-      dds[f.key].value = v[f.key];
-      if (v[f.key] !== f.options[0].value) n++;
+      dds[f.key].value = v[f.key] || '';
+      if (isDate(f)) {
+        // nobody joined in the future, and a range can't end before it starts
+        const t = today();
+        const earliest = f.pairMin ? v[f.pairMin] || '' : '';
+        const pairMax = f.pairMax ? v[f.pairMax] || '' : '';
+        const latest = pairMax && pairMax < t ? pairMax : t;
+        dds[f.key].min = earliest;
+        dds[f.key].max = latest;
+        const hint = earliest ? `On or after ${dayLabel(earliest)}` : pairMax ? `On or before ${dayLabel(latest)}` : '';
+        hints[f.key].textContent = hint;
+        hints[f.key].hidden = !hint;
+      }
+      if ((v[f.key] || '') !== anyValue(f)) n++;
     }
     count.textContent = n ? String(n) : '';
     count.hidden = !n;
@@ -112,9 +138,9 @@ export function filterChips({ fields, values, onRemove }) {
     const v = values();
     el.replaceChildren(
       ...fields
-        .filter((f) => v[f.key] !== f.options[0].value)
+        .filter((f) => (v[f.key] || '') !== (f.type === 'date' ? '' : f.options[0].value))
         .map((f) => {
-          const label = f.options.find((o) => o.value === v[f.key])?.label ?? v[f.key];
+          const label = f.type === 'date' ? fmtDate(`${v[f.key]}T12:00:00`) : (f.options.find((o) => o.value === v[f.key])?.label ?? v[f.key]);
           return h(
             'button',
             { type: 'button', class: 'chip', title: `Remove ${f.label} filter`, onclick: () => onRemove(f.key) },

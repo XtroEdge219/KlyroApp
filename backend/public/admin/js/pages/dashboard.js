@@ -102,7 +102,7 @@ function view(s) {
 }
 
 export default function dashboardPage() {
-  const region = asyncRegion({ load: () => get('/stats'), view });
+  const region = asyncRegion({ load: () => get('/stats'), skeleton: 'stats', view });
   const stamp = h('span', { class: 'muted' });
   const refresh = btn('Refresh', {
     icon: 'refresh',

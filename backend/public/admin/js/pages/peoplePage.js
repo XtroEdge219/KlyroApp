@@ -1,5 +1,6 @@
 import { get, post } from '../api.js';
 import { asyncRegion, avatar, badge, btn, card, dataTable, emptyState, formDialog, pageHeader, pager, searchBox, toast } from '../components.js';
+import { isDay, today } from '../datepicker.js';
 import { h } from '../dom.js';
 import { filterChips, filterMenu } from '../filters.js';
 import { fmtDate, fmtNum, relTime } from '../format.js';
@@ -27,6 +28,9 @@ const personButton = (p, onOpen) =>
     avatar(p.name, p.email),
     h('span', { class: 'user-cell-text' }, h('strong', null, p.name || p.email.split('@')[0]), h('span', null, p.email)),
   );
+
+/** A real, not-future YYYY-MM-DD from the address bar, or '' */
+const validDay = (v) => (isDay(v) && v <= today() ? v : '');
 
 const num = (n) => h('span', { class: 'num-cell' }, fmtNum(n));
 const count = (n) => (n ? num(n) : dash());
@@ -112,8 +116,12 @@ export default function peoplePage(role) {
       sort: cfg.sorts.some((s) => s.value === query.sort) ? query.sort : defaultSort,
       status: STATUSES.some((o) => o.value === query.status) ? query.status : '',
       plan: planFilterOptions().some((o) => o.value === query.plan) ? query.plan : '',
+      from: validDay(query.from),
+      to: validDay(query.to),
       page: Number(query.page) || 1,
     };
+    // a hand-edited address cannot make an empty range
+    if (state.from && state.to && state.from > state.to) [state.from, state.to] = [state.to, state.from];
     let openId = null;
     const cells = new Map(); // id → its name button, to find the row
 
@@ -133,10 +141,11 @@ export default function peoplePage(role) {
 
     const stats = asyncRegion({
       load: () => get(`${cfg.path}/summary`),
+      skeleton: 'stats',
       view: (s) => h('div', { class: 'stat-grid' }, cfg.tiles(s).map(statTile)),
     });
 
-    const filtered = () => Boolean(state.q || state.status || state.plan);
+    const filtered = () => Boolean(state.q || state.status || state.plan || state.from || state.to);
     const region = asyncRegion({
       load: () => get(cfg.path, { ...state }),
       emptyWhen: (d) => d.total === 0,
@@ -146,7 +155,7 @@ export default function peoplePage(role) {
           iconName: cfg.iconName,
           title: filtered() ? `No ${cfg.noun} match those filters` : `No ${cfg.noun} yet`,
           text: filtered() ? 'Try a different search or clear a filter.' : cfg.emptyText,
-          action: filtered() ? btn('Clear filters', { icon: 'x', onclick: () => { search.querySelector('input').value = ''; change({ q: '', status: '', plan: '' }); } }) : null,
+          action: filtered() ? btn('Clear filters', { icon: 'x', onclick: () => { search.querySelector('input').value = ''; change({ q: '', status: '', plan: '', from: '', to: '' }); } }) : null,
         });
       },
       view: (d) => {
@@ -203,7 +212,7 @@ export default function peoplePage(role) {
       Object.assign(state, patch);
       if (!('page' in patch)) state.page = 1;
       paintFilters();
-      replaceQuery(cfg.path, { q: state.q, status: state.status, plan: state.plan, sort: state.sort === defaultSort ? '' : state.sort, page: state.page > 1 ? state.page : '' });
+      replaceQuery(cfg.path, { q: state.q, status: state.status, plan: state.plan, from: state.from, to: state.to, sort: state.sort === defaultSort ? '' : state.sort, page: state.page > 1 ? state.page : '' });
       region.refresh();
     }
 
@@ -211,8 +220,10 @@ export default function peoplePage(role) {
     const FIELDS = [
       { key: 'status', label: 'Status', options: STATUSES },
       { key: 'plan', label: 'Plan', options: planFilterOptions() },
+      { key: 'from', label: 'Joined from', type: 'date', pairMax: 'to' },
+      { key: 'to', label: 'Joined to', type: 'date', pairMin: 'from' },
     ];
-    const CLEARED = { status: '', plan: '' };
+    const CLEARED = { status: '', plan: '', from: '', to: '' };
     // sort lives in the form too, but is not an applied-filter chip
     const MENU_FIELDS = [...FIELDS, { key: 'sort', label: 'Sort by', options: cfg.sorts }];
     const menu = filterMenu({ fields: MENU_FIELDS, values: () => state, onChange: change, onClear: () => change({ ...CLEARED, sort: defaultSort }) });

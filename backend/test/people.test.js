@@ -123,6 +123,18 @@ describe('students and teachers', () => {
     assert.equal((await api(`/students?q=${tag}&status=nonsense&plan=nonsense`)).data.total, 2, 'unknown filters are ignored');
   });
 
+  test('joined-date range includes both end days and ignores bad dates', async () => {
+    const day = new Date().toISOString().slice(0, 10);
+    const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    const count = async (qs) => (await api(`/students?q=${tag}${qs}`)).data.total;
+    assert.equal(await count(`&from=${day}&to=${day}`), 2, 'a one-day range holds everyone who joined that day');
+    assert.equal(await count(`&from=${tomorrow}`), 0);
+    assert.equal(await count(`&to=${yesterday}`), 0);
+    assert.equal(await count(`&from=${yesterday}&to=${tomorrow}`), 2);
+    assert.equal(await count('&from=2026-02-31&to=nonsense'), 2, 'invalid dates are ignored');
+  });
+
   test('unknown sort falls back instead of failing; paging works', async () => {
     assert.equal((await api('/students?sort=drop-table')).status, 200);
     const page = await api(`/students?q=${tag}&pageSize=1&page=2`);

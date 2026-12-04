@@ -126,6 +126,7 @@ export default function subscriptionsPage({ query }) {
 
   const stats = asyncRegion({
     load: () => get('/subscriptions/summary'),
+    skeleton: 'stats',
     view: (d) =>
       h(
         'div',

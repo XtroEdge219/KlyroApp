@@ -130,6 +130,34 @@ export function pageHeader({ title, subtitle, actions, back }) {
 export const loadingBlock = (label = 'Loading…') =>
   h('div', { class: 'state state-loading', role: 'status' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), h('span', null, label));
 
+const bar = (w, cls = '') => h('span', { class: `skel skel-line ${cls}`.trim(), style: { width: w } });
+
+/**
+ * Placeholder shaped like the content that is coming, so the page does not jump when it arrives.
+ * kind: 'rows' (list or table), 'stats' (headline tiles), 'chart', 'form'.
+ */
+export function skeletonBlock(kind = 'rows', label = 'Loading…') {
+  const root = h('div', { class: `skeleton skeleton-${kind}`, role: 'status', 'aria-busy': 'true' }, h('span', { class: 'sr-only' }, label));
+  if (kind === 'stats') {
+    root.classList.add('stat-grid');
+    for (let i = 0; i < 4; i++) root.append(h('div', { class: 'stat skel-card', 'aria-hidden': 'true' }, bar('45%'), bar('30%', 'skel-lg')));
+  } else if (kind === 'chart') {
+    const heights = [38, 62, 48, 80, 55, 70, 44, 90, 58, 66, 50, 74];
+    root.append(h('div', { class: 'skel-bars', 'aria-hidden': 'true' }, heights.map((p) => h('span', { class: 'skel skel-bar', style: { height: `${p}%` } }))));
+  } else if (kind === 'form') {
+    for (let i = 0; i < 4; i++) root.append(h('div', { class: 'skel-field', 'aria-hidden': 'true' }, bar('22%'), h('span', { class: 'skel skel-input' })));
+  } else {
+    for (let i = 0; i < 6; i++) {
+      root.append(
+        h('div', { class: 'skel-row', 'aria-hidden': 'true' }, h('span', { class: 'skel skel-avatar' }), h('span', { class: 'skel-stack' }, bar('34%'), bar('52%', 'skel-sm')), bar('8%', 'skel-end'), bar('6%', 'skel-end')),
+      );
+    }
+  }
+  // stagger the entrance of the placeholder items
+  [...root.children].filter((c) => !c.classList.contains('sr-only')).forEach((c, i) => c.style.setProperty('--i', String(i)));
+  return root;
+}
+
 export function emptyState({ iconName = 'inbox', title, text, action }) {
   return h('div', { class: 'state state-empty' }, h('span', { class: 'state-icon' }, icon(iconName, 22)), h('strong', null, title), text ? h('p', null, text) : null, action ?? null);
 }
@@ -406,22 +434,26 @@ export function dataTable({ columns, rows, rowHref, onRowClick, caption }) {
 
 /**
  * Holds a list page's loading/error/empty/data states. `load()` returns data (or throws);
- * `view(data)` returns a Node. Keeps the previous content (dimmed) while refetching.
+ * `view(data)` returns a Node. `skeleton` picks the loading placeholder (see skeletonBlock). Keeps the previous content (dimmed) while refetching.
  */
-export function asyncRegion({ load, view, emptyWhen, empty }) {
+export function asyncRegion({ load, view, emptyWhen, empty, skeleton = 'rows' }) {
   const root = h('div', { class: 'region', 'aria-live': 'polite' });
   let seq = 0;
   let disposed = false;
   async function refresh() {
     const mine = ++seq;
-    if (!root.firstChild) root.append(loadingBlock());
+    const fromSkeleton = () => Boolean(root.querySelector(':scope > .skeleton, :scope > .state-loading'));
+    if (!root.firstChild) root.append(skeletonBlock(skeleton));
     else root.classList.add('region-busy');
     try {
       const data = await load();
       if (mine !== seq || disposed) return;
+      const reveal = fromSkeleton(); // only the first paint fades in, not every refetch
       clear(root);
       root.classList.remove('region-busy');
-      root.append(emptyWhen?.(data) ? empty(data) : view(data));
+      const node = emptyWhen?.(data) ? empty(data) : view(data);
+      if (reveal) node.classList?.add('reveal');
+      root.append(node);
     } catch (e) {
       if (mine !== seq || disposed) return;
       if (!(e instanceof ApiError)) console.error(e); // a rendering bug, not a server answer

@@ -196,5 +196,14 @@ export function dropdown({ options, value, onChange, ariaLabel, id, name, filter
   return trigger;
 }
 
+/** Lets another popover (the date picker) take part in the one-open-at-a-time rule. close() is called when another one opens. */
+export function claimPopover(close) {
+  if (openMenu?.close !== close) openMenu?.close();
+  openMenu = { close };
+}
+export function releasePopover(close) {
+  if (openMenu?.close === close) openMenu = null;
+}
+
 /** True while a dropdown menu is open (dialogs use it so Escape closes the menu first). */
 export const dropdownOpen = () => openMenu !== null;

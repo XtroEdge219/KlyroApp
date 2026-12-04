@@ -44,7 +44,14 @@ const STATUS_WHERE = {
   ai_blocked: 'u.ai_blocked',
 };
 
-function searchWhere(role, { q, status, plan } = {}) {
+/** A YYYY-MM-DD string that is a real calendar date, else null (a bad value is ignored, not an error). */
+function isoDay(v) {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+  const d = new Date(`${v}T00:00:00Z`);
+  return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v ? null : v;
+}
+
+function searchWhere(role, { q, status, plan, from, to } = {}) {
   const params = [role];
   let where = 'u.role = $1';
   if (typeof q === 'string' && q.trim()) {
@@ -55,6 +62,12 @@ function searchWhere(role, { q, status, plan } = {}) {
   if (planBuckets().includes(plan)) {
     params.push(plan);
     where += ` AND ${planBucketSql()} = $${params.length}`;
+  }
+  // joined between two days, both ends included (UTC days)
+  for (const [day, op] of [[isoDay(from), '>='], [isoDay(to), '<=']]) {
+    if (!day) continue;
+    params.push(day);
+    where += ` AND (u.created_at AT TIME ZONE 'utc')::date ${op} $${params.length}::date`;
   }
   return { where, params };
 }
@@ -103,7 +116,7 @@ export async function studentsSummary(req) {
   return { ...people.rows[0], ...attempts.rows[0] };
 }
 
-// GET /api/admin/students?q=&sort=&page=&pageSize=
+// GET /api/admin/students?q=&status=&plan=&from=&to=&sort=&page=&pageSize=
 export async function listStudents(req) {
   return listPeople(req, {
     role: 'student',

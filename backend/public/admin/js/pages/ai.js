@@ -25,7 +25,7 @@ export default function aiPage({ query }) {
   const state = { filter: FILTERS.some((f) => f.value === query.filter) ? query.filter : 'used', q: query.q ?? '', page: Number(query.page) || 1 };
   const callState = { filter: 'all', page: 1 };
 
-  const overview = asyncRegion({ load: () => get('/ai/overview'), view: overviewView });
+  const overview = asyncRegion({ load: () => get('/ai/overview'), skeleton: 'stats', view: overviewView });
 
   const reloadAll = () => {
     overview.refresh();

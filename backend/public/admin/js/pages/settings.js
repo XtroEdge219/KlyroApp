@@ -32,7 +32,7 @@ const creativityLabel = (v) => (v <= 0.2 ? 'Precise' : v <= 0.6 ? 'Balanced' : '
 export default function settingsPage() {
   // The form fills this with Reset / Test / Save once it has loaded.
   const actions = h('div', { class: 'btn-row settings-head-actions' });
-  const region = asyncRegion({ load: () => get('/settings/ai'), view: (s) => form(s, () => region.refresh(), actions) });
+  const region = asyncRegion({ load: () => get('/settings/ai'), skeleton: 'form', view: (s) => form(s, () => region.refresh(), actions) });
   region.refresh();
   const el = h(
     'div',
