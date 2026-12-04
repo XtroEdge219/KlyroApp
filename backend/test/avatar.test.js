@@ -1,8 +1,8 @@
 // Profile pictures: validation, storage, and who may view them.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { createApp } from '../src/app.js';
-import { pool } from '../src/db.js';
+import { createApp } from './helpers/app.mjs';
+import { pool } from '../src/lib/db.js';
 
 const tag = `avatar${Date.now()}`;
 const password = 'correct horse battery';

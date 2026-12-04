@@ -1,11 +1,41 @@
-// Live end-to-end check: starts the real server, drives it over HTTP, then reads
-// the database directly to confirm what was stored. Uses throwaway accounts and
-// deletes them at the end.   Run: node scripts/verify-live.mjs
-import { spawn } from 'node:child_process';
-import { pool } from '../src/db.js';
+// Live end-to-end check: starts the production server (`next start`, building first when there is no
+// build yet), drives it over HTTP, then reads the database directly to confirm what was stored. Uses
+// throwaway accounts and deletes them at the end. It never prints configuration or secrets.
+//
+//   npm run verify:live                 build if needed, start on a free port, verify, stop
+//   npm run verify:live -- --build      force a fresh `next build` first
+//   npm run verify:live -- --url http://127.0.0.1:4000
+//                                       verify an already running server instead of starting one. It must
+//                                       use the same DATABASE_URL (the script reads the database directly).
+//                                       Creates and deletes throwaway accounts: don't point it at production.
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { pool } from '../src/lib/db.js';
 
-const PORT = 4010;
-const base = `http://127.0.0.1:${PORT}`;
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const nextBin = join(root, 'node_modules', 'next', 'dist', 'bin', 'next');
+const args = process.argv.slice(2);
+const urlArg = args.includes('--url') ? args[args.indexOf('--url') + 1] : null;
+if (args.includes('--url') && !urlArg) {
+  console.error('--url needs a value, e.g. --url http://127.0.0.1:4000');
+  process.exit(2);
+}
+
+const freePort = () =>
+  new Promise((resolve, reject) => {
+    const s = createServer();
+    s.once('error', reject);
+    s.listen(0, '127.0.0.1', () => {
+      const { port } = s.address();
+      s.close(() => resolve(port));
+    });
+  });
+
+const base = urlArg ? urlArg.replace(/\/+$/, '') : `http://127.0.0.1:${await freePort()}`;
+
 const tag = `live${Date.now()}`;
 const password = 'correct horse battery';
 const results = [];
@@ -31,22 +61,52 @@ async function call(method, path, body, token, headers = {}) {
 async function signUp(label, role) {
   const email = `${tag}+${label}@studybuddy.test`;
   const reg = await call('POST', '/api/auth/register', { email, password, name: `${label} ${role}`, role });
-  const ver = await call('POST', '/api/auth/verify-email', { email, code: reg.data.devCode });
-  return { email, token: ver.data.accessToken, refresh: ver.data.refreshToken, id: ver.data.user.id };
+  let session;
+  if (reg.data.devCode) {
+    session = (await call('POST', '/api/auth/verify-email', { email, code: reg.data.devCode })).data;
+  } else {
+    // `next start` always runs in production mode, where the API never hands out one-time codes (and
+    // answers 503 when no mail server is set up). The account row exists either way: mark the address
+    // verified directly and sign in. The verify-email endpoint itself is covered by the test suite.
+    await pool.query('UPDATE users SET email_verified = true WHERE lower(email) = $1', [email]);
+    session = (await call('POST', '/api/auth/login', { email, password })).data;
+  }
+  return { email, token: session.accessToken, refresh: session.refreshToken, id: session.user.id };
 }
 
 const one = async (sql, params) => (await pool.query(sql, params)).rows[0];
 
-const server = spawn(process.execPath, ['src/server.js'], {
-  env: { ...process.env, PORT: String(PORT) },
-  stdio: ['ignore', 'pipe', 'pipe'],
-});
-server.stderr.on('data', (d) => process.stderr.write(d));
-for (let i = 0; i < 60; i++) {
+let server = null;
+if (!urlArg) {
+  if (args.includes('--build') || !existsSync(join(root, '.next', 'BUILD_ID'))) {
+    console.log('Building (next build)...');
+    const built = spawnSync(process.execPath, [nextBin, 'build'], { cwd: root, stdio: 'inherit', env: process.env });
+    if (built.status !== 0) {
+      console.error('next build failed');
+      process.exit(1);
+    }
+  }
+  server = spawn(process.execPath, [nextBin, 'start', '--port', new URL(base).port], {
+    cwd: root,
+    // SMTP off: sign-ups answer with `devCode` instead of sending mail. A high auth limit: the script
+    // signs up more accounts from one address than production allows.
+    env: { ...process.env, NODE_ENV: 'production', SMTP_HOST: '', AUTH_RATE_LIMIT: '100000' },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  server.stderr.on('data', (d) => process.stderr.write(d));
+}
+let up = false;
+for (let i = 0; i < 80 && !up; i++) {
   try {
-    if ((await fetch(base + '/health')).ok) break;
+    up = (await fetch(base + '/health')).ok;
   } catch {}
-  await new Promise((r) => setTimeout(r, 500));
+  if (!up) await new Promise((r) => setTimeout(r, 500));
+}
+if (!up) {
+  console.error(`Server did not become healthy at ${base}`);
+  server?.kill();
+  await pool.end();
+  process.exit(1);
 }
 
 try {
@@ -176,7 +236,7 @@ try {
   await pool.query('DELETE FROM users WHERE email LIKE $1', [`${tag}+%`]);
   const left = await one('SELECT count(*)::int AS n FROM users WHERE email LIKE $1', [`${tag}+%`]);
   console.log(`\nCleanup: ${left.n} test users left`);
-  server.kill();
+  server?.kill();
   await pool.end();
   const failed = results.filter((r) => !r).length;
   console.log(`\n${results.length - failed}/${results.length} checks passed`);

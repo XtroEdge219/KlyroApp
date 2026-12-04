@@ -1,8 +1,8 @@
 // Public legal pages and the crash-report endpoint (both work signed out).
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { createApp } from '../src/app.js';
-import { pool } from '../src/db.js';
+import { createApp } from './helpers/app.mjs';
+import { pool } from '../src/lib/db.js';
 
 const tag = `legal-${Date.now()}`;
 let base;

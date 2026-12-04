@@ -1,6 +1,6 @@
 # StudyBuddy API
 
-Node 20+ / Express 5 / PostgreSQL (Neon). Accounts, email verification, password reset, and per-user storage for
+Next.js 16 (App Router route handlers) / Node 20.9+ / PostgreSQL (Neon). Deployed to Vercel. Accounts, email verification, password reset, and per-user storage for
 everything the Flutter app keeps (library, chats, flashcards, quiz attempts, saved quizzes, classes, lesson plans, exams).
 
 ## Setup
@@ -10,7 +10,8 @@ cd backend
 npm install
 cp .env.example .env     # then fill in DATABASE_URL and JWT_SECRET
 npm run migrate          # creates tables (idempotent, safe to re-run)
-npm run dev              # http://localhost:4000   (npm start for production)
+npm run dev              # http://localhost:4000
+npm run build && npm start   # production build, http://localhost:4000
 npm test                 # integration tests against DATABASE_URL
 ```
 
@@ -36,8 +37,8 @@ npm test                 # integration tests against DATABASE_URL
 - **Roles.** `student` or `teacher`, chosen at sign-up and locked (`PATCH /api/me` with another role → 403 `role_locked`).
   The role is read from the DB on every request. Classes, lessons and exams are teacher-only; `/api/enrollments*` is
   student-only; other roles get 403 `forbidden`. `GET /api/bootstrap` returns `[]` for collections the role can't use.
-- **Sessions.** One row per device in `refresh_tokens` (`session_id`); the access JWT carries `sid` and `requireAuth`
-  re-checks the session on every request, so revoking a device or deleting the account is instant (401 `session_revoked`).
+- **Sessions.** One row per device in `refresh_tokens` (`session_id`); the access JWT carries `sid` and `authenticate()`
+  (in `src/lib/security.js`, called by `route()`) re-checks the session on every request, so revoking a device or deleting the account is instant (401 `session_revoked`).
   Max 10 devices. `GET /api/me/sessions`, `DELETE /api/me/sessions/:id`, `POST /api/me/sessions/revoke-others`.
   Changing the password signs out every other device.
 - **Lockout.** 8 wrong passwords → 15 min lock (429 `account_locked`), cleared by a successful login or password reset.
@@ -63,8 +64,9 @@ client), `DELETE /:id`. Extras: `DELETE /api/chat?docId=`, `POST /api/notificati
 `POST /api/ai/chat` (Bearer) forwards `{ messages, temperature?, json? }` to an OpenAI-compatible provider and returns its
 completion; `GET /api/ai/status` → `{ available }`. The provider key stays on the server, and the model and `max_tokens`
 are chosen by the server. Only text and inline PNG/JPEG/WebP images are accepted (this route alone takes 20 MB bodies, for
-scanned photos). Per-user limit `AI_RATE_PER_MINUTE` (default 20, in memory — move to Redis/DB before running several
-instances). There is no per-plan AI quota yet. Env: `AI_API_KEY` (required, else 503 `ai_unavailable`), `AI_BASE_URL`
+scanned photos; **Vercel itself rejects request bodies over 4.5 MB**, so on Vercel large scans fail with 413 until the app downsizes
+photos). Per-user burst limit `AI_RATE_PER_MINUTE` (default 20, fixed window stored in Postgres so it holds across serverless
+instances), plus the per-plan daily quota. Env: `AI_API_KEY` (required, else 503 `ai_unavailable`), `AI_BASE_URL`
 (default Gemini's OpenAI-compatible endpoint), `AI_MODEL` (default `gemini-2.5-flash`). Tests: `test/ai.test.js`.
 
 ## Sign in with Google
@@ -117,8 +119,8 @@ omits the email on later sign-ins); verified email matches an account → linked
 
 ## Subscriptions (Free / Pro / Max)
 
-Plans, limits and prices live in `src/plans.json` (single source; the Flutter `plan_catalog.dart` mirrors it and a test
-fails if they drift). Entitlement is computed on the server from timestamps (`src/subscriptions.js`), never trusted from
+Plans, limits and prices live in `src/lib/plans.json` (single source; the Flutter `plan_catalog.dart` mirrors it and a test
+fails if they drift). Entitlement is computed on the server from timestamps (`src/lib/subscriptions.js`), never trusted from
 the client. Statuses: `free`, `trial`, `active`, `cancelled` (access until period end), `grace`, `billing_retry`,
 `expired`, `revoked`.
 
@@ -158,8 +160,8 @@ yearly subscriber as a twelfth of the yearly price in monthly revenue. Do **not*
 
 Inside the iPhone app the App Store is the only way to pay (App Store rules). Everywhere else (web, desktop) people pay by card
 through **Stripe Checkout**; the same `subscriptions` row holds the result, with `provider = 'stripe'` (the Stripe subscription id
-is stored in `original_transaction_id`, plus `stripe_customer_id`). Code: `src/stripe.js` (client), `src/stripeBilling.js`
-(everything else), routes in `src/routes/subscription.js`. Without `STRIPE_SECRET_KEY` it reports itself unavailable
+is stored in `original_transaction_id`, plus `stripe_customer_id`). Code: `src/lib/stripe.js` (client), `src/lib/stripeBilling.js`
+(everything else), routes in `src/app/api/subscription/**` and `src/app/api/stripe/webhook`. Without `STRIPE_SECRET_KEY` it reports itself unavailable
 (`payments.stripe: false` in `GET /api/subscription`) and the app keeps showing "Subscribe on iPhone".
 
 - Prices need no dashboard setup: the server creates a Stripe Price per plan + period on first use, keyed by `lookup_key` = our product
@@ -192,12 +194,12 @@ test-mode purchase (card `4242 4242 4242 4242`) before going live.
 ## Admin panel
 
 A separate web panel for running the app: users, plans, AI usage, announcements and an audit log. It is served by this same
-process at `/admin` (static files in the top-level `admin/` folder next to `backend/`, no build step; `ADMIN_UI_DIR` overrides the location) and talks to `/api/admin/*`.
+project at `/admin` (static files in `public/admin`, no build step) and talks to `/api/admin/*`.
 
 ```bash
 npm run migrate                                     # adds admins, admin_audit_log, admin_announcements, users.suspended_*/ai_blocked
 npm run admin:create -- --email you@example.com --name "Your Name"   # prompts for a password (or set ADMIN_PASSWORD)
-npm run dev                                         # open http://localhost:4000/admin/
+npm run dev                                         # open http://localhost:4000/admin
 ```
 
 `npm run admin:create -- --email … --disable` turns an admin off. Admins are created only from the command line; there is no sign-up.
@@ -232,21 +234,21 @@ Set `ADMIN_PANEL=false` to remove `/admin` and `/api/admin` entirely (for exampl
 - **Subscriptions**: current/paid/trials/lapsed lists and the billing event feed, with a Filters panel (plan, source App Store / admin grant / trial,
   renewal, ends within 7/30 days; `GET /subscriptions?state=&plan=&source=&renewal=&ends=&q=&page=`) and a Change plan button per row
   (`POST /users/:id/subscription/set` `{plan, days? | forever?, note?}`). Someone paying through the App Store gets 409 `has_subscription`:
-  Apple owns that plan. Plan limits themselves live in `src/plans.json`, not in the panel. Billing stays in the App Store.
+  Apple owns that plan. Plan limits themselves live in `src/lib/plans.json`, not in the panel. Billing stays in the App Store.
 - **Announcements**: in-app notification to everyone, a role, a plan group or one person (verified, non-suspended accounts only). Shows the reach before sending.
 - **Audit log**: every change an admin makes, with who, whom, details and IP.
 
 **Security model**
 - Admins live in their own `admins` table, never mixed with app accounts. The token is `{typ:'admin', tv}` (HS256, 8 h), and
-  `requireAdmin` re-reads the admin row on every request, so disabling an admin or changing a password takes effect at once.
+  `authenticateAdmin` re-reads the admin row on every request, so disabling an admin or changing a password takes effect at once.
   Sign-out and password change bump `token_version`, which invalidates every other browser.
 - Login is rate limited (20 per 15 min) and 5 failed attempts lock that admin for 15 minutes.
 - The browser keeps the token in `sessionStorage` (cleared when the tab closes). All data is rendered with `textContent`; the CSP stays strict.
 - An admin-granted plan is stored with `environment='admin'`, `auto_renew=false`.
 - Not built yet: 2FA, an IP allowlist, managing admins from the UI, a retention policy for chat rows in `ai_usage_events`.
 
-Tests: `npm test` includes `test/admin.test.js`. Tests preload `test/env.mjs` (blanks `SMTP_HOST` so no real mail is sent); to run one
-file use `node --import ./test/env.mjs --test test/<file>`. The admin tests briefly write a test provider into `app_settings` and restore it.
+Tests: `npm test` includes `test/admin.test.js`. Tests preload `test/setup.mjs` (blanks `SMTP_HOST` so no real mail is sent); to run one
+file use `node --env-file=.env --import ./test/setup.mjs --test test/<file>`. The admin tests briefly write a test provider into `app_settings` and restore it.
 
 ## Running the app against it
 
@@ -255,7 +257,19 @@ flutter run                                        # Android emulator → http:/
 flutter run --dart-define=API_BASE_URL=https://api.example.com
 ```
 
+## Deploying on Vercel
+
+1. Import the GitHub repository in Vercel, set **Root Directory** to `backend` (framework preset: Next.js; `vercel.json` is already there).
+2. Add the environment variables from `.env.example` for **Production** (at least `DATABASE_URL`, `JWT_SECRET`, `CORS_ORIGINS`, SMTP_*, `AI_API_KEY`; `GOOGLE_CLIENT_IDS`, `APPLE_*`, `STRIPE_*`, `SETTINGS_ENCRYPTION_KEY`, `LEGAL_*` as you use them). Never commit `.env`.
+3. Run `npm run migrate` once against the production database (it is idempotent; this release adds the `rate_limits` table) and create an admin with `npm run admin:create`.
+4. Point the Apple notification URL and the Stripe webhook at `https://<host>/api/apple/notifications` and `https://<host>/api/stripe/webhook`.
+5. Check it: `npm run verify:live -- --url https://<host>` or open `/health`.
+
+Serverless notes: there is no shared memory between instances, so every limit (auth, join, AI burst, crash reports) is counted in
+Postgres (`rate_limits`); the plan catalogue refreshes from the database about every 20 s. Vercel caps request bodies at 4.5 MB.
+
 ## Before production
 
-HTTPS, a real SMTP provider, `NODE_ENV=production`, explicit `CORS_ORIGINS`, rotate any credentials that were shared
-in chat, and store tokens in the platform keychain (`flutter_secure_storage`) instead of SharedPreferences.
+HTTPS, a real SMTP provider (production never returns one-time codes in responses, so without SMTP nobody can verify an email),
+explicit `CORS_ORIGINS`, rotate any credentials that were shared in chat, and store tokens in the platform keychain
+(`flutter_secure_storage`) instead of SharedPreferences.

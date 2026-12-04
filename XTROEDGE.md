@@ -39,7 +39,7 @@ Tests: `test/quiz_services_test.dart` (services), `test/ai_quiz_flow_test.dart` 
 - Because colour getters are not const, don't put `AppColors.<neutral>` inside `const` widgets.
 
 ## Backend + sync (`backend/`)
-Express 5 + Neon Postgres API; see `backend/README.md`. Run: `cd backend && npm run migrate && npm run dev`; tests: `npm test`
+Next.js 16 (App Router route handlers, plain JavaScript) + Neon Postgres API, migrated from Express; see `backend/README.md`. Routes live in `src/app/**/route.js` (thin: each wraps its handler in `route()` from `src/lib/route.js`), logic in `src/lib/**`, schema in `db/schema.sql`, CORS in `proxy.js`. Rate limits are rows in Postgres (`rate_limits`), not in memory, so they hold on serverless. Deploys to Vercel (root dir `backend`). Run: `cd backend && npm run migrate && npm run dev`; tests: `npm test`
 (hits the DB in `backend/.env`, gitignored).
 
 - Flutter side: `lib/core/services/api/` — `ApiClient` (bearer + single-flight refresh), `codec.dart` (model↔JSON),
@@ -212,12 +212,12 @@ endpoints are in `backend/README.md` ("Admin panel"). Create an admin with `npm 
   Render with `h()`/`textContent` only (never innerHTML with data); SVG colours via `el.style.fill` (CSP).
 - Usage (`src/admin/usage.js`, `user_activity` written by `touchActivity` in `requireAuth`, 5-min throttle) and AI settings (`src/settings.js`, `src/aiProvider.js`,
   `src/admin/settings.js`): `.env` is the default, panel overrides live in `app_settings` key `ai` (merged per field, key AES-256-GCM via `SETTINGS_ENCRYPTION_KEY`,
-  never returned/audited, 15 s cache). `routes/ai.js` reads `getAiConfig()`. Plan control: `POST /users/:id/subscription/set` (409 `has_subscription` for Apple payers); UI `pages/planDialog.js`.
+  never returned/audited, 15 s cache). `src/app/api/ai/chat/route.js` reads `getAiConfig()`. Plan control: `POST /users/:id/subscription/set` (409 `has_subscription` for Apple payers); UI `pages/planDialog.js`.
 - Tests: `backend/test/admin.test.js`. Tests preload `test/env.mjs` (blanks `SMTP_HOST`); single file: `node --import ./test/env.mjs --test test/<file>`. They hit the real DB in `backend/.env`.
 - Students / Teachers pages (`src/admin/people.js`, `admin/js/pages/peoplePage.js` shared by `students.js` + `teachers.js`): role-scoped lists
   (`GET /students|/teachers` + `/summary`; students: tests, avg score, materials, flashcards, classes; teachers: classes, students, exams, lesson plans).
   `GET /users/:id` also returns `learning` (`learningOf`, rendered by `pages/learning.js` on the user page and side panel). Avg score = raw % correct
-  (negative marking ignored). Tests: `backend/test/people.test.js`. Restart the backend after pulling: plain `node src/server.js` does not hot-reload.
+  (negative marking ignored). Tests: `backend/test/people.test.js`. Admin logic is in `src/lib/admin/*.js`, routes in `src/app/api/admin/**`.
   There is **no separate Users list page** (removed): Students/Teachers carry the status (`active|unverified|suspended|ai_blocked`) + plan filters (`?status=&plan=`),
   "Invite student/teacher" (`POST /users/invite`) and the row menu (change plan, reset password, suspend/reinstate). `#/users/:id` stays as the account page
   (back link follows the role; `nav: null`); `pages/users.js` only exports `planBadge`/`userCell`. Old bulk-select/CSV export UI is gone (`/users/export` API remains).
@@ -242,7 +242,7 @@ Backend in `backend/README.md` ("Sign in with Apple"): `POST /api/auth/apple {id
 - Tests: `test/apple_signin_test.dart`, `backend/test/apple-signin.test.js`.
 
 ## Class assignments (teacher → student)
-A teacher marks an exam assigned to a class (`exams` resource; server `routes/classroom.js` `assertAssignable` / `notifyAssigned`, due date optional).
+A teacher marks an exam assigned to a class (`exams` resource; server `src/lib/classroom.js` `assertAssignable` / `notifyAssigned`, due date optional).
 Students see "Assigned to you" (`lib/screens/student/assigned_tests_screens.dart`: `AssignmentRow`, `openAssignment`, taking via the mock-test engine,
 `AssignedResultScreen`). Marks are graded **by the server**; the answer key is revealed after the due date (immediately when none); error code
 `assignment_closed` once it has passed. Client side: `lib/core/services/classroom/assignments.dart`, `AppState.refreshAssignments`.
@@ -251,7 +251,7 @@ Tests: `test/assignments_test.dart`, `backend/test/assignments.test.js`.
 ## Study chat (AI + retrieval)
 `lib/core/services/study_chat_ai.dart` (`StudyChatResult.usedAi`): retrieves passages from `LibraryDoc.content` (`StudyAi.bestPassages`), asks the model through
 `QuizServices.buildAiClient()` / the built-in `/api/ai/chat`, and falls back to the offline `StudyAi` "Demo AI" (with the failure reason) when AI is off or fails.
-Server limits: per-minute limiter plus a **per-plan daily AI quota** (`plans.json` ↔ `plan_catalog.dart`, `assertDailyAllowance` in `routes/ai.js`, counts
+Server limits: per-minute limiter plus a **per-plan daily AI quota** (`plans.json` ↔ `plan_catalog.dart`, `assertDailyAllowance` in `src/lib/ai.js`, counts
 `ai_usage_events` kinds chat/quiz; 429 with a readable message). Needs `AI_API_KEY` in `backend/.env` (or the admin AI settings).
 Tests: `test/study_chat_ai_test.dart`, `backend/test/ai.test.js`.
 
@@ -272,13 +272,13 @@ explanation so fake marks can't reach real students. Real OMR (bubble detection)
 ## Legal pages and crash reports
 - `backend/src/legal.js` serves `/terms` and `/privacy` (draft text — **needs legal review**; set `LEGAL_COMPANY`, `LEGAL_CONTACT_EMAIL`). The app links to them via
   `AppState.legalUri` / `lib/screens/shared/legal.dart` (`showLegal`, `LegalLink`; the offline demo shows the in-app summary only). Tests: `test/legal_test.dart`, `backend/test/legal.test.js`.
-- `POST /api/client-errors` (`routes/clientErrors.js`, table `client_errors`) receives uncaught Flutter errors from `lib/core/services/error_reporter.dart`
+- `POST /api/client-errors` (`src/app/api/client-errors/route.js`, table `client_errors`) receives uncaught Flutter errors from `lib/core/services/error_reporter.dart`
   (`ErrorReporter.install(api)` in `main.dart`; 10 per session, de-duplicated; `appVersion` is hardcoded to match pubspec — bump both). No dashboard yet: query the table.
   Tests: `test/error_reporter_test.dart`.
 
 ## CI
 `.github/workflows/ci.yml`: Flutter job (`flutter analyze lib --no-fatal-infos`, `flutter test`, `flutter build web`) and backend job (Postgres service,
-`npm run migrate`, `npm test`; the `sslmode=disable` URL skips TLS in `src/db.js`). Not yet run anywhere (no GitHub remote) — expect small fixes on the first run.
+`npm run migrate`, `npm test`; the `sslmode=disable` URL skips TLS in `src/lib/db.js`). Not yet run anywhere (no GitHub remote) — expect small fixes on the first run.
 Analyzer baseline: 16 pre-existing infos (curly braces etc.), no errors or warnings.
 
 ## Audit & roadmap (updated 2026-12-02)

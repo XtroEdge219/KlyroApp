@@ -71,3 +71,5 @@ xcuserdata/
 *.xcuserstate
 *.xcsettings
 IDEWorkspaceChecks.plist
+backend/.next/
+backend/.vercel/

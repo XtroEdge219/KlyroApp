@@ -2,8 +2,8 @@
 // account and deletes it (cascading to all of its data) when finished.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { createApp } from '../src/app.js';
-import { pool } from '../src/db.js';
+import { createApp } from './helpers/app.mjs';
+import { pool } from '../src/lib/db.js';
 
 const email = `test+${Date.now()}@studybuddy.test`;
 const password = 'correct horse battery';

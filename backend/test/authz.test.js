@@ -2,8 +2,8 @@
 // accounts (tagged below) and removes them afterwards.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { createApp } from '../src/app.js';
-import { pool } from '../src/db.js';
+import { createApp } from './helpers/app.mjs';
+import { pool } from '../src/lib/db.js';
 
 const tag = `authz${Date.now()}`;
 const password = 'correct horse battery';
@@ -94,7 +94,7 @@ describe('roles', () => {
 
   test('tokens without a session id are rejected', async () => {
     const jwt = (await import('jsonwebtoken')).default;
-    const { config } = await import('../src/config.js');
+    const { config } = await import('../src/lib/config.js');
     const legacy = jwt.sign({ typ: 'access' }, config.jwtSecret, { subject: student.user.id, expiresIn: 60 });
     assert.equal((await call('GET', '/api/me', undefined, legacy)).status, 401);
   });

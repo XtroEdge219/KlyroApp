@@ -1,10 +1,11 @@
 // Admin Students / Teachers pages: role-scoped lists, summaries, search, sorting and per-account learning data.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { createApp } from '../src/app.js';
-import { pool } from '../src/db.js';
-import { hashPassword } from '../src/security.js';
-import { trialKey } from '../src/subscriptions.js';
+import { createApp } from './helpers/app.mjs';
+import { resetLimits } from '../src/lib/ratelimit.js';
+import { pool } from '../src/lib/db.js';
+import { hashPassword } from '../src/lib/security.js';
+import { trialKey } from '../src/lib/subscriptions.js';
 
 const tag = `ppl${Date.now()}`;
 const password = 'correct horse battery';
@@ -37,6 +38,7 @@ const question = (correct) => ({ id: `q${correct}`, text: 'Q', options: ['a', 'b
 let ann, ben, tess;
 
 before(async () => {
+  await resetLimits('admin-login:'); // DB-backed limiter: earlier runs would otherwise count against this one
   server = createApp().listen(0);
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}`;

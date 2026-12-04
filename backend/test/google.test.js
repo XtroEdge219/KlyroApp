@@ -6,9 +6,9 @@ import { after, before, describe, test } from 'node:test';
 process.env.GOOGLE_CLIENT_IDS = 'test-client.apps.googleusercontent.com';
 // No real email: with SMTP off the API returns one-time codes in the response (dev mode).
 process.env.SMTP_HOST = '';
-const { createApp } = await import('../src/app.js');
-const { pool } = await import('../src/db.js');
-const { setGoogleVerifier } = await import('../src/google.js');
+const { createApp } = await import('./helpers/app.mjs');
+const { pool } = await import('../src/lib/db.js');
+const { setGoogleVerifier } = await import('../src/lib/google.js');
 
 const stamp = Date.now();
 const newcomer = { sub: `g-new-${stamp}`, email: `g.new+${stamp}@studybuddy.test`, name: 'Nadia Khan' };

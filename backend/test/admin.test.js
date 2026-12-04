@@ -2,12 +2,14 @@
 // announcements and the audit trail. Uses throwaway accounts (tagged below) and removes them.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { createApp } from '../src/app.js';
-import { config } from '../src/config.js';
-import { pool } from '../src/db.js';
-import { clearSettingsCache } from '../src/settings.js';
-import { hashPassword } from '../src/security.js';
-import { trialKey } from '../src/subscriptions.js';
+import { createApp } from './helpers/app.mjs';
+import { resetLimits } from '../src/lib/ratelimit.js';
+import { config } from '../src/lib/config.js';
+import { expirePlans, loadPlans } from '../src/lib/plans.js';
+import { pool } from '../src/lib/db.js';
+import { clearSettingsCache } from '../src/lib/settings.js';
+import { hashPassword } from '../src/lib/security.js';
+import { trialKey } from '../src/lib/subscriptions.js';
 
 const tag = `adm${Date.now()}`;
 const password = 'correct horse battery';
@@ -16,6 +18,7 @@ let base;
 let server;
 let admin; // { token, email }
 const userEmails = [];
+let savedPlans; // the stored plan catalogue, if any: these tests assume the built-in one
 
 async function call(method, path, body, token) {
   const res = await fetch(base + path, {
@@ -57,6 +60,13 @@ async function signUp(label, role = 'student') {
 }
 
 before(async () => {
+  await resetLimits('admin-login:'); // DB-backed limiter: earlier runs would otherwise count against this one
+  // Unlike the Express app (which only read the stored catalogue at start-up), every request here refreshes it,
+  // so a catalogue edited in a real panel would change the limits asserted below. Set it aside for the run.
+  savedPlans = (await pool.query("SELECT value, updated_at, updated_by FROM app_settings WHERE key = 'plans'")).rows[0] ?? null;
+  await pool.query("DELETE FROM app_settings WHERE key = 'plans'");
+  expirePlans();
+  await loadPlans();
   server = createApp().listen(0);
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -68,6 +78,14 @@ before(async () => {
 
 after(async () => {
   Object.assign(config.ai, realAi);
+  if (savedPlans) {
+    await pool.query(
+      "INSERT INTO app_settings (key, value, updated_at, updated_by) VALUES ('plans', $1, $2, $3) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at, updated_by = EXCLUDED.updated_by",
+      [savedPlans.value, savedPlans.updated_at, savedPlans.updated_by],
+    );
+  } else {
+    await pool.query("DELETE FROM app_settings WHERE key = 'plans'");
+  }
   for (const email of userEmails) {
     await pool.query('DELETE FROM trial_claims WHERE email_hash = $1', [trialKey(email)]);
   }
@@ -495,7 +513,8 @@ describe('announcements and audit', () => {
     const lines = (await res.text()).replace(/^﻿/, '').trim().split('\r\n');
     assert.equal(lines[0], 'when_utc,admin,action,target_type,target_id,target,ip,details');
     assert.equal(lines.length - 1, weekNow.data.total, 'one row per matching entry');
-    assert.ok(lines.slice(1).every((l) => l.includes(`"${admin.email}"`)));
+    // every row is this run's (the old assertion wanted the main admin only, but the sign-in tests' admins match `q` too)
+    assert.ok(lines.slice(1).every((l) => l.includes(`"${tag}+`)));
 
     const log = await api('GET', `/audit?action=audit.export&${q}`);
     assert.equal(log.data.items[0].details.range, '7d');

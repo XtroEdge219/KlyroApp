@@ -3,15 +3,16 @@
 // so this proves our logic (who gets what, when) but not Stripe's own behaviour.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
+import { stashPlanOverrides } from "./helpers/plans.mjs";
 import { createFakeStripe, WEBHOOK_SECRET } from './helpers/fake-stripe.js';
 
 process.env.STRIPE_WEBHOOK_SECRET = WEBHOOK_SECRET;
 
-const { createApp } = await import('../src/app.js');
-const { pool } = await import('../src/db.js');
-const { setStripeClient } = await import('../src/stripe.js');
-const { checkoutUrls, deriveStripeState } = await import('../src/stripeBilling.js');
-const { trialKey } = await import('../src/subscriptions.js');
+const { createApp } = await import('./helpers/app.mjs');
+const { pool } = await import('../src/lib/db.js');
+const { setStripeClient } = await import('../src/lib/stripe.js');
+const { checkoutUrls, deriveStripeState } = await import('../src/lib/stripeBilling.js');
+const { trialKey } = await import('../src/lib/subscriptions.js');
 
 const stamp = Date.now();
 const password = 'correct horse battery';
@@ -68,7 +69,10 @@ const webhook = (type, object) => {
   return call('POST', '/api/stripe/webhook', payload, undefined, { 'stripe-signature': header });
 };
 
+let restorePlans;
+
 before(async () => {
+  restorePlans = await stashPlanOverrides();
   stripe = createFakeStripe();
   setStripeClient(stripe);
   server = createApp().listen(0);
@@ -77,6 +81,7 @@ before(async () => {
 });
 
 after(async () => {
+  await restorePlans();
   for (const email of emails) {
     await pool.query('DELETE FROM users WHERE lower(email) = $1', [email]);
     await pool.query('DELETE FROM trial_claims WHERE email_hash = $1', [trialKey(email)]);

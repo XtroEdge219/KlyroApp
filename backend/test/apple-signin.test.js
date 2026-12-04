@@ -6,10 +6,10 @@ import { after, before, describe, test } from 'node:test';
 import jwt from 'jsonwebtoken';
 
 process.env.SMTP_HOST = '';
-const { createApp } = await import('../src/app.js');
-const { config } = await import('../src/config.js');
-const { pool } = await import('../src/db.js');
-const { nonceHash } = await import('../src/appleSignIn.js');
+const { createApp } = await import('./helpers/app.mjs');
+const { config } = await import('../src/lib/config.js');
+const { pool } = await import('../src/lib/db.js');
+const { nonceHash } = await import('../src/lib/appleSignIn.js');
 
 const stamp = Date.now();
 const newcomer = { sub: `a-new-${stamp}`, email: `a.new+${stamp}@studybuddy.test` };

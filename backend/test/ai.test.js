@@ -1,10 +1,10 @@
 // Built-in AI proxy: validation, auth, rate limit, and that the provider key never leaks.
 import assert from 'node:assert/strict';
 import { after, afterEach, before, describe, test } from 'node:test';
-import { createApp } from '../src/app.js';
-import { config } from '../src/config.js';
-import { pool } from '../src/db.js';
-import { resetAiRateLimit } from '../src/routes/ai.js';
+import { createApp } from './helpers/app.mjs';
+import { config } from '../src/lib/config.js';
+import { pool } from '../src/lib/db.js';
+import { resetAiRateLimit } from '../src/lib/ai.js';
 
 const tag = `ai${Date.now()}`;
 const password = 'correct horse battery';
@@ -59,10 +59,10 @@ before(async () => {
   token = ver.data.accessToken;
 });
 
-afterEach(() => {
+afterEach(async () => {
   globalThis.fetch = realFetch;
   Object.assign(config.ai, realAi);
-  resetAiRateLimit();
+  await resetAiRateLimit();
 });
 
 after(async () => {

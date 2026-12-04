@@ -2,11 +2,12 @@
 // protections around them. Restores whatever plan overrides the database held before.
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { createApp } from '../src/app.js';
-import { pool } from '../src/db.js';
-import { DEFAULT_CATALOG, PLANS, loadPlans, publicCatalog } from '../src/plans.js';
-import { hashPassword } from '../src/security.js';
-import { trialKey } from '../src/subscriptions.js';
+import { createApp } from './helpers/app.mjs';
+import { resetLimits } from '../src/lib/ratelimit.js';
+import { pool } from '../src/lib/db.js';
+import { DEFAULT_CATALOG, PLANS, loadPlans, publicCatalog } from '../src/lib/plans.js';
+import { hashPassword } from '../src/lib/security.js';
+import { trialKey } from '../src/lib/subscriptions.js';
 
 const tag = `pln${Date.now()}`;
 const password = 'correct horse battery';
@@ -28,6 +29,7 @@ async function call(method, path, body, bearer = token) {
 }
 
 before(async () => {
+  await resetLimits('admin-login:'); // DB-backed limiter: earlier runs would otherwise count against this one
   saved = (await pool.query("SELECT value, updated_at, updated_by FROM app_settings WHERE key = 'plans'")).rows[0] ?? null;
   server = createApp().listen(0);
   await new Promise((r) => server.once('listening', r));

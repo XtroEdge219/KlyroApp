@@ -5,13 +5,14 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { after, before, describe, test } from 'node:test';
+import { stashPlanOverrides } from "./helpers/plans.mjs";
 
 process.env.APPLE_ROOT_CERTS_DIR = fileURLToPath(new URL('./fixtures/apple/roots/', import.meta.url));
 process.env.APPLE_ENVIRONMENTS = 'Sandbox';
 
-const { createApp } = await import('../src/app.js');
-const { pool } = await import('../src/db.js');
-const { trialKey } = await import('../src/subscriptions.js');
+const { createApp } = await import('./helpers/app.mjs');
+const { pool } = await import('../src/lib/db.js');
+const { trialKey } = await import('../src/lib/subscriptions.js');
 const apple = await import('./helpers/apple-signer.js');
 const { DAY, MAX, PRO } = apple;
 
@@ -64,13 +65,17 @@ const reserveBody = (o = {}) => ({
   ...o,
 });
 
+let restorePlans;
+
 before(async () => {
+  restorePlans = await stashPlanOverrides();
   server = createApp().listen(0);
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}`;
 });
 
 after(async () => {
+  await restorePlans();
   for (const email of emails) {
     await pool.query('DELETE FROM users WHERE lower(email) = $1', [email]);
     await pool.query('DELETE FROM trial_claims WHERE email_hash = $1', [trialKey(email)]);

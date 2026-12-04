@@ -29,7 +29,7 @@ jobs:
       - run: flutter build web --release
 
   backend:
-    name: Backend (tests)
+    name: Backend (Next.js build + tests)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -49,7 +49,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      # sslmode=disable makes src/db.js skip TLS for the throwaway CI database.
+      # sslmode=disable makes src/lib/db.js skip TLS for the throwaway CI database.
       DATABASE_URL: postgresql://studybuddy:studybuddy@localhost:5432/studybuddy_test?sslmode=disable
       JWT_SECRET: ci-only-secret-ci-only-secret-ci-only-secret
       NODE_ENV: test
@@ -63,3 +63,4 @@ jobs:
       - run: npm ci
       - run: npm run migrate
       - run: npm test
+      - run: npm run build
