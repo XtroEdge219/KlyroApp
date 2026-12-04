@@ -1,10 +1,20 @@
 // Security headers every response carries. The API only returns JSON/CSV/images and the admin panel
 // is a static app with external scripts, so a strict policy (no inline scripts) fits everything.
+// The home page previews the student web app in a frame, so that one origin may be framed.
+const WEB_ORIGIN = (() => {
+  try {
+    return new URL(process.env.WEB_APP_URL || '').origin;
+  } catch {
+    return '';
+  }
+})();
+
 const CSP = [
   "default-src 'self'",
   "base-uri 'self'",
   "font-src 'self' https: data:",
   "form-action 'self'",
+  `frame-src 'self'${WEB_ORIGIN ? ` ${WEB_ORIGIN}` : ''}`,
   "frame-ancestors 'self'",
   "img-src 'self' data:",
   "object-src 'none'",
