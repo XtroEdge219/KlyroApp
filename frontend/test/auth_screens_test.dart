@@ -336,6 +336,20 @@ void main() {
     expect(done, 1);
   });
 
+  testWidgets('first screen is the splash, then the welcome page opens', (
+    tester,
+  ) async {
+    await pumpAuth(tester, (_) => const OnboardingFlow());
+    expect(find.byType(AppLogoWidget), findsOneWidget);
+    expect(find.text('Get started'), findsNothing);
+    // Even if the first frames are slow, the splash stays up for its full time.
+    await tester.pump(const Duration(milliseconds: 1000));
+    expect(find.text('Get started'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 1000));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Get started'), findsOneWidget);
+  });
+
   testWidgets('onboarding deep links open the auth pages', (tester) async {
     for (final entry in const {
       'auth': 'Welcome back',

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 
 import '../../core/data/study_targets.dart';
 import '../../core/data/subject_catalog.dart';
+import '../../core/services/perf/render_budget.dart';
 import '../../core/services/reminders/reminder_permission.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/app_theme.dart';
@@ -164,7 +165,9 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         return SplashScreen(
           onDone: (context) => Navigator.of(context).pushReplacement(
             PageRouteBuilder<void>(
-              transitionDuration: const Duration(milliseconds: 350),
+              transitionDuration: RenderBudget.lite
+                  ? Duration.zero
+                  : const Duration(milliseconds: 350),
               pageBuilder: (_, _, _) => WelcomeScreen(data: _data),
               transitionsBuilder: (_, anim, _, child) =>
                   FadeTransition(opacity: anim, child: child),
@@ -226,8 +229,14 @@ class _SplashScreenState extends State<SplashScreen>
     super.initState();
     // On the web the HTML boot screen has already played this intro.
     if (kIsWeb) _intro.value = 1;
-    _timer = Timer(const Duration(milliseconds: 1600), () {
-      if (mounted) widget.onDone?.call(context);
+    // Count the splash time from the first painted frame, not from build: on
+    // slow devices the first frame can arrive after the old timer had already
+    // fired, so the logo was never seen and the welcome page appeared at once.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _timer = Timer(Duration(milliseconds: kIsWeb ? 1400 : 1600), () {
+        if (mounted) widget.onDone?.call(context);
+      });
     });
   }
 
