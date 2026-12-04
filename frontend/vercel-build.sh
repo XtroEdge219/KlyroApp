@@ -23,4 +23,9 @@ defines=(--dart-define="API_BASE_URL=$API_BASE_URL")
 if [ -n "${GOOGLE_CLIENT_ID:-}" ]; then
   defines+=(--dart-define="GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID")
 fi
-flutter build web --release --no-tree-shake-icons "${defines[@]}"
+# The Flutter app is served under /app/; the marketing site (landing/) lives at the root.
+flutter build web --release --no-tree-shake-icons --base-href /app/ "${defines[@]}"
+rm -rf site
+mkdir -p site
+mv build/web site/app
+cp landing/index.html landing/landing.css site/
