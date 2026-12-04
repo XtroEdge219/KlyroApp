@@ -304,7 +304,7 @@ class _AiQuizGeneratingScreenState extends State<AiQuizGeneratingScreen> {
 
   Widget _limitReached(PlanLimitException e) {
     final sub = _subscription;
-    final canUpgrade = sub.plan != PlanId.max;
+    final canUpgrade = !isTopPlan(sub.plan);
     return SingleChildScrollView(
       padding: const EdgeInsets.all(AppSpacing.standard),
       child: Column(

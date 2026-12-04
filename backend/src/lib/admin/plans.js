@@ -81,6 +81,17 @@ function cleanDescription(value) {
   return text;
 }
 
+/** A list of short marketing bullets; blanks are dropped, at most 8 of up to 80 characters. */
+function cleanFeatures(value) {
+  if (!Array.isArray(value)) throw badRequest('Features must be a list of short lines.', 'invalid_field');
+  const out = value.map((f) => (typeof f === 'string' ? f.trim().replace(/\s+/g, ' ') : null)).filter((f) => f !== '');
+  if (out.some((f) => f === null || f.length > 80 || /[\u0000-\u001f<>]/.test(f))) {
+    throw badRequest('Each feature is a line of up to 80 characters.', 'invalid_field');
+  }
+  if (out.length > 8) throw badRequest('A plan can list at most 8 features.', 'invalid_field');
+  return out;
+}
+
 /** '' / null clear the id; anything else must look like a store product id. */
 function cleanProductId(value, label) {
   if (value === undefined) return undefined;
@@ -143,7 +154,6 @@ const emptyUsage = () => ({ total: 0, store: 0, card: 0, admin: 0, monthly: 0, y
 /** Why a plan can't be deleted right now, or null when it can. */
 function deleteBlock(id, usage, trialPlan = TRIAL_PLAN) {
   if (id === 'free') return 'Free is every account’s starting plan and can’t be removed.';
-  if (isBuiltIn(id)) return `${PLANS[id].name} ships inside the app, so it can’t be removed here. Edit its limits and prices instead.`;
   if (id === trialPlan) return 'This plan is what the free trial grants. Pick another trial plan first.';
   if (usage.total || usage.pendingIn) {
     const n = usage.total + usage.pendingIn;
@@ -161,9 +171,10 @@ function summarize(id, usage, { trialUsers = 0, trialPlan = TRIAL_PLAN } = {}) {
     id,
     name: p.name,
     description: p.description,
+    features: p.features,
     rank: p.rank,
     builtIn,
-    inApp: builtIn,
+    inApp: true, // the app builds its plan list from the catalogue, so every plan reaches it
     active: p.active,
     free: id === 'free',
     priceUsdMonthly: p.priceUsdMonthly,
@@ -214,7 +225,7 @@ async function detailView(id) {
   const p = PLANS[id];
   return {
     ...summarize(id, byPlan[id], { trialUsers }),
-    defaults: defaults && { ...defaults, description: defaults.description ?? '' },
+    defaults: defaults && { ...defaults, description: defaults.description ?? '', features: defaults.features ?? [] },
     modified:
       Boolean(defaults) &&
       (JSON.stringify(defaults.limits) !== JSON.stringify(p.limits) ||
@@ -222,7 +233,9 @@ async function detailView(id) {
         defaults.priceUsdYearly !== p.priceUsdYearly ||
         defaults.productId !== p.productId ||
         defaults.productIdYearly !== p.productIdYearly ||
-        (defaults.description ?? '') !== p.description),
+        (defaults.description ?? '') !== p.description ||
+        (defaults.name ?? '') !== p.name ||
+        JSON.stringify(defaults.features ?? []) !== JSON.stringify(p.features ?? [])),
     updatedAt: stored.updatedAt,
     updatedBy: stored.updatedBy,
     recentSubscribers: recent.rows.map((r) => ({
@@ -306,34 +319,35 @@ async function billedUnder(db, ids) {
 }
 
 // A plan field as compared for "did it change" (stored plans may omit the optional ones).
-const fieldOf = (p, k) => (k === 'active' ? p.active !== false : k === 'description' ? (p.description ?? '') : (p[k] ?? null));
+const fieldOf = (p, k) =>
+  k === 'active' ? p.active !== false : k === 'description' ? (p.description ?? '') : k === 'features' ? JSON.stringify(p.features ?? []) : (p[k] ?? null);
 
 function applyFields(body, plan, id, { create = false } = {}) {
-  const builtIn = isBuiltIn(id);
   const free = id === 'free';
   const next = { ...plan, limits: { ...plan.limits } };
 
   if (body.name !== undefined) {
     const name = cleanName(body.name);
-    if (builtIn && name !== plan.name) {
-      throw new HttpError(409, `${plan.name} is named by the app and can’t be renamed here.`, 'built_in');
+    if (free && name !== plan.name) {
+      throw new HttpError(409, 'Free is every account’s starting plan and keeps its name.', 'built_in');
     }
     next.name = name;
   }
   if (body.description !== undefined) next.description = cleanDescription(body.description);
+  if (body.features !== undefined) next.features = cleanFeatures(body.features);
   if (body.limits !== undefined) next.limits = cleanLimits(body.limits, next.limits);
 
   if (body.rank !== undefined) {
     const rank = int(body.rank, 'Rank', [1, 99]);
-    if (builtIn && rank !== plan.rank) {
-      throw new HttpError(409, `${plan.name} keeps its place in the plan order.`, 'built_in');
+    if (free && rank !== plan.rank) {
+      throw new HttpError(409, 'Free always stays first in the plan order.', 'built_in');
     }
     next.rank = rank;
   }
   if (body.active !== undefined) {
     if (typeof body.active !== 'boolean') throw badRequest('Active must be on or off.', 'invalid_field');
-    if (!body.active && builtIn) {
-      throw new HttpError(409, `${plan.name} ships inside the app and always stays on sale.`, 'built_in');
+    if (!body.active && free) {
+      throw new HttpError(409, 'Free is every account’s starting plan and always stays on.', 'built_in');
     }
     next.active = body.active;
   }
@@ -398,8 +412,8 @@ export async function createPlan(req) {
   return detailView(id); // the route answers 201
 }
 
-// PUT /api/admin/plans/:id — partial update of the same fields. Built-in plans keep their name,
-// rank and place on sale; everything else (limits, prices, product ids, description) is editable.
+// PUT /api/admin/plans/:id — partial update of the same fields (name, description, features, rank, active, prices,
+// product ids, limits). Free keeps its name, rank and on-state and has no price; every other plan is fully editable.
 export async function updatePlan(req) {
   const id = planIdParam(req.params.id);
   const body = req.body ?? {};
@@ -408,7 +422,7 @@ export async function updatePlan(req) {
     const current = doc.plans[id];
     if (!current) throw notFound('No such plan.');
     const next = applyFields(body, current, id);
-    const keys = ['name', 'description', 'rank', 'active', 'priceUsdMonthly', 'priceUsdYearly', 'productId', 'productIdYearly'];
+    const keys = ['name', 'description', 'features', 'rank', 'active', 'priceUsdMonthly', 'priceUsdYearly', 'productId', 'productIdYearly'];
     changed = keys.filter((k) => fieldOf(next, k) !== fieldOf(current, k));
     const limitKeys = LIMIT_KEYS.filter((k) => next.limits[k] !== current.limits[k]);
     if (limitKeys.length) changed.push(...limitKeys.map((k) => `limits.${k}`));
@@ -439,19 +453,20 @@ export async function updatePlan(req) {
   return await detailView(id);
 }
 
-// POST /api/admin/plans/:id/reset — a built-in plan goes back to the numbers shipped with the server.
+// POST /api/admin/plans/:id/reset — a shipped plan goes back to the numbers in the server defaults
+// (and comes back if it was deleted, provided its rank and name are free).
 export async function resetPlan(req) {
   const id = planIdParam(req.params.id);
   if (!isBuiltIn(id)) throw new HttpError(409, 'Only built-in plans have defaults to go back to.', 'built_in');
   await mutateCatalog(req, async (doc, db) => {
-    const now = doc.plans[id];
+    const now = doc.plans[id] ?? { productId: null, productIdYearly: null };
     const d = DEFAULT_CATALOG.plans[id];
     const n = await billedUnder(db, [
       now.productId && now.productId !== d.productId ? now.productId : null,
       now.productIdYearly && now.productIdYearly !== d.productIdYearly ? now.productIdYearly : null,
     ]);
     if (n) throw new HttpError(409, `${n} subscribers are billed under a product id that the defaults don’t have.`, 'product_in_use');
-    doc.plans[id] = { ...JSON.parse(JSON.stringify(d)), active: true, description: d.description ?? '' };
+    doc.plans[id] = { ...JSON.parse(JSON.stringify(d)), active: true, description: d.description ?? '', features: d.features ?? [] };
     assertCatalog(doc);
   });
   await audit(req, 'plan.reset', { type: 'plan', id, label: PLANS[id].name });
@@ -474,6 +489,10 @@ export async function deletePlan(req) {
     );
     const block = deleteBlock(id, { total: rows[0].live, pendingIn: rows[0].pending }, doc.trialPlan);
     if (block) throw new HttpError(409, block, 'plan_protected');
+    const billed = await billedUnder(db, [plan.productId, plan.productIdYearly]);
+    if (billed) {
+      throw new HttpError(409, `${billed} ${billed === 1 ? 'subscriber is' : 'subscribers are'} still billed under this plan’s product ids. Disable the plan instead.`, 'product_in_use');
+    }
     delete doc.plans[id];
     assertCatalog(doc);
   });

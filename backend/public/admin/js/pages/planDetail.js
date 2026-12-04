@@ -13,9 +13,8 @@ const SOURCE = { admin: ['Admin grant', 'neutral'], card: ['Card', 'info'], stor
 /** Whether people can buy this plan in the app today, and why (not). */
 function sellable(p) {
   if (p.free) return { yes: false, reason: 'Free needs no purchase. Everyone starts here.' };
-  if (!p.active) return { yes: false, reason: 'The plan is archived, so it is off sale.' };
+  if (!p.active) return { yes: false, reason: 'The plan is disabled, so it is hidden from the app.' };
   if (!p.productId) return { yes: false, reason: 'It has no store product id yet. Add one when you edit the plan.' };
-  if (!p.inApp) return { yes: false, reason: 'The app build doesn’t list this plan yet. It can be bought once an app update adds it.' };
   return { yes: true, reason: p.productIdYearly ? 'Monthly and yearly are both on sale.' : 'Only monthly is on sale.' };
 }
 
@@ -66,6 +65,15 @@ function pricingCard(p) {
   );
   list.querySelectorAll('.kv-row').forEach((row, i) => i >= 2 && row.classList.add('kv-row-stack'));
   return list;
+}
+
+function featuresCard(p) {
+  return card(
+    { title: 'Features', subtitle: p.features.length ? 'The bullet points people see on this plan in the app' : 'The app writes these from the limits' },
+    p.features.length
+      ? h('ul', { class: 'note-list' }, p.features.map((f) => h('li', null, icon('check', 16), h('span', null, f))))
+      : h('p', { class: 'muted' }, 'No custom features. Edit the plan to write your own bullet points; until then the app lists the main limits.'),
+  );
 }
 
 function limitsCard(p) {
@@ -126,7 +134,7 @@ function membersCard(p) {
             },
           ],
         })
-      : emptyState({ iconName: 'users', title: `No one is on ${p.name} yet`, text: p.free ? 'Everyone starts on Free, so it has no subscriptions to list.' : p.active ? 'Give it to someone from Subscriptions, or share it once it can be bought in the app.' : 'It is archived, so nobody new can get it.' }),
+      : emptyState({ iconName: 'users', title: `No one is on ${p.name} yet`, text: p.free ? 'Everyone starts on Free, so it has no subscriptions to list.' : p.active ? 'Give it to someone from Subscriptions, or people can pick it in the app.' : 'It is disabled, so nobody new can get it.' }),
   );
 }
 
@@ -157,25 +165,25 @@ function historyCard(p) {
 }
 
 function aboutCard(p) {
-  if (p.builtIn) {
+  if (p.free) {
     return card(
       { title: 'Why some things are locked' },
       h(
         'ul',
         { class: 'note-list' },
-        h('li', null, icon('lock', 16), h('span', null, h('strong', null, 'Name and rank can’t change. '), `The app names Free, Pro and Max itself and orders them by rank, so ${p.name} keeps both.`)),
-        h('li', null, icon('lock', 16), h('span', null, h('strong', null, 'It can’t be archived or deleted. '), `${p.name} ships inside the app, so it always stays on sale.`)),
-        h('li', null, icon('pencil', 16), h('span', null, h('strong', null, 'Everything else can change. '), 'Limits, prices, product ids and the description are yours to edit. “Reset to defaults” puts them all back.')),
+        h('li', null, icon('lock', 16), h('span', null, h('strong', null, 'Name, rank and price can’t change. '), 'Free is every account’s starting plan, so it always comes first and costs nothing.')),
+        h('li', null, icon('lock', 16), h('span', null, h('strong', null, 'It can’t be disabled or deleted. '), 'Everyone without a paid plan is on it.')),
+        h('li', null, icon('pencil', 16), h('span', null, h('strong', null, 'Everything else can change. '), 'Limits, features and the description are yours to edit.')),
       ),
     );
   }
   return card(
-    { title: 'About custom plans' },
+    { title: 'About this plan' },
     h(
       'ul',
       { class: 'note-list' },
-      h('li', null, icon('info', 16), h('span', null, h('strong', null, 'Not in the app yet. '), NOT_IN_APP_HELP)),
-      h('li', null, icon('archive', 16), h('span', null, h('strong', null, 'Archive to stop new sign-ups. '), 'People already on it keep it until their access ends.')),
+      h('li', null, icon('info', 16), h('span', null, h('strong', null, 'Live in the app. '), NOT_IN_APP_HELP)),
+      h('li', null, icon('archive', 16), h('span', null, h('strong', null, 'Disable to stop new sign-ups. '), 'People already on it keep it until their access ends.')),
       h('li', null, icon('trash', 16), h('span', null, h('strong', null, p.canDelete ? 'Nobody is on it, so it can be deleted. ' : 'It can’t be deleted yet. '), p.canDelete ? 'Deleting removes it for good.' : p.deleteBlockedReason)),
     ),
   );
@@ -205,13 +213,13 @@ export default function planDetailPage({ params }) {
           'div',
           { class: 'plan-head-text' },
           h('div', { class: 'plan-head-title' }, h('h1', { class: 'page-title' }, p.name), planBadges(p)),
-          h('p', { class: 'page-sub' }, p.description || (p.builtIn ? 'Ships with the app.' : 'No description yet.')),
+          h('p', { class: 'page-sub' }, p.description || 'No description yet.'),
           h('p', { class: 'plan-head-id' }, 'Plan id ', mono(p.id)),
         ),
         h('div', { class: 'page-actions' }, actions),
       ),
       numbers(p),
-      h('div', { class: 'grid-2 grid-top' }, h('div', { class: 'stack-lg' }, pricingCard(p), aboutCard(p)), limitsCard(p)),
+      h('div', { class: 'grid-2 grid-top' }, h('div', { class: 'stack-lg' }, pricingCard(p), featuresCard(p), aboutCard(p)), limitsCard(p)),
       membersCard(p),
       historyCard(p),
     );

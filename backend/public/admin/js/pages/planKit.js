@@ -58,14 +58,13 @@ export function savePercent(p) {
   return Math.max(0, Math.round((1 - p.priceUsdYearly / (p.priceUsdMonthly * 12)) * 100));
 }
 
-export const NOT_IN_APP_HELP =
-  'The mobile app only shows plans that shipped in its build. Admins can give this plan and the server enforces its limits, but people can’t buy it in the app until an app update adds it.';
+export const NOT_IN_APP_HELP = 'The app lists every enabled plan straight from this catalogue, so changes reach it without an update.';
 
 /** Name-side badges: Built-in, Archived, Free trial plan, Not in the app yet. */
 export function planBadges(p) {
   const out = [];
-  if (p.builtIn) out.push(badge('Built-in', 'neutral', 'lock'));
-  if (!p.active) out.push(badge('Archived', 'warn', 'archive'));
+  if (p.free) out.push(badge('Built-in', 'neutral', 'lock'));
+  if (!p.active) out.push(badge('Disabled', 'warn', 'archive'));
   if (p.isTrialPlan) out.push(badge('Free trial plan', 'info', 'gift'));
   if (!p.inApp) {
     const b = badge('Not in the app yet', 'brand', 'info');
@@ -93,23 +92,23 @@ export const saveActive = (p, active) => mutate(() => put(`/plans/${p.id}`, { ac
 export async function archivePlan(p) {
   const n = p.subscribers.total;
   const ok = await confirmDialog({
-    title: `Archive ${p.name}?`,
-    message: `${n ? `${people(n)} on ${p.name} and keep${n === 1 ? 's' : ''} it until their access ends. ` : ''}Nobody new can get ${p.name}: it disappears from the plan picker and the app’s plan list. You can restore it at any time.`,
-    confirmLabel: 'Archive plan',
+    title: `Disable ${p.name}?`,
+    message: `${n ? `${people(n)} on ${p.name} and keep${n === 1 ? 's' : ''} it until their access ends. ` : ''}Nobody new can get ${p.name}: it is hidden from the app’s plan list and the plan picker. You can enable it again at any time.`,
+    confirmLabel: 'Disable plan',
     onConfirm: () => saveActive(p, false),
   });
-  if (ok) toast(`${p.name} archived`);
+  if (ok) toast(`${p.name} disabled`);
   return ok;
 }
 
 export async function restorePlan(p) {
   const ok = await confirmDialog({
-    title: `Restore ${p.name}?`,
-    message: `${p.name} goes back on sale and can be given to people again.`,
-    confirmLabel: 'Restore plan',
+    title: `Enable ${p.name}?`,
+    message: `${p.name} goes back on sale: it appears in the app’s plan list again and can be given to people.`,
+    confirmLabel: 'Enable plan',
     onConfirm: () => saveActive(p, true),
   });
-  if (ok) toast(`${p.name} restored`);
+  if (ok) toast(`${p.name} enabled`);
   return ok;
 }
 
@@ -117,7 +116,7 @@ export async function resetPlan(p) {
   const n = p.subscribers.total;
   const ok = await confirmDialog({
     title: `Reset ${p.name} to its defaults?`,
-    message: `Limits, prices and product ids on ${p.name} go back to the numbers that shipped with the server.${n ? ` ${people(n)} on ${p.name} and get the default limits straight away.` : ''}`,
+    message: `Name, description, features, limits, prices and product ids on ${p.name} go back to the numbers that shipped with the server.${n ? ` ${people(n)} on ${p.name} and get the default limits straight away.` : ''}`,
     confirmLabel: 'Reset to defaults',
     danger: true,
     onConfirm: () => mutate(() => post(`/plans/${p.id}/reset`)),
@@ -129,7 +128,7 @@ export async function resetPlan(p) {
 export async function deletePlan(p) {
   const ok = await confirmDialog({
     title: `Delete ${p.name}?`,
-    message: `This removes ${p.name} (${p.id}) from the catalogue for good. Nobody is on it, so no one is affected. Its change history stays in the audit log.`,
+    message: `This removes ${p.name} (${p.id}) from the catalogue for good and from the app’s plan list right away. Nobody is on it, so no one is affected. Its change history stays in the audit log.`,
     confirmLabel: 'Delete plan',
     danger: true,
     onConfirm: () => mutate(() => del(`/plans/${p.id}`)),
@@ -144,11 +143,13 @@ export async function deletePlan(p) {
  */
 export function planMenuItems(p, done) {
   const items = [];
-  if (!p.builtIn) {
+  if (!p.free) {
     items.push(
       p.active
-        ? { label: 'Archive plan', icon: 'archive', onSelect: () => archivePlan(p).then((ok) => ok && done('archive')) }
-        : { label: 'Restore plan', icon: 'undo', onSelect: () => restorePlan(p).then((ok) => ok && done('restore')) },
+        ? p.isTrialPlan
+          ? { label: 'Disable plan', icon: 'archive', disabled: true, hint: 'This plan is what the free trial grants. Pick another trial plan first.', onSelect: () => {} }
+          : { label: 'Disable plan', icon: 'archive', onSelect: () => archivePlan(p).then((ok) => ok && done('archive')) }
+        : { label: 'Enable plan', icon: 'undo', onSelect: () => restorePlan(p).then((ok) => ok && done('restore')) },
     );
   }
   if (p.builtIn) items.push({ label: 'Reset to defaults', icon: 'undo', onSelect: () => resetPlan(p).then((ok) => ok && done('reset')) });

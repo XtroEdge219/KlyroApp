@@ -64,16 +64,23 @@ square PNG ≤512 px and under the server's 1 MB cap. `AppState.setAvatar` uploa
 offline demo mode keeps it in memory only; `signOut` clears it. Other people's pictures: `MemberAvatar` / `AppState.userAvatar`
 (cached per `userId@version`). Endpoints in `backend/README.md`. Tests: `test/profile_photo_test.dart`, `backend/test/avatar.test.js`.
 
-## Subscriptions (Free / Pro / Max)
-Server is authoritative; backend details and App Store Connect setup are in `backend/README.md`. Plan limits: `backend/src/plans.json`
+## Subscriptions (Free / Pro / Max by default, server-driven)
+Server is authoritative; backend details and App Store Connect setup are in `backend/README.md`. Plan limits: `backend/src/lib/plans.json`
 mirrored by `lib/core/services/subscription/plan_catalog.dart` (`test/subscription_controller_test.dart` fails if they drift).
+- Plans are server-driven: `PlanId` is a value class (not an enum; `PlanId.free/pro/max`, `PlanId.parse(anyString)`, `.label/.rank/.isPaid`,
+  `PlanId.values` = active plans by rank). The `catalog` in every `/api/subscription` response REPLACES `kPlans`, `kTrialDays` and `kTrialPlan`
+  (only when it has a usable `free` entry); the built-in defaults are just the offline fallback. Never write `== PlanId.max` or a plan `switch`;
+  use `isTopPlan` / `nextPlanAbove` / `activePaidPlans`. Unknown ids resolve to a Title-cased label with Free limits. `active:false` plans are
+  not sold or listed but still resolve for holders. The paywall draws one card per active plan, shows Monthly/Yearly only when some plan has a
+  yearly price, and lists `features` (or `planBullets(plan)` generated from the limits when empty). It refreshes on open and on app resume
+  (`refreshIfStale`). Tests: `test/dynamic_plans_test.dart`.
 - `lib/core/services/subscription/`: `subscription_models.dart` (`SubscriptionInfo.resolve(now)` expires access locally at the
   boundary), `subscription_backend.dart` (`RemoteSubscriptionBackend`; `LocalSubscriptionBackend` for demo/tests, `preview:` fakes a
   plan), `store_gateway.dart` (`AppleStoreGateway` = StoreKit 2 via `in_app_purchase`; `UnavailableStoreGateway` off iOS),
   `subscription_controller.dart` (trial, purchase → server verify → `finish`, restore, quota reserve/release, boundary timer).
   `AppState.subscription` owns one; `SubscriptionController.preview(PlanId.x)` in tests.
 - A purchase is only finished with Apple after the server verified it; failures leave it queued for redelivery.
-- Billing periods: Pro/Max each have a monthly and a yearly product ($3/$30, $5/$50; yearly saves 17%). `BillingPeriod` in `plan_catalog.dart`;
+- Billing periods: by default Pro/Max each have a monthly and a yearly product ($3/$30, $5/$50; yearly saves 17%). `BillingPeriod` in `plan_catalog.dart`;
   `purchase(plan, period:)`, `priceFor(plan, period)`, `SubscriptionInfo.billing`. The paywall's Monthly/Yearly toggle defaults to how the user
   pays now; holding the same plan on the other period shows "Switch to yearly billing". Both products must exist in App Store Connect (see README).
 - UI: `lib/screens/shared/subscription_screens.dart` — `showPaywall`, `showUpgradePrompt`, `PaywallScreen`, `UsageMeter`,
@@ -228,9 +235,11 @@ The plan catalogue is DB-backed: `backend/src/plans.json` is the built-in defaul
 `backend/src/plans.js` exposes live ES bindings (`PLANS`, `PLAN_IDS`, `TRIAL_DAYS`…) mutated in place by `setCatalog`; `loadPlans()` at boot,
 `startPlanSync()` (20 s) for other instances. Mutations (`src/admin/plans.js`: `/api/admin/plans`, `/plans/:id`, `/reset`, `/trial-settings`) run in a
 transaction under an advisory lock, then `adoptCatalog`. `subscriptions.plan` CHECKs were dropped (custom plan ids are allowed).
-- Built-ins free/pro/max exist in the app build (`PlanId` enum): editable (price, limits, product ids, description) but not renamed/archived/deleted.
-  Custom plans are server-only: the app does not show or sell them until an app update. Archived plans stay valid for their subscribers; delete is blocked while anyone is on a plan.
-- Client: `SubscriptionInfo.fromJson` calls `applyServerCatalog(j['catalog'])` → `kPlans` (mutable, reset with `resetPlanCatalog()`). Drift test still compares defaults with plans.json.
+- Fully admin-driven (files now live in `backend/src/lib/plans.js`, `backend/src/lib/admin/plans.js`, defaults `plans.json`): only **Free** is protected (no rename/rank/price/disable/delete).
+  Pro/Max can be renamed, re-priced, disabled ("Disable plan", `active:false`) or deleted when nobody is on them and they are not the trial plan; `POST /plans/:id/reset` restores a shipped plan (even a deleted one).
+  Plans carry `features` (≤8 lines × 80 chars, optional; the app generates bullets from limits when empty). Disabled plans stay valid for their members.
+  `publicCatalog()` (sent inside every `/api/subscription`) now lists ALL plans in rank order with `active`, `features`, plus `trialDays` and `trialPlan`; deleted plans are absent. The app replaces its plans with it (no app update needed).
+- Client: `SubscriptionInfo.fromJson` calls `applyServerCatalog(j['catalog'])`, which REPLACES `kPlans`, `kTrialDays` and `kTrialPlan` (built-in defaults are only the offline fallback; `resetPlanCatalog()` restores them). `PlanId` is a string-id value class, so custom plans work with no app update. The paywall and compare table draw one card/column per active plan and refresh on open and on app resume. Drift test compares defaults with `backend/src/lib/plans.json` (ignores features/description/active). Tests: `test/dynamic_plans_test.dart`.
 - UI: `admin/js/pages/plans*.js`, `admin/js/plansStore.js` (replaces hard-coded Pro/Max lists). Tests: `backend/test/plans.test.js`, "server catalog" group in `subscription_controller_test.dart`.
 
 ## Sign in with Apple

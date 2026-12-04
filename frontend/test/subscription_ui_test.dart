@@ -224,8 +224,8 @@ void main() {
       expect(find.text('Max'), findsWidgets);
       expect(find.text('\$3'), findsOneWidget);
       expect(find.text('\$5'), findsOneWidget);
-      await tester.ensureVisible(find.text('Hard difficulty'));
-      expect(find.text('Questions per quiz'), findsOneWidget);
+      await tester.ensureVisible(find.text('Questions per quiz'));
+      expect(find.text('Hard difficulty'), findsWidgets);
       expect(find.text('Priority AI'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });

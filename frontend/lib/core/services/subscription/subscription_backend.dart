@@ -292,7 +292,7 @@ class LocalSubscriptionBackend implements SubscriptionBackend {
       );
     }
     _trialStart = _clock().toUtc();
-    _trialEnd = _trialStart!.add(const Duration(days: kTrialDays));
+    _trialEnd = _trialStart!.add(Duration(days: kTrialDays));
     return _view();
   }
 
@@ -351,11 +351,11 @@ class LocalSubscriptionBackend implements SubscriptionBackend {
       );
     }
     if (difficulty == 3 && !limits.hardDifficulty) {
-      throw cap('Hard difficulty is available on Pro and Max.');
+      throw cap('Hard difficulty is available on a higher plan.');
     }
     if (regenerate && !limits.canRegenerate) {
       throw cap(
-        'Generating new questions from the same material is available on Pro and Max.',
+        'Generating new questions from the same material is available on a higher plan.',
       );
     }
     if (files.length > limits.maxFilesPerQuiz) {

@@ -13,6 +13,8 @@ import { LIMIT_GROUPS, LIMIT_UNIT } from './planKit.js';
 
 const NAME_MAX = 24;
 const DESC_MAX = 160;
+const FEATURE_MAX = 80;
+const FEATURES_MAX = 8;
 const MAX_PRICE = { monthly: 1000, yearly: 10_000 };
 const RESERVED = new Set(['free', 'trial', 'all', 'none', 'paid', 'new', 'options', 'trial-settings']);
 const PRODUCT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -70,6 +72,7 @@ function build(sheet, { catalog, plan }) {
     name: plan?.name ?? '',
     id: '',
     description: plan?.description ?? '',
+    features: (plan?.features ?? []).join('\n'),
     monthly: plan ? String(plan.priceUsdMonthly) : '',
     yearly: plan ? String(plan.priceUsdYearly) : '',
     productId: plan?.productId ?? '',
@@ -113,10 +116,13 @@ function build(sheet, { catalog, plan }) {
     h('input', { id: `pf-${key}`, class: 'input', type: 'number', inputmode: 'numeric', step: 1, autocomplete: 'off', ...props });
 
   // details
-  const nameInput = text('name', { value: v.name, maxlength: NAME_MAX, placeholder: 'e.g. Scholar', disabled: builtIn });
+  const nameInput = text('name', { value: v.name, maxlength: NAME_MAX, placeholder: 'e.g. Scholar', disabled: free });
   const idInput = text('id', { value: v.id, maxlength: 20, placeholder: 'scholar', class: 'input mono-input' });
   const descCount = h('span', { class: 'counter', 'aria-hidden': 'true' }, `${v.description.length}/${DESC_MAX}`);
   const descInput = h('textarea', { id: 'pf-description', class: 'input', rows: 3, maxlength: DESC_MAX, placeholder: 'One line people will recognise, e.g. “For students with a heavy reading load”' }, v.description);
+
+  const featuresInput = h('textarea', { id: 'pf-features', class: 'input', rows: 6, spellcheck: 'true', placeholder: '60 AI quizzes every month\nUp to 20 questions per quiz\nNo ads' }, v.features);
+  const featureLines = () => v.features.split('\n').map((l) => l.trim().replace(/\s+/g, ' ')).filter(Boolean);
 
   // pricing
   const monthlyInput = num('monthly', { value: v.monthly, min: 0, max: MAX_PRICE.monthly, placeholder: '0' });
@@ -199,7 +205,7 @@ function build(sheet, { catalog, plan }) {
   function validate() {
     const e = {};
     const name = v.name.trim().replace(/\s+/g, ' ');
-    if (!builtIn) {
+    if (!free) {
       if (name.length < 2 || name.length > NAME_MAX) e.name = `Give the plan a name of 2 to ${NAME_MAX} characters.`;
       else if (catalog.plans.some((p) => p.id !== plan?.id && p.name.toLowerCase() === name.toLowerCase())) e.name = `Another plan is already called ${name}.`;
     }
@@ -209,6 +215,10 @@ function build(sheet, { catalog, plan }) {
       else if (taken.has(v.id)) e.id = `A plan with the id “${v.id}” already exists.`;
     }
     if (v.description.length > DESC_MAX) e.description = `Keep the description to ${DESC_MAX} characters.`;
+    const lines = featureLines();
+    if (lines.length > FEATURES_MAX) e.features = `List at most ${FEATURES_MAX} features (one per line).`;
+    else if (lines.some((l) => l.length > FEATURE_MAX)) e.features = `Keep each feature to ${FEATURE_MAX} characters.`;
+    else if (lines.some((l) => /[<>]/.test(l))) e.features = 'Features are plain text: remove < and >.';
 
     if (!free) {
       const m = v.monthly.trim() === '' ? null : whole(v.monthly, [0, MAX_PRICE.monthly], 'The monthly price');
@@ -262,7 +272,7 @@ function build(sheet, { catalog, plan }) {
         label: 'Name',
         input: nameInput,
         wide: edit,
-        hint: builtIn ? `${plan.name} is named by the app, so its name can’t change.` : 'Shown to people. 2 to 24 characters.',
+        hint: free ? 'Free keeps its name: it is every account’s starting plan.' : 'Shown to people. 2 to 24 characters.',
       }),
       !edit ? field({ key: 'id', label: 'Plan id', input: idInput, hint: 'Lowercase letters and digits. Used in links and the API, and can’t be changed later.' }) : null,
       field({
@@ -272,6 +282,14 @@ function build(sheet, { catalog, plan }) {
         wide: true,
         optional: true,
         hint: h('span', { class: 'hint-split' }, h('span', null, 'A short line shown with the plan.'), descCount),
+      }),
+      field({
+        key: 'features',
+        label: 'Features',
+        input: featuresInput,
+        wide: true,
+        optional: true,
+        hint: `One per line, up to ${FEATURES_MAX}. Shown as the plan’s bullet points in the app. Leave empty and the app lists the main limits instead.`,
       }),
     ),
   );
@@ -333,6 +351,7 @@ function build(sheet, { catalog, plan }) {
     descCount.textContent = `${v.description.length}/${DESC_MAX}`;
     descCount.classList.toggle('counter-warn', v.description.length > DESC_MAX - 16);
   });
+  bind(featuresInput, 'features');
   bind(monthlyInput, 'monthly');
   bind(yearlyInput, 'yearly');
   bind(productInput, 'productId');
@@ -341,8 +360,8 @@ function build(sheet, { catalog, plan }) {
   function payload() {
     const limits = {};
     for (const key of limitKeys) limits[key] = rules[key].bool ? v.limits[key] === true : Number(v.limits[key]);
-    const body = { description: v.description.trim(), limits };
-    if (!builtIn) body.name = v.name.trim().replace(/\s+/g, ' ');
+    const body = { description: v.description.trim(), features: featureLines(), limits };
+    if (!free) body.name = v.name.trim().replace(/\s+/g, ' ');
     if (!edit) body.id = v.id;
     if (!free) {
       body.priceUsdMonthly = Number(v.monthly || 0);
@@ -413,12 +432,12 @@ function build(sheet, { catalog, plan }) {
         'div',
         { class: 'sheet-user-text' },
         h('strong', null, edit ? plan.name : 'A new paid plan'),
-        h('span', null, edit ? `Plan id ${plan.id}${builtIn ? ' · built-in' : ''}` : 'Pick a name, set the price and choose what people get.'),
+        h('span', null, edit ? `Plan id ${plan.id}${free ? ' · built-in' : ''}` : 'Pick a name, set the price and choose what people get.'),
       ),
     ),
     body,
     foot: [h('span', { class: 'sheet-foot-spacer' }), cancel, save],
   });
   paint();
-  (edit && builtIn ? descInput : nameInput).focus();
+  (edit && free ? descInput : nameInput).focus();
 }

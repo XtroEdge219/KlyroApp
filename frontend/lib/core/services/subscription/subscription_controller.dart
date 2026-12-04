@@ -138,7 +138,8 @@ class SubscriptionController extends ChangeNotifier {
 
   /// Price text for [p] in the user's own currency, falling back to the list price.
   String priceFor(PlanId p, [BillingPeriod period = BillingPeriod.monthly]) {
-    final plan = kPlans[p]!;
+    final plan = kPlans[p];
+    if (plan == null) return '';
     final id = plan.productFor(period);
     final store = id == null ? null : _products[id];
     return store?.price ?? plan.priceLabelFor(period);
@@ -202,9 +203,28 @@ class SubscriptionController extends ChangeNotifier {
   Future<bool> refresh() async {
     try {
       _set(await _backend.fetch());
+      _lastFetch = DateTime.now();
       return true;
     } on ApiException {
       return false;
+    }
+  }
+
+  DateTime? _lastFetch;
+
+  /// Quietly re-reads the plan (and with it the plan catalogue the admin may
+  /// have changed) when signed in and the last read is older than [maxAge].
+  /// Never throws; for app resume.
+  Future<void> refreshIfStale({
+    Duration maxAge = const Duration(seconds: 20),
+  }) async {
+    if (!_active || _disposed) return;
+    final last = _lastFetch;
+    if (last != null && DateTime.now().difference(last) < maxAge) return;
+    try {
+      await refresh();
+    } catch (_) {
+      // Next resume tries again.
     }
   }
 
@@ -255,15 +275,28 @@ class SubscriptionController extends ChangeNotifier {
     PlanId target, {
     BillingPeriod period = BillingPeriod.monthly,
   }) async {
-    if (!target.isPaid) return const ActionResult.failure('Choose Pro or Max.');
+    if (!target.isPaid) {
+      return const ActionResult.failure('Choose a paid plan.');
+    }
     if (!canPurchase) {
       return const ActionResult.failure(
         'Subscriptions can be started in the StudyBuddy iPhone app.',
       );
     }
+    final offer = kPlans[target];
+    if (offer == null || !offer.active) {
+      return const ActionResult.failure(
+        'This plan isn’t available any more. Pull down to refresh the plans.',
+      );
+    }
     if (busy) return const ActionResult.failure('Another request is running.');
     if (canPayByCard) return _purchaseByCard(target, period);
-    final productId = kPlans[target]!.productFor(period)!;
+    final productId = offer.productFor(period);
+    if (productId == null) {
+      return const ActionResult.failure(
+        'This plan isn’t available for that billing period.',
+      );
+    }
     _buying = target;
     _pendingApproval = false;
     _notify();

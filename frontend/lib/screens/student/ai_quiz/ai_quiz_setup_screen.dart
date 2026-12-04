@@ -143,7 +143,7 @@ class _AiQuizSetupScreenState extends State<AiQuizSetupScreen> {
           ),
         ),
         const SizedBox(height: AppSpacing.standard),
-        _PlanCard(plan: sub.info.planLabel, canUpgrade: sub.plan != PlanId.max),
+        _PlanCard(plan: sub.info.planLabel, canUpgrade: !isTopPlan(sub.plan)),
         const SizedBox(height: AppSpacing.xl),
         AppSection(
           header: 'Material',
@@ -209,7 +209,7 @@ class _AiQuizSetupScreenState extends State<AiQuizSetupScreen> {
               title: 'Number of questions',
               subtitle:
                   'Between 3 and ${limits.maxQuestionsPerQuiz}'
-                  '${sub.plan == PlanId.max ? '' : ' on ${sub.info.planLabel}'}',
+                  '${isTopPlan(sub.plan) ? '' : ' on ${sub.info.planLabel}'}',
               trailing: AppStepper(
                 value: count,
                 min: 3,

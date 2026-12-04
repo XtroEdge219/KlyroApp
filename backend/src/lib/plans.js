@@ -8,7 +8,7 @@ import { query } from './db.js';
 
 export const DEFAULT_CATALOG = JSON.parse(JSON.stringify(defaults));
 
-/** Plans the app build knows by name (its enum). They can be edited but never removed. */
+/** Plans that ship as defaults (they have numbers to "reset" to). Only Free is protected; the rest can be renamed, disabled or deleted. */
 export const BUILT_IN_IDS = Object.keys(DEFAULT_CATALOG.plans);
 export const LIMIT_KEYS = Object.keys(DEFAULT_CATALOG.plans.free.limits);
 
@@ -25,6 +25,7 @@ function normalizePlan(id, p) {
   return {
     ...p,
     description: typeof p.description === 'string' ? p.description : '',
+    features: Array.isArray(p.features) ? p.features.filter((f) => typeof f === 'string' && f.trim()) : [],
     active: p.active !== false,
     productId: p.productId ?? null,
     productIdYearly: p.productIdYearly ?? null,
@@ -183,16 +184,23 @@ export function planNames(ids = assignablePlanIds()) {
   return names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`;
 }
 
-/** What the client needs to render the plan catalogue (archived plans are not offered). */
+/**
+ * What the client needs to render the plan catalogue, in rank order. Disabled plans are included
+ * with active: false so people who still hold one can see its name and limits; the app must not sell them.
+ * Deleted plans are simply absent.
+ */
 export function publicCatalog() {
   return {
     trialDays: TRIAL_DAYS,
+    trialPlan: TRIAL_PLAN,
     plans: Object.fromEntries(
-      PLAN_IDS.filter((id) => PLANS[id].active).map((id) => [
+      PLAN_IDS.map((id) => [
         id,
         {
           name: PLANS[id].name,
           description: PLANS[id].description,
+          features: PLANS[id].features,
+          active: PLANS[id].active,
           rank: PLANS[id].rank,
           priceUsdMonthly: PLANS[id].priceUsdMonthly,
           priceUsdYearly: PLANS[id].priceUsdYearly,

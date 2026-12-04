@@ -45,7 +45,7 @@ function compareCard(plans, rules) {
     'tr',
     null,
     h('th', { scope: 'col', class: 'compare-first' }, 'Limit'),
-    plans.map((p) => h('th', { scope: 'col', class: 'compare-plan' }, h('a', { class: 'link', href: `#/plans/${p.id}` }, p.name), p.active ? null : h('small', null, 'Archived'))),
+    plans.map((p) => h('th', { scope: 'col', class: 'compare-plan' }, h('a', { class: 'link', href: `#/plans/${p.id}` }, p.name), p.active ? null : h('small', null, 'Disabled'))),
   );
   const rows = LIMIT_GROUPS.flatMap((g) => [
     h('tr', { class: 'compare-group' }, h('th', { scope: 'rowgroup', colspan: plans.length + 1 }, g.title)),
@@ -78,7 +78,6 @@ export default function plansPage() {
     const revenue = paid.reduce((n, p) => n + p.subscribers.mrrUsd, 0);
     const trialPlan = plans.find((p) => p.id === d.trial.plan);
     const trialUsers = trialPlan?.trialUsers ?? 0;
-    const hasCustom = plans.some((p) => !p.inApp);
 
     const table = dataTable({
       caption: 'Plans',
@@ -111,7 +110,7 @@ export default function plansPage() {
       h(
         'div',
         { class: 'stat-grid stat-grid-3' },
-        statCard({ label: 'Plans on sale', value: fmtNum(onSale.length), sub: archived ? `${plural(archived, 'plan')} archived` : 'None archived' }),
+        statCard({ label: 'Plans on sale', value: fmtNum(onSale.length), sub: archived ? `${plural(archived, 'plan')} disabled` : 'None disabled' }),
         statCard({ label: 'Paying subscribers', value: fmtNum(paying), sub: granted ? `${fmtNum(granted)} more given by admins` : 'Through the App Store or card', href: '#/subscriptions?state=paid' }),
         statCard({ label: 'Monthly revenue', value: fmtUsd(revenue), sub: 'From list prices. Apple and Stripe fees are not deducted, and admin grants are left out.' }),
       ),
@@ -128,7 +127,7 @@ export default function plansPage() {
         btn('Edit trial', { icon: 'pencil', onclick: () => trialDialog(d.trial).then((ok) => ok && refresh()) }),
       ),
       card({ className: 'card-flush plans-card', title: 'All plans', subtitle: `${plural(plans.length, 'plan')}, in plan order` }, table),
-      hasCustom ? callout('info', h('span', null, h('strong', null, 'Plans marked “Not in the app yet”. '), NOT_IN_APP_HELP)) : null,
+      callout('info', h('span', null, h('strong', null, 'Live in the app. '), NOT_IN_APP_HELP, ' The app re-reads the catalogue whenever the plans screen opens or the app comes back to the foreground.')),
       compareCard(plans, d.limitRules),
     );
   }

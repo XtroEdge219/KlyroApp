@@ -71,9 +71,7 @@ class UploadLimits {
 
   factory UploadLimits.forPlan(PlanId plan) {
     final l = limitsFor(plan);
-    final next = plan.isPaid
-        ? (plan == PlanId.pro ? PlanId.max : null)
-        : PlanId.pro;
+    final next = nextPlanAbove(plan);
     final up = next == null ? null : limitsFor(next);
     final nextLabel = next?.label;
     return UploadLimits(

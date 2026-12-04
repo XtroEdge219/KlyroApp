@@ -75,7 +75,9 @@ describe('plans: reading', () => {
     assert.equal(pro.limits.aiQuizzesPerMonth, DEFAULT_CATALOG.plans.pro.limits.aiQuizzesPerMonth);
     assert.equal(typeof pro.subscribers.total, 'number');
     assert.equal(pro.canDelete, false);
-    assert.match(pro.deleteBlockedReason, /ships inside the app/);
+    assert.match(pro.deleteBlockedReason, /free trial grants/);
+    assert.deepEqual(pro.features, []);
+    assert.equal(data.plans.find((p) => p.id === 'free').canDelete, false);
     assert.equal(data.trial.plan, 'pro');
     assert.ok(data.limitRules.maxPdfMb);
   });
@@ -113,6 +115,7 @@ describe('plans: create, edit, archive, delete', () => {
       id: planId,
       name: `Gold ${tag.slice(-4)}`,
       description: 'Everything in Pro, plus more.',
+      features: ['  Unlimited   flashcards ', '', 'Priority support'],
       priceUsdMonthly: 8,
       priceUsdYearly: 80,
       productId: `${planId}.monthly`,
@@ -121,14 +124,18 @@ describe('plans: create, edit, archive, delete', () => {
     });
     assert.equal(created.status, 201, JSON.stringify(created.data));
     assert.equal(created.data.builtIn, false);
-    assert.equal(created.data.inApp, false);
+    assert.equal(created.data.inApp, true);
+    assert.deepEqual(created.data.features, ['Unlimited flashcards', 'Priority support']);
     assert.equal(created.data.limits.aiQuizzesPerMonth, 900);
     assert.equal(created.data.limits.maxPdfMb, DEFAULT_CATALOG.plans.pro.limits.maxPdfMb);
     assert.equal(created.data.canDelete, true);
     assert.ok(created.data.rank > PLANS.max.rank - 1);
     const list = await call('GET', '/plans');
     assert.ok(list.data.plans.some((p) => p.id === planId));
-    assert.ok(publicCatalog().plans[planId], 'offered to clients');
+    const offered = publicCatalog().plans[planId];
+    assert.ok(offered && offered.active, 'offered to clients');
+    assert.deepEqual(offered.features, ['Unlimited flashcards', 'Priority support']);
+    assert.equal(publicCatalog().trialPlan, 'pro');
     assert.equal(created.data.history[0].action, 'plan.create');
   });
 
@@ -146,22 +153,66 @@ describe('plans: create, edit, archive, delete', () => {
     assert.equal((await call('PUT', `/plans/${planId}`, { limits: { maxFilesPerQuiz: 0 } })).status, 400);
   });
 
-  test('built-in plans can be tuned but not renamed, reordered, archived or deleted', async () => {
+  test('features are cleaned and validated', async () => {
+    const bad = async (features) => assert.equal((await call('PUT', `/plans/${planId}`, { features })).status, 400, JSON.stringify(features));
+    await bad('nope');
+    await bad([1, 2]);
+    await bad(Array.from({ length: 9 }, (_, i) => `Feature ${i}`));
+    await bad(['x'.repeat(81)]);
+    const r = await call('PUT', `/plans/${planId}`, { features: ['One', 'Two'] });
+    assert.equal(r.status, 200);
+    assert.deepEqual(PLANS[planId].features, ['One', 'Two']);
+    assert.deepEqual(publicCatalog().plans[planId].features, ['One', 'Two']);
+    assert.equal((await call('PUT', `/plans/${planId}`, { features: [] })).data.features.length, 0);
+  });
+
+  test('Pro and Max are fully editable; only Free is protected', async () => {
     const proBefore = PLANS.pro.description;
-    const ok = await call('PUT', '/plans/pro', { description: 'Tested description' });
+    const ok = await call('PUT', '/plans/pro', { description: 'Tested description', features: ['Tested feature'] });
     assert.equal(ok.status, 200);
     assert.equal(ok.data.description, 'Tested description');
+    assert.deepEqual(ok.data.features, ['Tested feature']);
     assert.equal(ok.data.modified, true);
-    assert.equal((await call('PUT', '/plans/pro', { name: 'Plus' })).status, 409);
-    assert.equal((await call('PUT', '/plans/pro', { rank: 9 })).status, 409);
-    assert.equal((await call('PUT', '/plans/pro', { active: false })).status, 409);
-    assert.equal((await call('PUT', '/plans/free', { priceUsdMonthly: 3 })).status, 409);
-    assert.equal((await call('DELETE', '/plans/pro')).status, 409);
-    assert.equal((await call('DELETE', '/plans/free')).status, 409);
     const reset = await call('POST', '/plans/pro/reset');
     assert.equal(reset.status, 200);
     assert.equal(reset.data.description, proBefore);
+    assert.deepEqual(reset.data.features, []);
+
+    // rename + disable Max, and the app catalogue follows
+    const renamed = await call('PUT', '/plans/max', { name: 'Max Plus', active: false });
+    assert.equal(renamed.status, 200, JSON.stringify(renamed.data));
+    assert.equal(publicCatalog().plans.max.name, 'Max Plus');
+    assert.equal(publicCatalog().plans.max.active, false);
+    assert.equal((await call('PUT', '/plans/max', { name: 'Pro' })).status, 409, 'names stay unique');
+    assert.equal((await call('POST', '/plans/max/reset')).status, 200);
+    assert.equal(PLANS.max.name, 'Max');
+    assert.equal(PLANS.max.active, true);
+
+    assert.equal((await call('PUT', '/plans/free', { priceUsdMonthly: 3 })).status, 409);
+    assert.equal((await call('PUT', '/plans/free', { name: 'Starter' })).status, 409);
+    assert.equal((await call('PUT', '/plans/free', { active: false })).status, 409);
+    assert.equal((await call('PUT', '/plans/free', { rank: 9 })).status, 409);
+    assert.equal((await call('DELETE', '/plans/free')).status, 409);
+    assert.equal((await call('DELETE', '/plans/pro')).status, 409, 'the trial plan stays');
     assert.equal((await call('POST', `/plans/${planId}/reset`)).status, 409);
+  });
+
+  test('a built-in plan can be deleted when unused, and restored from its defaults', async (t) => {
+    const max = (await call('GET', '/plans')).data.plans.find((p) => p.id === 'max');
+    if (!max.canDelete) {
+      // the development database has real people on Max: deleting must be refused, nothing changes
+      assert.equal((await call('DELETE', '/plans/max')).status, 409);
+      assert.ok(PLANS.max);
+      return t.skip('Max has subscribers in this database');
+    }
+    const del = await call('DELETE', '/plans/max');
+    assert.equal(del.status, 200, JSON.stringify(del.data));
+    assert.equal(publicCatalog().plans.max, undefined, 'gone from the app catalogue');
+    assert.ok(!(await call('GET', '/plans')).data.plans.some((p) => p.id === 'max'));
+    const back = await call('POST', '/plans/max/reset');
+    assert.equal(back.status, 200, JSON.stringify(back.data));
+    assert.equal(publicCatalog().plans.max.name, 'Max');
+    assert.equal(publicCatalog().plans.max.priceUsdMonthly, DEFAULT_CATALOG.plans.max.priceUsdMonthly);
   });
 
   test('a plan someone is on cannot be deleted; archiving stops new use but keeps them', async () => {
@@ -187,7 +238,7 @@ describe('plans: create, edit, archive, delete', () => {
     const archived = await call('PUT', `/plans/${planId}`, { active: false });
     assert.equal(archived.status, 200);
     assert.equal(archived.data.active, false);
-    assert.equal(publicCatalog().plans[planId], undefined, 'no longer offered');
+    assert.equal(publicCatalog().plans[planId].active, false, 'listed for its members but no longer on sale');
     assert.equal((await call('POST', `/users/${userId}/subscription/set`, { plan: planId, days: 5 })).status, 400, 'cannot be given out');
     assert.equal((await call('GET', `/plans/${planId}`)).data.subscribers.total, 1, 'existing member keeps it');
 
@@ -231,5 +282,53 @@ describe('plans: create, edit, archive, delete', () => {
     assert.equal((await call('DELETE', `/plans/${planId}`)).status, 404);
     const audit = await pool.query("SELECT action FROM admin_audit_log WHERE target_id = $1 AND admin_email = $2 ORDER BY id", [planId, adminEmail]);
     assert.deepEqual(audit.rows.map((r) => r.action).filter((a) => a !== 'plan.update'), ['plan.create', 'plan.delete']);
+  });
+});
+
+describe('plans: admin changes reach the app', () => {
+  test('a user sees a new plan, its edits, disabling and deletion through /api/subscription', async () => {
+    const id = `w${Date.now().toString(36)}`.slice(0, 12);
+    const email = `${tag}+viewer@studybuddy.test`;
+    userEmails.push(email);
+    const json = { 'content-type': 'application/json' };
+    const reg = await (await fetch(`${base}/api/auth/register`, { method: 'POST', headers: json, body: JSON.stringify({ email, password, name: 'App viewer', role: 'student' }) })).json();
+    const ver = await (await fetch(`${base}/api/auth/verify-email`, { method: 'POST', headers: json, body: JSON.stringify({ email, code: reg.devCode }) })).json();
+    const catalog = async () => {
+      // the request itself refreshes the catalogue (ensurePlans); the admin change is already live in-process
+      const res = await fetch(`${base}/api/subscription`, { headers: { authorization: `Bearer ${ver.accessToken}` } });
+      assert.equal(res.status, 200);
+      return (await res.json()).catalog;
+    };
+
+    assert.equal((await catalog()).plans[id], undefined);
+    const created = await call('POST', '/plans', { id, name: `Scholar ${tag.slice(-3)}`, description: 'For exam season', features: ['Past papers'], priceUsdMonthly: 4, productId: `${id}.m` });
+    assert.equal(created.status, 201, JSON.stringify(created.data));
+    let c = await catalog();
+    assert.equal(c.plans[id].name, `Scholar ${tag.slice(-3)}`);
+    assert.deepEqual(c.plans[id].features, ['Past papers']);
+    assert.equal(c.plans[id].active, true);
+    assert.equal(c.plans[id].priceUsdMonthly, 4);
+    assert.equal(c.trialPlan, 'pro');
+    assert.ok(c.plans.free && c.plans.pro, 'the whole catalogue travels with every response');
+    const ranks = Object.values(c.plans).map((p) => p.rank);
+    assert.deepEqual(ranks, [...ranks].sort((a, b) => a - b), 'in rank order');
+
+    await call('PUT', `/plans/${id}`, { name: `Scholar Plus ${tag.slice(-3)}`, priceUsdMonthly: 5, features: ['Past papers', 'Study groups'] });
+    c = await catalog();
+    assert.equal(c.plans[id].name, `Scholar Plus ${tag.slice(-3)}`);
+    assert.equal(c.plans[id].priceUsdMonthly, 5);
+    assert.equal(c.plans[id].features.length, 2);
+
+    await call('PUT', `/plans/${id}`, { active: false });
+    assert.equal((await catalog()).plans[id].active, false);
+
+    const trial = await call('PUT', '/trial-settings', { days: 10, plan: 'pro' });
+    assert.equal(trial.status, 200);
+    c = await catalog();
+    assert.equal(c.trialDays, 10);
+    await call('PUT', '/trial-settings', { days: 7, plan: 'pro' });
+
+    assert.equal((await call('DELETE', `/plans/${id}`)).status, 200);
+    assert.equal((await catalog()).plans[id], undefined);
   });
 });

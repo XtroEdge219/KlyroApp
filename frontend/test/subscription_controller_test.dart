@@ -170,17 +170,33 @@ Future<void> _pump() => Future<void>.delayed(Duration.zero);
 
 void main() {
   group('plan catalog', () {
-    test('kPlans mirrors ../backend/src/plans.json exactly', () {
+    test('kPlans mirrors ../backend/src/lib/plans.json exactly', () {
       final json =
-          jsonDecode(File('../backend/src/plans.json').readAsStringSync())
+          jsonDecode(File('../backend/src/lib/plans.json').readAsStringSync())
               as Map<String, dynamic>;
       expect(json['trialDays'], kTrialDays);
       expect(json['trialPlan'], kTrialPlan.name);
       final plans = json['plans'] as Map<String, dynamic>;
+      // `features`, `description` and `active` are marketing/admin fields the
+      // built-in defaults need not mirror.
       expect(plans.keys.toSet(), PlanId.values.map((p) => p.name).toSet());
+      final byRank = plans.keys.toList()
+        ..sort(
+          (a, b) => ((plans[a] as Map)['rank'] as num? ?? 0).compareTo(
+            (plans[b] as Map)['rank'] as num? ?? 0,
+          ),
+        );
+      expect(
+        PlanId.values.map((p) => p.name).toList(),
+        byRank,
+        reason: 'same plan order',
+      );
       for (final id in PlanId.values) {
         final server = plans[id.name] as Map<String, dynamic>;
         final app = kPlans[id]!;
+        if (server['name'] != null) {
+          expect(app.name, server['name'], reason: id.name);
+        }
         expect(app.priceUsdMonthly, server['priceUsdMonthly'], reason: id.name);
         expect(app.productId, server['productId'], reason: id.name);
         expect(app.priceUsdYearly, server['priceUsdYearly'], reason: id.name);
@@ -199,13 +215,15 @@ void main() {
       test('adopts the prices, limits and product ids the server reports', () {
         final json = {
           'plans': {
+            'free': {'name': 'Free', 'rank': 1},
             'pro': {
+              'rank': 2,
               'priceUsdMonthly': 4,
               'priceUsdYearly': 40,
               'productId': 'com.studybuddy.studybuddy.pro.monthly.v2',
               'limits': {'aiQuizzesPerMonth': 99, 'maxHardDifficulty': false},
             },
-            'gold': {'priceUsdMonthly': 9}, // not in this build: ignored
+            'max': {'rank': 3, 'priceUsdMonthly': 5},
           },
         };
         final info = SubscriptionInfo.fromJson({
@@ -257,6 +275,76 @@ void main() {
         applyServerCatalog(null);
         resetPlanCatalog();
         expect(kPlans[PlanId.max]!.productId, 'com.studybuddy.studybuddy.max.monthly');
+      });
+
+      test('replaces the plans: missing ones vanish, a catalog without Free '
+          'is ignored, reset restores the defaults', () {
+        applyServerCatalog({
+          'trialDays': 14,
+          'trialPlan': 'gold',
+          'plans': {
+            'free': {'name': 'Basic'},
+            'gold': {
+              'name': 'Gold',
+              'rank': 2,
+              'priceUsdMonthly': 9,
+              'features': ['Everything', '  ', 7],
+            },
+          },
+        });
+        expect(kPlans.keys.map((p) => p.name), ['free', 'gold']);
+        expect(PlanId.free.label, 'Basic');
+        expect(kPlans[PlanId.pro], isNull);
+        expect(kPlans[PlanId.max], isNull);
+        expect(PlanId.parse('gold').label, 'Gold');
+        expect(kPlans[PlanId.parse('gold')]!.features, ['Everything']);
+        expect(kTrialDays, 14);
+        expect(kTrialPlan, PlanId.parse('gold'));
+        expect(kProductIds, isEmpty);
+
+        // No usable Free entry: nothing changes.
+        applyServerCatalog({
+          'plans': {
+            'pro': {'priceUsdMonthly': 1},
+          },
+        });
+        expect(kPlans.keys.map((p) => p.name), ['free', 'gold']);
+
+        resetPlanCatalog();
+        expect(kPlans.keys.map((p) => p.name), ['free', 'pro', 'max']);
+        expect(kTrialDays, 7);
+        expect(kTrialPlan, PlanId.pro);
+      });
+
+      test('unknown and disabled plans resolve without crashing', () {
+        applyServerCatalog({
+          'plans': {
+            'free': {},
+            'pro': {'rank': 2, 'active': false, 'priceUsdMonthly': 3},
+            'max': {'rank': 3},
+          },
+        });
+        expect(PlanId.values.map((p) => p.name), ['free', 'max']);
+        expect(PlanId.pro.label, 'Pro', reason: 'disabled plans keep their name');
+        expect(limitsFor(PlanId.pro).aiQuizzesPerMonth, 60);
+        expect(isTopPlan(PlanId.max), isTrue);
+        expect(nextPlanAbove(PlanId.pro), PlanId.max);
+        expect(nextPlanAbove(PlanId.free), PlanId.max);
+
+        final ghost = PlanId.parse('ghostplan');
+        expect(ghost.label, 'Ghostplan');
+        expect(ghost.isPaid, isTrue);
+        expect(limitsFor(ghost), limitsFor(PlanId.free));
+        expect(PlanId.parse(null), PlanId.free);
+        expect(PlanId.parse(''), PlanId.free);
+        expect(PlanId.parse('pro'), PlanId.pro);
+        expect(PlanId.parse('pro').hashCode, PlanId.pro.hashCode);
+        final info = SubscriptionInfo.fromJson({
+          'plan': 'ghostplan',
+          'subscription': {'plan': 'ghostplan', 'pendingPlan': 'other'},
+        });
+        expect(info.planLabel, 'Ghostplan');
+        expect(info.pendingPlan!.label, 'Other');
       });
     });
 
@@ -370,9 +458,9 @@ void main() {
       expect(SubscriptionStatus.revoked.grantsAccess, isFalse);
     });
 
-    test('unknown server values fall back to Free', () {
+    test('unknown plan ids and statuses fall back to Free limits', () {
       final info = SubscriptionInfo.fromJson({'plan': 'platinum', 'status': '??'});
-      expect(info.plan, PlanId.free);
+      expect(info.plan.label, 'Platinum');
       expect(info.status, SubscriptionStatus.free);
       expect(info.limits.aiQuizzesPerMonth, 3);
     });

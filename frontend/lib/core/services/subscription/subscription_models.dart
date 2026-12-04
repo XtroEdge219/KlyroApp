@@ -118,7 +118,7 @@ class SubscriptionInfo {
     this.trialEligible = false,
     this.trialStartedAt,
     this.trialEndsAt,
-    this.trialDays = kTrialDays,
+    this.trialDays = kDefaultTrialDays,
     this.appAccountToken,
     this.manageUrl = _kManageUrl,
     this.clockOffset = Duration.zero,
@@ -130,6 +130,7 @@ class SubscriptionInfo {
     status: SubscriptionStatus.free,
     limits: limitsFor(PlanId.free),
     usage: UsageInfo(limit: limitsFor(PlanId.free).aiQuizzesPerMonth),
+    trialDays: kTrialDays,
   );
 
   factory SubscriptionInfo.fromJson(

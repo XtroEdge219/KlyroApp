@@ -1,25 +1,67 @@
+import 'package:flutter/foundation.dart' show immutable;
+
 /// The plans StudyBuddy sells and what each one allows.
 ///
-/// This mirrors `backend/src/plans.json`, the server's built-in defaults. A test
-/// keeps the two identical. Admins can change prices, limits and product ids
-/// from the admin panel; the server sends the result with every subscription
-/// response and [applyServerCatalog] adopts it, so those changes never need an
-/// app update. Plans themselves (names, order) are fixed by [PlanId].
-enum PlanId {
-  free,
-  pro,
-  max;
+/// The server owns the catalogue. `backend/src/plans.json` holds its built-in
+/// defaults and this file keeps a copy (a test keeps the two identical) that is
+/// only used offline and on first launch. Every subscription response carries
+/// the live `catalog`; [applyServerCatalog] replaces the plans with it, so an
+/// admin can add, rename, edit, disable or delete a plan with no app update.
 
-  static PlanId parse(Object? v) =>
-      PlanId.values.firstWhere((p) => p.name == v, orElse: () => PlanId.free);
+/// A plan id such as `free`, `pro` or any custom id the admin created.
+///
+/// Not an enum: the set of plans is decided by the server. Equality is by id.
+@immutable
+class PlanId {
+  final String name;
+  const PlanId._(this.name);
 
-  int get rank => index;
-  bool get isPaid => this != PlanId.free;
-  String get label => switch (this) {
-    PlanId.free => 'Free',
-    PlanId.pro => 'Pro',
-    PlanId.max => 'Max',
-  };
+  static const free = PlanId._('free');
+  static const pro = PlanId._('pro');
+  static const max = PlanId._('max');
+
+  /// Any string is a valid id (unknown plans must never crash the app);
+  /// null or blank means Free.
+  static PlanId parse(Object? v) {
+    if (v is! String) return free;
+    final id = v.trim();
+    return id.isEmpty ? free : PlanId._(id);
+  }
+
+  /// The plans on offer right now (active), lowest rank first.
+  static List<PlanId> get values => [
+    for (final p in kPlans.values)
+      if (p.active) p.id,
+  ];
+
+  /// Every plan the catalogue knows, including disabled ones.
+  static List<PlanId> get all => List.unmodifiable(kPlans.keys);
+
+  /// Display name from the catalogue, else the id in Title case.
+  String get label {
+    final n = kPlans[this]?.name;
+    return n == null || n.isEmpty ? _titleCase(name) : n;
+  }
+
+  /// Position in the catalogue (higher = more generous). Unknown plans rank
+  /// lowest so every known plan counts as an upgrade from them.
+  int get rank => kPlans[this]?.rank ?? 0;
+
+  bool get isPaid => name != 'free';
+
+  @override
+  bool operator ==(Object other) => other is PlanId && other.name == name;
+
+  @override
+  int get hashCode => name.hashCode;
+
+  @override
+  String toString() => 'PlanId($name)';
+}
+
+String _titleCase(String id) {
+  final t = id.trim();
+  return t.isEmpty ? 'Free' : t[0].toUpperCase() + t.substring(1);
 }
 
 class PlanLimits {
@@ -124,6 +166,21 @@ class PlanInfo {
   final String? productIdYearly;
   final PlanLimits limits;
 
+  /// Short marketing text under the plan name; may be empty.
+  final String description;
+
+  /// Marketing bullets from the admin. Empty = the app generates them from [limits].
+  final List<String> features;
+
+  /// Order in the catalogue, lowest first. Higher = more generous.
+  final int rank;
+
+  /// False once an admin disables the plan: it is not sold or listed, but people
+  /// who already hold it keep its [name] and [limits].
+  final bool active;
+
+  final String _name;
+
   const PlanInfo(
     this.id,
     this.priceUsdMonthly,
@@ -131,9 +188,16 @@ class PlanInfo {
     this.limits, {
     this.priceUsdYearly = 0,
     this.productIdYearly,
-  });
+    String name = '',
+    this.description = '',
+    this.features = const [],
+    this.rank = 0,
+    this.active = true,
+  }) : _name = name; // ignore: prefer_initializing_formals
 
-  String get name => id.label;
+  /// Display name from the server; the Title-cased id when it sent none.
+  String get name => _name.isNotEmpty ? _name : _titleCase(id.name);
+
   String get priceLabel => priceLabelFor(BillingPeriod.monthly);
 
   int priceUsd(BillingPeriod period) =>
@@ -160,16 +224,21 @@ class PlanInfo {
       '\$${(priceUsdYearly / 12).toStringAsFixed(2)}';
 }
 
-const kTrialDays = 7;
+const kDefaultTrialDays = 7;
 
-/// The plan whose limits a trial grants.
-const kTrialPlan = PlanId.pro;
+/// Length of the free trial. Updated from the server's catalog.
+int kTrialDays = kDefaultTrialDays;
 
-const _kDefaultPlans = <PlanId, PlanInfo>{
-  PlanId.free: PlanInfo(
+/// The plan whose limits a trial grants. Updated from the server's catalog.
+PlanId kTrialPlan = PlanId.pro;
+
+const _kDefaultPlans = <PlanInfo>[
+  PlanInfo(
     PlanId.free,
     0,
     null,
+    name: 'Free',
+    rank: 1,
     PlanLimits(
       aiQuizzesPerMonth: 3,
       aiRequestsPerDay: 30,
@@ -186,10 +255,12 @@ const _kDefaultPlans = <PlanId, PlanInfo>{
       priorityAi: false,
     ),
   ),
-  PlanId.pro: PlanInfo(
+  PlanInfo(
     PlanId.pro,
     3,
     'com.studybuddy.studybuddy.pro.monthly',
+    name: 'Pro',
+    rank: 2,
     priceUsdYearly: 30,
     productIdYearly: 'com.studybuddy.studybuddy.pro.yearly',
     PlanLimits(
@@ -208,10 +279,12 @@ const _kDefaultPlans = <PlanId, PlanInfo>{
       priorityAi: false,
     ),
   ),
-  PlanId.max: PlanInfo(
+  PlanInfo(
     PlanId.max,
     5,
     'com.studybuddy.studybuddy.max.monthly',
+    name: 'Max',
+    rank: 3,
     priceUsdYearly: 50,
     productIdYearly: 'com.studybuddy.studybuddy.max.yearly',
     PlanLimits(
@@ -230,50 +303,123 @@ const _kDefaultPlans = <PlanId, PlanInfo>{
       priorityAi: true,
     ),
   ),
+];
+
+Map<PlanId, PlanInfo> _defaultMap() => {
+  for (final p in _kDefaultPlans) p.id: p,
 };
 
-/// The plans in effect: the built-in defaults, overlaid by what the server reports.
-final Map<PlanId, PlanInfo> kPlans = Map.of(_kDefaultPlans);
+/// The plans in effect, in rank order (lowest first): the built-in defaults
+/// until the server's catalog arrives, then exactly what the server lists.
+final Map<PlanId, PlanInfo> kPlans = _defaultMap();
 
-/// Adopts the numbers in the server's `catalog` (prices, limits, product ids)
-/// for the plans this build knows. Unknown plans and malformed values are ignored.
+/// Adopts the server's `catalog`: the plans, trial length and trial plan.
+///
+/// The catalog REPLACES the plans (plans it does not list disappear), but only
+/// when it has a usable `free` entry; anything else is ignored as malformed.
+/// Fields a plan leaves out keep the built-in value of the same id (or Free's
+/// limits for a plan this build has never heard of).
 void applyServerCatalog(Object? catalog) {
-  final plans = catalog is Map ? catalog['plans'] : null;
-  if (plans is! Map) return;
-  for (final id in PlanId.values) {
-    final j = plans[id.name];
-    if (j is! Map) continue;
-    final old = kPlans[id]!;
-    int n(String k, int d) => j[k] is num ? (j[k] as num).toInt() : d;
+  if (catalog is! Map) return;
+  final plans = catalog['plans'];
+  if (plans is! Map || plans['free'] is! Map) return;
+
+  final defaults = _defaultMap();
+  final entries = <(int, PlanInfo)>[];
+
+  PlanInfo? parse(String idName, Object? raw, PlanLimits freeLimits, int pos) {
+    if (raw is! Map || idName.trim().isEmpty) return null;
+    final id = PlanId.parse(idName);
+    final old = defaults[id];
+    int n(String k, int d) => raw[k] is num ? (raw[k] as num).toInt() : d;
     String? s(String k, String? d) {
-      if (!j.containsKey(k)) return d;
-      final v = j[k];
+      if (!raw.containsKey(k)) return d;
+      final v = raw[k];
       return v == null ? null : (v is String ? v : d);
     }
-    kPlans[id] = id == PlanId.free
-        ? PlanInfo(
-            id,
-            0,
-            null,
-            PlanLimits.fromJson(j['limits'], old.limits),
-          )
-        : PlanInfo(
-            id,
-            n('priceUsdMonthly', old.priceUsdMonthly),
-            s('productId', old.productId),
-            PlanLimits.fromJson(j['limits'], old.limits),
-            priceUsdYearly: n('priceUsdYearly', old.priceUsdYearly),
-            productIdYearly: s('productIdYearly', old.productIdYearly),
-          );
+
+    final features = raw['features'];
+    final isFree = id == PlanId.free;
+    return PlanInfo(
+      id,
+      isFree ? 0 : n('priceUsdMonthly', old?.priceUsdMonthly ?? 0),
+      isFree ? null : s('productId', old?.productId),
+      PlanLimits.fromJson(raw['limits'], old?.limits ?? freeLimits),
+      priceUsdYearly: isFree ? 0 : n('priceUsdYearly', old?.priceUsdYearly ?? 0),
+      productIdYearly: isFree ? null : s('productIdYearly', old?.productIdYearly),
+      name: (s('name', old?.name) ?? '').trim(),
+      description: (s('description', old?.description) ?? '').trim(),
+      features: features is List
+          ? [
+              for (final f in features)
+                if (f is String && f.trim().isNotEmpty) f.trim(),
+            ].take(10).toList(growable: false)
+          : const [],
+      rank: n('rank', pos + 1),
+      // Free can never be switched off: every account needs somewhere to land.
+      active: isFree || raw['active'] != false,
+    );
   }
+
+  final free = parse('free', plans['free'], kPlans[PlanId.free]!.limits, 0);
+  if (free == null) return;
+  var pos = 0;
+  for (final e in plans.entries) {
+    final key = e.key;
+    if (key is! String) continue;
+    final info = key == 'free' ? free : parse(key, e.value, free.limits, pos);
+    if (info != null) entries.add((pos, info));
+    pos++;
+  }
+  // Rank order; the server's own order breaks ties.
+  entries.sort((a, b) {
+    final r = a.$2.rank.compareTo(b.$2.rank);
+    return r != 0 ? r : a.$1.compareTo(b.$1);
+  });
+  kPlans
+    ..clear()
+    ..addEntries([for (final e in entries) MapEntry(e.$2.id, e.$2)]);
+
+  final days = catalog['trialDays'];
+  if (days is num && days >= 0) kTrialDays = days.toInt();
+  final tp = catalog['trialPlan'];
+  if (tp is String && tp.trim().isNotEmpty) kTrialPlan = PlanId.parse(tp);
 }
 
-/// Back to the built-in plans (tests, sign-out).
-void resetPlanCatalog() => kPlans
-  ..clear()
-  ..addAll(_kDefaultPlans);
+/// Back to the built-in plans and trial (tests, sign-out).
+void resetPlanCatalog() {
+  kPlans
+    ..clear()
+    ..addAll(_defaultMap());
+  kTrialDays = kDefaultTrialDays;
+  kTrialPlan = PlanId.pro;
+}
 
-PlanLimits limitsFor(PlanId plan) => kPlans[plan]!.limits;
+/// Limits of [plan]; a plan the catalogue no longer lists gets Free's.
+PlanLimits limitsFor(PlanId plan) =>
+    (kPlans[plan] ?? kPlans[PlanId.free] ?? _defaultMap()[PlanId.free]!).limits;
+
+/// The cheapest step up from [plan]: the next active paid plan with a higher
+/// rank, or null when [plan] is already the best one on offer.
+PlanId? nextPlanAbove(PlanId plan) {
+  final r = plan.rank;
+  PlanInfo? best;
+  for (final p in kPlans.values) {
+    if (!p.active || !p.id.isPaid || p.rank <= r) continue;
+    if (best == null || p.rank < best.rank) best = p;
+  }
+  return best?.id;
+}
+
+/// No active paid plan sits above [plan] (including when it is disabled and
+/// outranks everything on offer): there is nothing to upgrade to.
+bool isTopPlan(PlanId plan) => nextPlanAbove(plan) == null;
+
+/// The paid plans on offer, lowest rank first.
+List<PlanInfo> activePaidPlans() => [
+  for (final p in kPlans.values)
+    if (p.active && p.id.isPaid) p,
+];
 
 /// Maps an App Store product id back to its plan.
 PlanId? planForProduct(String? productId) {
@@ -298,7 +444,8 @@ BillingPeriod billingForProduct(String? productId) {
 
 /// Product ids to ask the App Store about.
 Set<String> get kProductIds => {
-  for (final p in kPlans.values) ...[
+  for (final p in kPlans.values)
+    if (p.active) ...[
     if (p.productId != null) p.productId!,
     if (p.productIdYearly != null) p.productIdYearly!,
   ],

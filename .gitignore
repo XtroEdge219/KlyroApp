@@ -73,3 +73,6 @@ xcuserdata/
 IDEWorkspaceChecks.plist
 backend/.next/
 backend/.vercel/
+
+# Built installers
+*.apk

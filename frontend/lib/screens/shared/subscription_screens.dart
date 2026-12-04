@@ -116,35 +116,29 @@ String subscriptionSummary(SubscriptionInfo i, DateTime now) {
   SubscriptionStatus.free => ('Free', AppTone.neutral),
 };
 
-List<String> _highlights(PlanId id) {
-  final l = limitsFor(id);
-  final mb = 'PDFs up to ${l.maxPdfMb} MB';
-  final files = l.maxFilesPerQuiz == 1
-      ? '1 file per quiz, $mb'
-      : '${l.maxFilesPerQuiz} files per quiz, $mb';
-  return switch (id) {
-    PlanId.free => [
-      '${l.aiQuizzesPerMonth} AI quizzes a month',
-      'Up to ${l.maxQuestionsPerQuiz} questions per quiz',
-      files,
-      'Basic quizzes and practice',
+/// The bullets on a plan's card: the admin's own `features` when there are any,
+/// otherwise a list generated from the plan's limits.
+List<String> planBullets(PlanInfo plan) {
+  if (plan.features.isNotEmpty) return plan.features;
+  final l = plan.limits;
+  final pdf = 'PDFs up to ${l.maxPdfMb} MB';
+  return [
+    '${_num(l.aiQuizzesPerMonth)} AI quizzes a month',
+    'Up to ${l.maxQuestionsPerQuiz} questions per quiz',
+    l.maxFilesPerQuiz == 1
+        ? '1 file per quiz, $pdf'
+        : '${l.maxFilesPerQuiz} files per quiz, $pdf',
+    if (l.hardDifficulty) 'Hard difficulty',
+    if (l.canRegenerate) 'New questions from the same material',
+    if (l.adFree) 'No ads',
+    if (l.priorityAi) 'Priority AI: files are read in parallel',
+    // The Free card is where the trial is advertised.
+    if (!plan.id.isPaid &&
+        kTrialDays > 0 &&
+        kTrialPlan.isPaid &&
+        (kPlans[kTrialPlan]?.active ?? false))
       '$kTrialDays-day free trial of ${kTrialPlan.label}',
-    ],
-    PlanId.pro => [
-      '${l.aiQuizzesPerMonth} AI quizzes a month',
-      'Up to ${l.maxQuestionsPerQuiz} questions, hard difficulty',
-      files,
-      'New questions from the same material',
-      'No ads',
-    ],
-    PlanId.max => [
-      'Everything in Pro',
-      '${_num(l.aiQuizzesPerMonth)} AI quizzes a month (fair use)',
-      'Up to ${l.maxQuestionsPerQuiz} questions per quiz',
-      files,
-      'Priority AI: files are read in parallel',
-    ],
-  };
+  ];
 }
 
 // ───────────────────────────── Usage meter ─────────────────────────────
@@ -240,8 +234,25 @@ class _PaywallScreenState extends State<PaywallScreen> {
   SubscriptionController get _sub => AppScope.read(context).subscription;
 
   /// What the toggle shows: the user's pick, else how they pay now, else monthly.
-  BillingPeriod get _chosen =>
-      _period ?? _sub.info.billing ?? BillingPeriod.monthly;
+  BillingPeriod get _chosen {
+    final want = _period ?? _sub.info.billing ?? BillingPeriod.monthly;
+    // Yearly only exists while some plan on offer has a yearly price.
+    return want == BillingPeriod.yearly && !_anyYearly
+        ? BillingPeriod.monthly
+        : want;
+  }
+
+  bool get _anyYearly => activePaidPlans().any((p) => p.priceUsdYearly > 0);
+
+  @override
+  void initState() {
+    super.initState();
+    // Always show the latest plans: the admin may have changed them since the
+    // last response. The page redraws when the controller has them.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_sub.refresh());
+    });
+  }
 
   void _report(ActionResult r, {String failTitle = 'Something went wrong'}) {
     if (!mounted) return;
@@ -258,8 +269,8 @@ class _PaywallScreenState extends State<PaywallScreen> {
     }
   }
 
-  Future<void> _buy(PlanId plan) async {
-    final r = await _sub.purchase(plan, period: _chosen);
+  Future<void> _buy(PlanId plan, BillingPeriod period) async {
+    final r = await _sub.purchase(plan, period: period);
     _report(r, failTitle: 'Purchase not completed');
     if (r.ok && mounted && widget.reason != null) Navigator.of(context).pop();
   }
@@ -391,25 +402,41 @@ class _PaywallScreenState extends State<PaywallScreen> {
           ),
           const SizedBox(height: AppSpacing.standard),
         ],
-        _BillingToggle(
-          value: _chosen,
-          savePercent: kPlans[PlanId.pro]!.yearlySavingsPercent,
-          onChanged: (v) => setState(() => _period = v),
-        ),
-        const SizedBox(height: AppSpacing.standard),
+        if (_anyYearly) ...[
+          _BillingToggle(
+            value: _chosen,
+            savePercent: activePaidPlans().fold(
+              0,
+              (best, p) => p.yearlySavingsPercent > best
+                  ? p.yearlySavingsPercent
+                  : best,
+            ),
+            onChanged: (v) => setState(() => _period = v),
+          ),
+          const SizedBox(height: AppSpacing.standard),
+        ],
         // Free has no yearly price, so it only shows under monthly billing.
-        for (final p in PlanId.values)
-          if (_chosen == BillingPeriod.monthly || p.isPaid) ...[
-            _PlanCard(
-              plan: p,
-              period: _chosen,
-              price: p.isPaid ? sub.priceFor(p, _chosen) : 'Free',
-              info: info,
-              canPurchase: sub.canPurchase,
-              canStartTrial: sub.canStartTrial,
-              buying: sub.buying == p,
-              disabled: lockedOut,
-              onBuy: () => _buy(p),
+        // A paid plan without a yearly price stays on its monthly price.
+        for (final plan in kPlans.values)
+          if (plan.active && (_chosen == BillingPeriod.monthly || plan.id.isPaid)) ...[
+            Builder(
+              builder: (_) {
+                final period =
+                    _chosen == BillingPeriod.yearly && plan.priceUsdYearly > 0
+                    ? BillingPeriod.yearly
+                    : BillingPeriod.monthly;
+                return _PlanCard(
+                  plan: plan,
+                  period: period,
+                  price: plan.id.isPaid ? sub.priceFor(plan.id, period) : 'Free',
+                  info: info,
+                  canPurchase: sub.canPurchase,
+                  canStartTrial: sub.canStartTrial,
+                  buying: sub.buying == plan.id,
+                  disabled: lockedOut,
+                  onBuy: () => _buy(plan.id, period),
+                );
+              },
             ),
             const SizedBox(height: AppSpacing.standard),
           ],
@@ -600,13 +627,13 @@ void _showSubscriptionTerms(BuildContext context, {required bool privacy}) {
                       'We keep your plan, trial dates and monthly AI usage on our server so your access follows you across devices.',
                       'We use Apple’s signed receipts and Stripe’s payment records only to confirm what you bought.',
                     ]
-                  : const [
-                      'Pro (\$3 a month or \$30 a year) and Max (\$5 a month or \$50 a year) are auto-renewing subscriptions.',
+                  : [
+                      _pricesSentence(),
                       'Payment is charged when you confirm the purchase: to your Apple ID in the iPhone app, or to your card on the web (processed by Stripe).',
                       'Your subscription renews automatically until you cancel. With the App Store, cancel at least 24 hours before the end of the current period.',
                       'Manage or cancel any time — in your App Store account settings, or on the plans screen if you paid by card. Paid features stay on until the period you paid for ends.',
-                      'The 7-day trial needs no payment method, is available once per person, and ends on its own.',
-                      'Limits for each plan are shown on the plans screen. Max limits are subject to fair use.',
+                      'The $kTrialDays-day trial needs no payment method, is available once per person, and ends on its own.',
+                      'Limits for each plan are shown on the plans screen. Higher-tier limits are subject to fair use.',
                     ])
             Padding(
               padding: const EdgeInsets.only(bottom: AppSpacing.md),
@@ -1207,7 +1234,7 @@ class _BillingToggle extends StatelessWidget {
 }
 
 class _PlanCard extends StatelessWidget {
-  final PlanId plan;
+  final PlanInfo plan;
   final BillingPeriod period;
   final String price;
   final SubscriptionInfo info;
@@ -1229,15 +1256,25 @@ class _PlanCard extends StatelessWidget {
     required this.onBuy,
   });
 
+  /// The plan the main button should stand out for: the one the free trial
+  /// grants, else the cheapest paid plan.
+  static bool _isFeatured(PlanId id) {
+    final paid = activePaidPlans();
+    if (paid.isEmpty) return false;
+    final trial = paid.where((p) => p.id == kTrialPlan);
+    return (trial.isNotEmpty ? trial.first : paid.first).id == id;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final current = info.plan == plan;
+    final id = plan.id;
+    final current = info.plan == id;
     final held = info.isSubscriber ? info.plan : null;
-    final pending = info.pendingPlan == plan && info.isSubscriber;
+    final pending = info.pendingPlan == id && info.isSubscriber;
 
     Widget? action;
-    if (plan.isPaid) {
-      if (held == plan && (info.billing ?? period) == period) {
+    if (id.isPaid) {
+      if (held == id && (info.billing ?? period) == period) {
         action = const AppButton(
           label: 'Current plan',
           style: AppButtonStyle.tinted,
@@ -1257,15 +1294,15 @@ class _PlanCard extends StatelessWidget {
         );
       } else {
         final label = held == null
-            ? 'Subscribe to ${plan.label}'
-            : held == plan
+            ? 'Subscribe to ${plan.name}'
+            : held == id
             ? 'Switch to ${period.label.toLowerCase()} billing'
             : plan.rank > held.rank
-            ? 'Upgrade to ${plan.label}'
-            : 'Switch to ${plan.label}';
+            ? 'Upgrade to ${plan.name}'
+            : 'Switch to ${plan.name}';
         action = AppButton(
           label: label,
-          style: plan == PlanId.pro && held == null
+          style: _isFeatured(id) && held == null
               ? AppButtonStyle.filled
               : AppButtonStyle.outline,
           loading: buying,
@@ -1276,14 +1313,16 @@ class _PlanCard extends StatelessWidget {
 
     final badge = current
         ? const AppPill('Current', tone: AppTone.success)
-        : plan == PlanId.max
+        : id.isPaid && activePaidPlans().length > 1 && isTopPlan(id)
         ? const AppPill('Highest limits', tone: AppTone.info)
         : null;
 
+    final yearly = id.isPaid && period == BillingPeriod.yearly;
+    final bullets = planBullets(plan);
+
     return Semantics(
       container: true,
-      label:
-          '${plan.label} plan, $price${plan.isPaid ? ' per ${period.unit}' : ''}',
+      label: '${plan.name} plan, $price${id.isPaid ? ' per ${period.unit}' : ''}',
       child: Container(
         foregroundDecoration: current
             ? BoxDecoration(
@@ -1299,11 +1338,22 @@ class _PlanCard extends StatelessWidget {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text(plan.label, style: AppTypography.title2),
+                  Flexible(
+                    child: Text(
+                      plan.name,
+                      style: AppTypography.title2,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                   const Spacer(),
                   ?badge,
                 ],
               ),
+              if (plan.description.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(plan.description, style: AppTypography.bodySecondary),
+              ],
               const SizedBox(height: AppSpacing.xs),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -1313,7 +1363,7 @@ class _PlanCard extends StatelessWidget {
                     price,
                     style: AppTypography.largeTitle.copyWith(fontSize: 30),
                   ),
-                  if (plan.isPaid) ...[
+                  if (id.isPaid) ...[
                     const SizedBox(width: 4),
                     Text(
                       '/ ${period.unit}',
@@ -1322,12 +1372,12 @@ class _PlanCard extends StatelessWidget {
                   ],
                 ],
               ),
-              if (plan.isPaid && period == BillingPeriod.yearly) ...[
+              if (yearly && plan.yearlySavingsPercent > 0) ...[
                 const SizedBox(height: 2),
                 Text(
-                  price == kPlans[plan]!.priceLabelFor(period)
-                      ? '${kPlans[plan]!.yearlyPerMonthLabel} a month · save ${kPlans[plan]!.yearlySavingsPercent}%'
-                      : 'Billed yearly · save ${kPlans[plan]!.yearlySavingsPercent}%',
+                  price == plan.priceLabelFor(period)
+                      ? '${plan.yearlyPerMonthLabel} a month · save ${plan.yearlySavingsPercent}%'
+                      : 'Billed yearly · save ${plan.yearlySavingsPercent}%',
                   style: AppTypography.footnote.copyWith(
                     color: AppColors.primaryDark,
                     fontWeight: FontWeight.w600,
@@ -1335,7 +1385,7 @@ class _PlanCard extends StatelessWidget {
                 ),
               ],
               const SizedBox(height: AppSpacing.standard),
-              for (final line in _highlights(plan))
+              for (final line in bullets)
                 Padding(
                   padding: const EdgeInsets.only(bottom: AppSpacing.sm),
                   child: Row(
@@ -1365,70 +1415,33 @@ class _PlanCard extends StatelessWidget {
   }
 }
 
+/// Limits side by side, one column per plan on offer. Up to three columns fit
+/// a 360 px phone; with more the table scrolls sideways.
 class _Comparison extends StatelessWidget {
   final PlanId current;
   const _Comparison({required this.current});
 
   static const double _col = 58;
+  static const double _labelMin = 112;
 
-  List<(String, Object, Object, Object)> _rows() {
-    final f = limitsFor(PlanId.free);
-    final p = limitsFor(PlanId.pro);
-    final m = limitsFor(PlanId.max);
+  List<(String, List<Object>)> _rows(List<PlanLimits> l) {
+    List<Object> all(Object Function(PlanLimits) f) => [
+      for (final x in l) f(x),
+    ];
     return [
-      (
-        'AI quizzes / month',
-        _num(f.aiQuizzesPerMonth),
-        _num(p.aiQuizzesPerMonth),
-        _num(m.aiQuizzesPerMonth),
-      ),
-      (
-        'AI requests / day',
-        _num(f.aiRequestsPerDay),
-        _num(p.aiRequestsPerDay),
-        _num(m.aiRequestsPerDay),
-      ),
-      (
-        'Questions per quiz',
-        '${f.maxQuestionsPerQuiz}',
-        '${p.maxQuestionsPerQuiz}',
-        '${m.maxQuestionsPerQuiz}',
-      ),
-      (
-        'Files per quiz',
-        '${f.maxFilesPerQuiz}',
-        '${p.maxFilesPerQuiz}',
-        '${m.maxFilesPerQuiz}',
-      ),
-      ('PDF size', '${f.maxPdfMb} MB', '${p.maxPdfMb} MB', '${m.maxPdfMb} MB'),
-      (
-        'Image size',
-        '${f.maxImageMb} MB',
-        '${p.maxImageMb} MB',
-        '${m.maxImageMb} MB',
-      ),
-      (
-        'Text read',
-        '${f.maxContextChars ~/ 1000}K',
-        '${p.maxContextChars ~/ 1000}K',
-        '${m.maxContextChars ~/ 1000}K',
-      ),
-      ('Hard difficulty', f.hardDifficulty, p.hardDifficulty, m.hardDifficulty),
-      ('New questions', f.canRegenerate, p.canRegenerate, m.canRegenerate),
-      (
-        'Saved quizzes',
-        _num(f.maxSavedQuizzes),
-        _num(p.maxSavedQuizzes),
-        _num(m.maxSavedQuizzes),
-      ),
-      (
-        'Library items',
-        _num(f.maxLibraryDocs),
-        _num(p.maxLibraryDocs),
-        _num(m.maxLibraryDocs),
-      ),
-      ('Ad-free', f.adFree, p.adFree, m.adFree),
-      ('Priority AI', f.priorityAi, p.priorityAi, m.priorityAi),
+      ('AI quizzes / month', all((x) => _num(x.aiQuizzesPerMonth))),
+      ('AI requests / day', all((x) => _num(x.aiRequestsPerDay))),
+      ('Questions per quiz', all((x) => '${x.maxQuestionsPerQuiz}')),
+      ('Files per quiz', all((x) => '${x.maxFilesPerQuiz}')),
+      ('PDF size', all((x) => '${x.maxPdfMb} MB')),
+      ('Image size', all((x) => '${x.maxImageMb} MB')),
+      ('Text read', all((x) => '${x.maxContextChars ~/ 1000}K')),
+      ('Hard difficulty', all((x) => x.hardDifficulty)),
+      ('New questions', all((x) => x.canRegenerate)),
+      ('Saved quizzes', all((x) => _num(x.maxSavedQuizzes))),
+      ('Library items', all((x) => _num(x.maxLibraryDocs))),
+      ('Ad-free', all((x) => x.adFree)),
+      ('Priority AI', all((x) => x.priorityAi)),
     ];
   }
 
@@ -1453,7 +1466,11 @@ class _Comparison extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final rows = _rows();
+    final plans = [
+      for (final p in kPlans.values)
+        if (p.active) p,
+    ];
+    final rows = _rows([for (final p in plans) p.limits]);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1472,63 +1489,84 @@ class _Comparison extends StatelessWidget {
             horizontal: AppSpacing.standard,
             vertical: AppSpacing.sm,
           ),
-          child: Column(
-            children: [
-              SizedBox(
-                height: 36,
-                child: Row(
-                  children: [
-                    const Expanded(child: SizedBox.shrink()),
-                    for (final p in PlanId.values)
-                      SizedBox(
-                        width: _col,
-                        child: Text(
-                          p.label,
-                          textAlign: TextAlign.center,
-                          style: AppTypography.footnote.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: p == current
-                                ? AppColors.primaryDark
-                                : AppColors.textSecondary,
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final needed = _labelMin + plans.length * _col;
+              final scrolls = needed > box.maxWidth;
+
+              Widget labelCell(Widget child) => scrolls
+                  ? SizedBox(width: _labelMin, child: child)
+                  : Expanded(child: child);
+
+              final table = Column(
+                children: [
+                  SizedBox(
+                    height: 36,
+                    child: Row(
+                      children: [
+                        labelCell(const SizedBox.shrink()),
+                        for (final p in plans)
+                          SizedBox(
+                            width: _col,
+                            child: Center(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  p.name,
+                                  maxLines: 1,
+                                  style: AppTypography.footnote.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: p.id == current
+                                        ? AppColors.primaryDark
+                                        : AppColors.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              for (final r in rows) ...[
-                SizedBox(
-                  height: 0.5,
-                  child: ColoredBox(color: AppColors.glassEdge),
-                ),
-                SizedBox(
-                  height: 44,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          r.$1,
-                          style: AppTypography.footnote.copyWith(
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                      ),
-                      for (final v in [r.$2, r.$3, r.$4])
-                        SizedBox(
-                          width: _col,
-                          child: Center(child: _cell(v)),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            ],
+                  for (final r in rows) ...[
+                    SizedBox(
+                      height: 0.5,
+                      child: ColoredBox(color: AppColors.glassEdge),
+                    ),
+                    SizedBox(
+                      height: 44,
+                      child: Row(
+                        children: [
+                          labelCell(
+                            Text(
+                              r.$1,
+                              style: AppTypography.footnote.copyWith(
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                          ),
+                          for (final v in r.$2)
+                            SizedBox(
+                              width: _col,
+                              child: Center(child: _cell(v)),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              );
+              if (!scrolls) return table;
+              return SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(width: needed, child: table),
+              );
+            },
           ),
         ),
         Padding(
           padding: const EdgeInsets.only(left: 4, top: AppSpacing.sm),
           child: Text(
-            'Max limits are generous and subject to fair use.',
+            'Top-tier limits are generous and subject to fair use.',
             style: AppTypography.caption,
           ),
         ),
@@ -1604,6 +1642,8 @@ class _TrialEndedPromptHostState extends State<TrialEndedPromptHost>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(_watched?.confirmCheckout());
+      // Plans may have changed in the admin panel while the app was away.
+      unawaited(_watched?.refreshIfStale());
     }
   }
 
@@ -1642,4 +1682,19 @@ class _TrialEndedPromptHostState extends State<TrialEndedPromptHost>
     WidgetsBinding.instance.addPostFrameCallback((_) => _maybePrompt(sub));
     return widget.child;
   }
+}
+
+/// "Pro ($3 a month or $30 a year) and Max ($5 a month) are auto-renewing
+/// subscriptions." built from the plans on offer.
+String _pricesSentence() {
+  final parts = [
+    for (final p in activePaidPlans())
+      '${p.name} (\$${p.priceUsdMonthly} a month'
+          '${p.priceUsdYearly > 0 ? ' or \$${p.priceUsdYearly} a year' : ''})',
+  ];
+  if (parts.isEmpty) return 'Paid plans are auto-renewing subscriptions.';
+  final list = parts.length == 1
+      ? parts.first
+      : '${parts.sublist(0, parts.length - 1).join(', ')} and ${parts.last}';
+  return '$list ${parts.length == 1 ? 'is an auto-renewing subscription' : 'are auto-renewing subscriptions'}.';
 }

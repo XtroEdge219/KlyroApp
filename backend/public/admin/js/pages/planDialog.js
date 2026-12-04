@@ -210,7 +210,7 @@ function manage(sheet, { userId, email, name, current, onBack }) {
         paint();
       },
     });
-    const tile = h('label', { class: 'sheet-choice' }, input, h('span', { class: 'sheet-choice-body' }, h('strong', null, p.title), h('small', null, p.archived ? `Archived. ${p.text}` : p.text)), h('span', { class: 'sheet-radio', 'aria-hidden': 'true' }, icon('check', 14)));
+    const tile = h('label', { class: 'sheet-choice' }, input, h('span', { class: 'sheet-choice-body' }, h('strong', null, p.title), h('small', null, p.archived ? `Disabled. ${p.text}` : p.text)), h('span', { class: 'sheet-radio', 'aria-hidden': 'true' }, icon('check', 14)));
     return { p, input, tile };
   });
   const tileGroup = h('div', { class: 'sheet-choices', role: 'radiogroup', 'aria-label': 'Plan' }, tiles.map((t) => t.tile));

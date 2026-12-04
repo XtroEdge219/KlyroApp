@@ -1320,7 +1320,7 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
           used: state.docs.length,
           limit: state.subscription.limits.maxLibraryDocs,
           planLabel: state.subscription.plan.label,
-          canUpgrade: state.subscription.plan != PlanId.max,
+          canUpgrade: !isTopPlan(state.subscription.plan),
           alwaysUpgrade: !state.subscription.plan.isPaid,
           onUpgrade: () => showPaywall(
             context,
