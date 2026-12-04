@@ -214,7 +214,7 @@ export default function peoplePage(role) {
     ];
     const CLEARED = { status: '', plan: '' };
     // sort lives in the form too, but is not an applied-filter chip
-    const MENU_FIELDS = [...FIELDS, { key: 'sort', label: 'Sort by', wide: true, options: cfg.sorts }];
+    const MENU_FIELDS = [...FIELDS, { key: 'sort', label: 'Sort by', options: cfg.sorts }];
     const menu = filterMenu({ fields: MENU_FIELDS, values: () => state, onChange: change, onClear: () => change({ ...CLEARED, sort: defaultSort }) });
     const chips = filterChips({ fields: FIELDS, values: () => state, onRemove: (key) => change({ [key]: '' }) });
     const clearBtn = btn('Clear all', { variant: 'ghost', size: 'sm', icon: 'x', onclick: () => {
