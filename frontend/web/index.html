@@ -112,6 +112,23 @@
     <div class="spin" role="progressbar" aria-label="Loading"></div>
   </div>
   <script>
+    // Flag machines that draw in software (no GPU): the app then skips backdrop blur and
+    // slide transitions from the first frame instead of after several slow ones.
+    (function () {
+      var soft = false;
+      try {
+        var gl = document.createElement("canvas").getContext("webgl2") || document.createElement("canvas").getContext("webgl");
+        if (!gl) soft = true;
+        else {
+          var info = gl.getExtension("WEBGL_debug_renderer_info");
+          var name = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : "";
+          soft = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name);
+        }
+      } catch (e) { soft = false; }
+      window.__softwareRendering = soft;
+    })();
+  </script>
+  <script>
     // Remove the boot screen once Flutter has painted its own (identical) splash.
     window.addEventListener("flutter-first-frame", function () {
       var boot = document.getElementById("boot");

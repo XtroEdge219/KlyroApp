@@ -316,3 +316,11 @@ blockers are done (sections above). Remaining, from reading the code:
 8. Weekly progress email (`mailer.js` exists); **ads** only if the Free plan needs them (`adFree` is a flag only).
 9. **Tablet/desktop layout**: the web build is a phone column; add a centred max width and a side nav at ≥ 900 px.
 10. **Admin panel**: 2FA, admin management UI, retention for `ai_usage_events`, per-user AI quota view.
+
+## Web deploy (Vercel `klyro-web`)
+The `klyro-web` project is **not git-connected**: pushing does not redeploy it (the backend project `klyro-app` does). Deploy by building
+(`flutter build web --release --no-tree-shake-icons --base-href /app/ --dart-define=API_BASE_URL=https://klyro-app-ochre.vercel.app`; under Git Bash
+set `MSYS_NO_PATHCONV=1` or the base href gets mangled), copy the output to `site/app`, add `landing/*` and a `vercel.json` with the `/app/:path*` rewrite,
+then `vercel link --project klyro-web` + `vercel deploy --prod` from `site/`. A stale deploy served an old build for hours.
+Machines without a GPU (VMs, remote desktops: WebGL renderer "Basic Render Driver"/SwiftShader) take seconds per frame, so taps look dead.
+`web/index.html` sets `window.__softwareRendering`; `RenderBudget.watch()` (via `software_rendering*.dart`) then starts in lite mode (no blur, instant pages).

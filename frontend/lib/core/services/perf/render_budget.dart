@@ -2,6 +2,8 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 
+import 'software_rendering.dart';
+
 /// Keeps the app usable on machines that draw in software (no GPU: remote
 /// desktops, VMs, old laptops running the web build).
 ///
@@ -29,7 +31,7 @@ class RenderBudget {
     final forced = Uri.base.queryParameters['lite'];
     if (forced == '0') return;
     _watching = true;
-    if (forced == '1') {
+    if (forced == '1' || softwareRendering()) {
       _enter();
       return;
     }
