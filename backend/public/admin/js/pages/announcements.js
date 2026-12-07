@@ -4,6 +4,7 @@ import { asyncRegion, avatar, btn, card, confirmDialog, emptyState, pageHeader, 
 import { h, icon } from '../dom.js';
 import { fmtDateTime, plural } from '../format.js';
 import { actionMenu } from '../menu.js';
+import { replaceQuery } from '../router.js';
 
 async function copyText(text, done) {
   try {
@@ -25,7 +26,7 @@ const AUDIENCES = [
 ];
 const audienceLabel = (v) => AUDIENCES.find((a) => a.value === v)?.label ?? v;
 
-export default function announcementsPage() {
+export default function announcementsPage({ query = {} } = {}) {
   const form = { title: '', body: '', audience: 'all', user: null };
   let page = 1;
 
@@ -214,5 +215,10 @@ export default function announcementsPage() {
     h('div', { class: 'grid-2 grid-top' }, h('div', { class: 'stack-lg' }, card({ title: 'New announcement', actions: h('span', { class: 'card-glyph', 'aria-hidden': 'true' }, icon('send', 20)) }, formEl), card({ title: 'Preview', subtitle: 'How it appears in the app' }, preview)), card({ title: 'Sent', subtitle: 'Newest first' }, history)),
   );
   el.destroy = () => history.dispose();
+  // "Send announcement" on the Overview opens here ready to type (after the router has focused <main>).
+  if (query.compose) {
+    replaceQuery('/announcements', {});
+    setTimeout(() => title.isConnected && title.focus(), 0);
+  }
   return el;
 }

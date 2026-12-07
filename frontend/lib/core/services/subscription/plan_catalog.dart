@@ -421,6 +421,28 @@ List<PlanInfo> activePaidPlans() => [
     if (p.active && p.id.isPaid) p,
 ];
 
+/// The paid plans on offer whose limits pass [test], lowest rank first.
+List<PlanInfo> paidPlansWhere(bool Function(PlanLimits) test) => [
+  for (final p in activePaidPlans())
+    if (test(p.limits)) p,
+];
+
+/// Names of [plans] as the admin set them, joined for a sentence:
+/// "Starter", "Starter and Pro", "Starter, Pro and Max". [fallback] when empty.
+String planNames(List<PlanInfo> plans, {String fallback = 'a paid plan'}) {
+  final names = [for (final p in plans) p.id.label];
+  if (names.isEmpty) return fallback;
+  if (names.length == 1) return names.first;
+  return '${names.sublist(0, names.length - 1).join(', ')} and ${names.last}';
+}
+
+/// Difficulty chip text when the current plan can't use Hard: "Hard · Starter"
+/// (the cheapest plan that can), or just "Hard" when no plan on offer can.
+String hardLockedLabel() {
+  final plans = paidPlansWhere((l) => l.hardDifficulty);
+  return plans.isEmpty ? 'Hard' : 'Hard · ${plans.first.id.label}';
+}
+
 /// Maps an App Store product id back to its plan.
 PlanId? planForProduct(String? productId) {
   if (productId == null) return null;

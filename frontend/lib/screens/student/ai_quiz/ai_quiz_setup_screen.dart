@@ -89,12 +89,13 @@ class _AiQuizSetupScreenState extends State<AiQuizSetupScreen> {
   void _pickDifficulty(int v) {
     final sub = AppScope.read(context).subscription;
     if (v == 3 && !sub.allowsHard) {
+      final plans = paidPlansWhere((l) => l.hardDifficulty);
       showUpgradePrompt(
         context,
-        title: 'Hard questions are on Starter',
+        title: 'Hard questions are on ${planNames(plans.take(1).toList())}',
         message:
             'Hard difficulty (multi-step reasoning, close distractors) is '
-            'part of Starter and Pro.',
+            'part of ${planNames(plans)}.',
       );
       return;
     }
@@ -224,7 +225,7 @@ class _AiQuizSetupScreenState extends State<AiQuizSetupScreen> {
           options: {
             1: 'Easy',
             2: 'Medium',
-            3: limits.hardDifficulty ? 'Hard' : 'Hard · Starter',
+            3: limits.hardDifficulty ? 'Hard' : hardLockedLabel(),
           },
           value: difficulty,
           onChanged: _pickDifficulty,

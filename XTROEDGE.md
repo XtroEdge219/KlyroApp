@@ -77,7 +77,8 @@ mirrored by `lib/core/services/subscription/plan_catalog.dart` (`test/subscripti
 - Plans are server-driven: `PlanId` is a value class (not an enum; `PlanId.free/pro/max`, `PlanId.parse(anyString)`, `.label/.rank/.isPaid`,
   `PlanId.values` = active plans by rank). The `catalog` in every `/api/subscription` response REPLACES `kPlans`, `kTrialDays` and `kTrialPlan`
   (only when it has a usable `free` entry); the built-in defaults are just the offline fallback. Never write `== PlanId.max` or a plan `switch`;
-  use `isTopPlan` / `nextPlanAbove` / `activePaidPlans`. Unknown ids resolve to a Title-cased label with Free limits. `active:false` plans are
+  use `isTopPlan` / `nextPlanAbove` / `activePaidPlans`. Never hard-code a plan name in UI text ("Starter", "Pro"): use `plan.label`,
+  `planNames(paidPlansWhere((l) => l.hardDifficulty))` ("Starter and Pro") or `hardLockedLabel()`, so admin renames show up in the app. Unknown ids resolve to a Title-cased label with Free limits. `active:false` plans are
   not sold or listed but still resolve for holders. The paywall draws one card per active plan, shows Monthly/Yearly only when some plan has a
   yearly price, and lists `features` (or `planBullets(plan)` generated from the limits when empty). It refreshes on open and on app resume
   (`refreshIfStale`). Tests: `test/dynamic_plans_test.dart`.
@@ -263,6 +264,10 @@ endpoints are in `backend/README.md` ("Admin panel"). Create an admin with `npm 
   There is **no separate Users list page** (removed): Students/Teachers carry the status (`active|unverified|suspended|ai_blocked`) + plan filters (`?status=&plan=`),
   "Invite student/teacher" (`POST /users/invite`) and the row menu (change plan, reset password, suspend/reinstate). `#/users/:id` stays as the account page
   (back link follows the role; `nav: null`); `pages/users.js` only exports `planBadge`/`userCell`. Old bulk-select/CSV export UI is gone (`/users/export` API remains).
+- Overview (`pages/dashboard.js` ← `GET /api/admin/stats?days=7|30|90`, `src/lib/admin/stats.js`): KPI cards with sparklines from `daily`
+  (signups, cumulative users, active from `user_activity`, paid, quiz, chat), range in the URL (`#/dashboard?days=7`), 60 s auto-refresh while visible.
+  Paid = paying + admin grants (`revenue.paying/granted`; MRR counts paying only). Recent activity hides `admin.login/logout`; `ok` comes from `details.ok`.
+  Quick actions: grant plan dialog, `#/announcements?compose=1` (focuses the title), AI test call, audit CSV export.
 - Not built: 2FA, IP allowlist, admin management in the UI, chat-row retention in `ai_usage_events`.
 
 ## Plans management (admin)

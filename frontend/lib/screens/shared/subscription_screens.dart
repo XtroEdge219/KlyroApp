@@ -16,7 +16,7 @@ import 'legal.dart';
 // ───────────────────────────── Entry points ─────────────────────────────
 
 /// Opens the plans screen above everything else. [reason] explains why it
-/// opened ("Hard questions are part of Starter") and closes it again after a
+/// opened ("Hard questions are on <plan>") and closes it again after a
 /// successful purchase so the user can carry on with what they were doing.
 Future<void> showPaywall(BuildContext context, {String? reason}) =>
     pushFullScreen<void>(

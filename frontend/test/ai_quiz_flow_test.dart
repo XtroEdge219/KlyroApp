@@ -506,6 +506,36 @@ void main() {
       expect(h.generator.requests.single.count, 10);
     });
 
+    testWidgets('upgrade copy uses the plan names the admin set', (
+      tester,
+    ) async {
+      addTearDown(resetPlanCatalog);
+      applyServerCatalog({
+        'plans': {
+          'free': <String, Object?>{},
+          'pro': {'name': 'Scholar'},
+          'max': {'name': 'Genius'},
+        },
+      });
+      expect(planNames(activePaidPlans()), 'Scholar and Genius');
+
+      await _pump(tester, plan: PlanId.free);
+      await _tapText(tester, 'Choose PDF or images');
+      expect(find.text('Hard · Starter'), findsNothing);
+      await _tapText(tester, 'Hard · Scholar');
+      expect(find.text('Hard questions are on Scholar'), findsOneWidget);
+      expect(find.textContaining('part of Scholar and Genius.'), findsOneWidget);
+      await _tapDialog(tester, 'Not now');
+
+      await _tapText(tester, 'Generate 10 questions');
+      await _tapText(tester, 'Submit');
+      await _tapDialog(tester, 'Submit');
+      await _tapText(tester, 'Generate new questions');
+      expect(find.text('New questions are on Scholar'), findsOneWidget);
+      expect(find.textContaining('part of Scholar and Genius.'), findsOneWidget);
+      await _tapDialog(tester, 'Not now');
+    });
+
     testWidgets('Free: the upgrade prompt leads to the plans screen', (
       tester,
     ) async {

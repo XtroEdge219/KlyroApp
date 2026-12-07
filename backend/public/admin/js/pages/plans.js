@@ -30,7 +30,7 @@ function membersCell(p) {
     'div',
     { class: 'cell-2' },
     h('span', null, s.total ? fmtNum(s.total) : '0'),
-    h('small', null, s.total ? bits.join(' · ') : 'No one yet', p.trialUsers ? `${s.total ? ' · ' : ''}${fmtNum(p.trialUsers)} on trial` : ''),
+    h('small', null, [s.total ? bits.join(' · ') : '', p.trialUsers ? `${fmtNum(p.trialUsers)} on trial` : ''].filter(Boolean).join(' · ') || 'No one yet'),
   );
 }
 

@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 
 import '../../../core/services/quiz/quiz_pipeline.dart';
+import '../../../core/services/subscription/plan_catalog.dart';
 import '../../../core/state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/ios_widgets.dart';
@@ -108,12 +109,13 @@ class _AiQuizResultsScreenState extends State<AiQuizResultsScreen> {
 
   Future<void> _regenerate() async {
     if (!AppScope.read(context).subscription.allowsRegenerate) {
+      final plans = paidPlansWhere((l) => l.canRegenerate);
       await showUpgradePrompt(
         context,
-        title: 'New questions are on Starter',
+        title: 'New questions are on ${planNames(plans.take(1).toList())}',
         message:
-            'Writing fresh questions from the same material is part of Starter '
-            'and Pro.',
+            'Writing fresh questions from the same material is part of '
+            '${planNames(plans)}.',
       );
       return;
     }
