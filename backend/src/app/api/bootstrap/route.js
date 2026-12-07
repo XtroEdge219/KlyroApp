@@ -1,3 +1,4 @@
+import { capabilitiesOf } from '@/lib/aiAccess.js';
 import { listAssignments, listEnrollments, listExamSubmissions } from '@/lib/classroom.js';
 import { unauthorized } from '@/lib/http.js';
 import { RESOURCES } from '@/lib/resources.js';
@@ -20,6 +21,7 @@ export const GET = route({}, async ({ userId }) => {
   const assignments = user.role === 'student' ? await listAssignments(userId) : [];
   const examSubmissions = user.role === 'teacher' ? await listExamSubmissions(userId) : [];
   const subscription = await getView(user.id, user.email);
+  const capabilities = await capabilitiesOf(user.id);
   return {
     user: publicUser(user),
     ...Object.fromEntries(names.map((n) => [n, []])),
@@ -28,5 +30,6 @@ export const GET = route({}, async ({ userId }) => {
     assignments,
     examSubmissions,
     subscription,
+    capabilities,
   };
 });

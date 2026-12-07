@@ -1,12 +1,21 @@
 import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 
 import 'package:studybuddy/core/navigation/tab_nav.dart';
+import 'package:studybuddy/core/services/library/material_ingest.dart';
+import 'package:studybuddy/core/services/library/scan_camera.dart';
+import 'package:studybuddy/core/services/permissions/device_permissions.dart';
 import 'package:studybuddy/core/services/quiz/quiz_services.dart';
+import 'package:studybuddy/core/services/quiz/quiz_source_file.dart';
 import 'package:studybuddy/core/services/study_ai.dart';
 import 'package:studybuddy/core/services/study_chat_ai.dart';
+import 'package:studybuddy/core/services/voice_input.dart';
+import 'package:studybuddy/core/widgets/app_loader.dart';
+import 'package:studybuddy/screens/shared/permission_prompts.dart';
+import 'package:studybuddy/screens/shared/photo_capture.dart';
 import 'package:studybuddy/core/state/app_state.dart';
 import 'package:studybuddy/core/theme/app_theme.dart';
 import 'package:studybuddy/core/widgets/common_widgets.dart';
@@ -973,6 +982,19 @@ class _AiStudyChatScreenState extends State<AiStudyChatScreen> {
   bool _typing = false;
   int _lastCount = -1;
 
+  /// Files attached in this chat, newest last. They are read once and kept in
+  /// memory for the session (not added to the library); every answer sees them.
+  final List<LibraryDoc> _attached = [];
+
+  /// The file in the composer, waiting to go out with the next message.
+  _PendingFile? _pending;
+
+  /// Voice input: on while the microphone is open. [_voiceSession] is bumped
+  /// whenever a session ends early so its late words are ignored.
+  bool _listening = false;
+  int _voiceSession = 0;
+  String _beforeVoice = '';
+
   @override
   void initState() {
     super.initState();
@@ -982,6 +1004,10 @@ class _AiStudyChatScreenState extends State<AiStudyChatScreen> {
   @override
   void dispose() {
     _turn++;
+    if (_listening) {
+      _voiceSession++;
+      VoiceInput.instance.cancel();
+    }
     _controller.removeListener(_onText);
     _controller.dispose();
     _focus.dispose();
@@ -1062,22 +1088,39 @@ class _AiStudyChatScreenState extends State<AiStudyChatScreen> {
     }
   }
 
-  Future<StudyChatResult> _offline(StudyAiReply r) async => StudyChatResult(r);
-
   void _send([String? preset]) {
-    final text = (preset ?? _controller.text).trim();
+    final pending = _pending;
+    // Still reading the attachment: Send is disabled until it is ready.
+    if (pending != null && pending.doc == null) return;
+    final file = pending?.doc;
+    var text = (preset ?? _controller.text).trim();
+    if (text.isEmpty && file != null) {
+      text = pending!.isImage
+          ? 'Explain this photo and solve any questions in it.'
+          : 'Explain what this file is about.';
+    }
     if (text.isEmpty || _typing) return;
+    _endVoice();
     _controller.clear();
+    if (file != null) {
+      _attached.add(file);
+      if (_attached.length > 3) _attached.removeAt(0);
+      setState(() => _pending = null);
+    }
+    // The file's name rides on the message ("Attached: …" draws as a chip).
+    final shown = file == null ? text : '$chatAttachedPrefix${file.title}\n$text';
     final state = _state;
-    state.addChatMessage(widget.docId, _msg(true, text));
+    state.addChatMessage(widget.docId, _msg(true, shown));
     final brain = _brain;
     final history = List<ChatMessage>.of(state.chatFor(widget.docId));
+    final attached = List<LibraryDoc>.of(_attached);
     _respond(
       () => brain.answer(
-        question: text,
+        question: shown,
         history: history,
         doc: state.docById(widget.docId),
         allDocs: state.docs,
+        attached: attached,
         groundedOnly: state.settings.groundedAnswersOnly,
       ),
     );
@@ -1215,7 +1258,7 @@ class _AiStudyChatScreenState extends State<AiStudyChatScreen> {
     );
   }
 
-  // ───────── Menus & simulated inputs ─────────
+  // ───────── Menus ─────────
 
   Future<void> _menu() async {
     final doc = _doc;
@@ -1239,7 +1282,12 @@ class _AiStudyChatScreenState extends State<AiStudyChatScreen> {
       );
       if (!ok || !mounted) return;
       _turn++;
-      setState(() => _typing = false);
+      _endVoice();
+      _attached.clear();
+      setState(() {
+        _typing = false;
+        _pending = null;
+      });
       _state.clearChat(widget.docId);
     }
   }
@@ -1299,7 +1347,11 @@ class _AiStudyChatScreenState extends State<AiStudyChatScreen> {
   }
 
   void _showCitation(String label) {
-    final doc = _doc ?? _docFromCitation(label);
+    final file = _attachedFor(label);
+    final doc = file ?? _doc ?? _docFromCitation(label);
+    final excerpt = file == null
+        ? StudyAi.excerptFor(doc, label)
+        : '“${file.content.length > 600 ? '${file.content.substring(0, 600).trimRight()}…' : file.content.trim()}”';
     showAppSheet<void>(
       context,
       title: 'Source',
@@ -1335,13 +1387,15 @@ class _AiStudyChatScreenState extends State<AiStudyChatScreen> {
                 border: Border.all(color: AppColors.citationBorder),
               ),
               child: Text(
-                StudyAi.excerptFor(doc, label),
+                excerpt,
                 style: AppTypography.body.copyWith(fontStyle: FontStyle.italic),
               ),
             ),
             const SizedBox(height: AppSpacing.sm),
             Text(
-              'Demo preview built from your document summary. The original page is not opened.',
+              file != null
+                  ? 'The text read from the file you attached to this chat.'
+                  : 'Demo preview built from your document summary. The original page is not opened.',
               style: AppTypography.caption,
             ),
             const SizedBox(height: AppSpacing.standard),
@@ -1369,51 +1423,181 @@ class _AiStudyChatScreenState extends State<AiStudyChatScreen> {
     return null;
   }
 
-  Future<void> _attach({required bool camera}) async {
-    final i = await showAppActionSheet(
-      context,
-      title: camera ? 'Scan with camera' : 'Attach to chat',
-      message: camera
-          ? 'Camera scanning is simulated in this demo. Nothing is captured.'
-          : 'Attachments are simulated in this demo. Nothing is uploaded or read.',
-      actions: camera
-          ? const ['Simulate a scan']
-          : const ['Choose a file', 'Choose a photo'],
-    );
-    if (i == null || !mounted) return;
-    final name = camera
-        ? 'Whiteboard scan.jpg'
-        : (i == 0 ? 'Lecture notes.pdf' : 'Photo 1.jpg');
-    _state.addChatMessage(
-      widget.docId,
-      _msg(true, 'Attached ${camera ? 'scan' : 'file'}: $name (simulated)'),
-    );
-    _respond(
-      () => _offline(
-        StudyAiReply(
-          'Attachments are simulated in this demo, so I cannot read “$name”. '
-          'Type or paste the part you need help with, or add material from the '
-          'Library tab so I can answer from it.',
-        ),
-      ),
-    );
+  /// The attached file a citation points to (attachments are cited by name).
+  LibraryDoc? _attachedFor(String label) {
+    for (final d in _attached.reversed) {
+      if (d.title == label) return d;
+    }
+    return null;
   }
 
-  Future<void> _mic() async {
-    final doc = _doc;
-    final sample = doc != null && doc.topics.isNotEmpty
-        ? 'Explain ${doc.topics.first.toLowerCase()}'
-        : 'Explain superposition of waves';
+  // ───────── Attachments (file, photo, camera) ─────────
+
+  static const _photoNeedsAi =
+      'Reading photos needs AI. Add your own model in Settings › Advanced.';
+
+  void _toastError(String message) => AppToast.show(
+    context,
+    message,
+    icon: CupertinoIcons.exclamationmark_circle_fill,
+    iconColor: AppColors.error,
+  );
+
+  Future<void> _attach() async {
     final i = await showAppActionSheet(
       context,
-      title: 'Voice input',
-      message: 'Voice input is simulated in this demo. Nothing is recorded.',
-      actions: ['Dictate a sample question'],
+      title: 'Attach to chat',
+      message:
+          'Ask about a PDF or a photo of your notes or homework. It is read for '
+          'this chat only and not added to your library.',
+      actions: const ['Choose a file', 'Choose a photo'],
     );
     if (i == null || !mounted) return;
-    _controller.text = sample;
-    _controller.selection = TextSelection.collapsed(offset: sample.length);
-    _focus.requestFocus();
+    final services = QuizServicesScope.read(context);
+    if (i == 0) {
+      final picked = await services.picker.pick(maxFiles: 1);
+      if (picked.isEmpty || !mounted) return;
+      await _read(picked.first);
+      return;
+    }
+    await _photo(ScanSource.gallery);
+  }
+
+  Future<void> _photo(ScanSource source) async {
+    final services = QuizServicesScope.read(context);
+    // Photos are read with a vision model, so there is no point taking one.
+    if (!services.aiReady) {
+      _toastError(_photoNeedsAi);
+      return;
+    }
+    final shot = await captureEditedPhoto(
+      context,
+      camera: services.camera,
+      source: source,
+      title: source == ScanSource.camera ? 'Scan for chat' : 'Photo for chat',
+      confirmLabel: 'Attach photo',
+      fileName: source == ScanSource.camera ? 'Scan.jpg' : 'Photo.jpg',
+      afterwards: 'try again',
+    );
+    if (shot == null || !mounted) return;
+    await _read(shot);
+  }
+
+  /// Checks [picked] against the plan's upload limits and reads its text (PDF
+  /// text layer, or the vision model for pictures) into the composer.
+  Future<void> _read(PickedQuizFile picked) async {
+    final services = QuizServicesScope.read(context);
+    final sub = _state.subscription;
+    final batch = await QuizFileValidator.validateBatch(
+      const [],
+      [picked],
+      limits: UploadLimits.fromPlanLimits(sub.plan, sub.limits),
+    );
+    if (!mounted) return;
+    if (batch.accepted.isEmpty) {
+      _toastError(batch.rejected.first.reason);
+      return;
+    }
+    final chosen = batch.accepted.first;
+    final isImage = chosen.kind == QuizFileKind.image;
+    if (isImage && !services.aiReady) {
+      _toastError(_photoNeedsAi);
+      return;
+    }
+    final pending = _PendingFile(chosen.name, isImage: isImage);
+    setState(() => _pending = pending);
+    try {
+      final file = await shrinkForAi(chosen);
+      final m = await MaterialIngestor(services).fromFile(file);
+      if (!mounted || _pending != pending) return;
+      final doc = LibraryDoc(
+        id: _state.newId('att'),
+        title: m.title,
+        subject: m.subject ?? 'General',
+        pages: m.pages,
+        kind: m.kind,
+        addedAt: DateTime.now(),
+        content: MaterialIngestor.forStorage(m.text),
+      );
+      setState(() => _pending = pending.ready(doc));
+      _focus.requestFocus();
+    } catch (e) {
+      if (!mounted || _pending != pending) return;
+      setState(() => _pending = null);
+      _toastError(
+        e is MaterialException
+            ? e.message
+            : 'That file could not be read. Please try another one.',
+      );
+    }
+  }
+
+  // ───────── Voice input ─────────
+
+  /// Ends a voice session early (sending, clearing, leaving) and ignores any
+  /// words that still arrive from it.
+  void _endVoice() {
+    if (!_listening) return;
+    _voiceSession++;
+    VoiceInput.instance.cancel();
+    setState(() => _listening = false);
+  }
+
+  Future<void> _toggleVoice() async {
+    final voice = VoiceInput.instance;
+    if (_listening) {
+      // Keeps what was heard; onDone turns the button back.
+      await voice.stop();
+      if (mounted) setState(() => _listening = false);
+      return;
+    }
+    final allowed = await askForPermission(
+      context,
+      DevicePermission.microphone,
+      announce: false,
+      afterwards: 'tap the microphone again',
+    );
+    if (!allowed || !mounted) return;
+
+    final session = ++_voiceSession;
+    _beforeVoice = _controller.text.trimRight();
+    final result = await voice.start(
+      onWords: (words, _) {
+        if (!mounted || session != _voiceSession) return;
+        final text = _beforeVoice.isEmpty
+            ? words
+            : (words.isEmpty ? _beforeVoice : '$_beforeVoice $words');
+        _controller.value = TextEditingValue(
+          text: text,
+          selection: TextSelection.collapsed(offset: text.length),
+        );
+      },
+      onDone: () {
+        if (mounted && session == _voiceSession) {
+          setState(() => _listening = false);
+        }
+      },
+    );
+    if (!mounted || session != _voiceSession) return;
+    switch (result) {
+      case VoiceStart.listening:
+        setState(() => _listening = voice.isListening);
+      case VoiceStart.denied:
+        await showPermissionBlocked(
+          context,
+          title: 'Microphone is off',
+          reason:
+              'StudyBuddy needs the microphone and speech recognition to turn '
+              'your voice into a question.',
+          afterwards: 'tap the microphone again',
+        );
+      case VoiceStart.unavailable:
+        _toastError(
+          kIsWeb
+              ? 'Voice input isn’t supported in this browser. Try Chrome, Edge or Safari, or type your question.'
+              : 'Voice input isn’t available on this device. Type your question instead.',
+        );
+    }
   }
 
   // ───────── Build ─────────
@@ -1444,7 +1628,12 @@ class _AiStudyChatScreenState extends State<AiStudyChatScreen> {
 
     final hasAnswer = _lastAnswer(messages) != null;
     final grounded = state.settings.groundedAnswersOnly;
-    final canSend = _controller.text.trim().isNotEmpty && !_typing;
+    final pending = _pending;
+    final canSend =
+        !_typing &&
+        (pending == null
+            ? _controller.text.trim().isNotEmpty
+            : pending.doc != null);
     final aiOn = QuizServicesScope.of(context).aiAvailable;
     final aiName = aiOn ? 'StudyBuddy AI' : 'Demo AI';
 
@@ -1511,14 +1700,23 @@ class _AiStudyChatScreenState extends State<AiStudyChatScreen> {
                 ),
               ),
             ),
+          if (pending != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+              child: _PendingChip(
+                file: pending,
+                onRemove: () => setState(() => _pending = null),
+              ),
+            ),
           _Composer(
             controller: _controller,
             focusNode: _focus,
             canSend: canSend,
+            listening: _listening,
             onSend: _send,
-            onAttach: () => _attach(camera: false),
-            onCamera: () => _attach(camera: true),
-            onMic: _mic,
+            onAttach: _attach,
+            onCamera: () => _photo(ScanSource.camera),
+            onMic: _toggleVoice,
           ),
         ],
       ),
@@ -1712,6 +1910,60 @@ class _Bubble extends StatelessWidget {
     required this.onCopy,
   });
 
+  /// The user's words, with an "Attached: `name`" first line drawn as a chip.
+  Widget _userText(String text) {
+    final style = AppTypography.body.copyWith(color: CupertinoColors.white);
+    if (!text.startsWith(chatAttachedPrefix)) return Text(text, style: style);
+    final nl = text.indexOf('\n');
+    final name = text.substring(
+      chatAttachedPrefix.length,
+      nl < 0 ? text.length : nl,
+    );
+    final rest = nl < 0 ? '' : text.substring(nl + 1).trim();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Semantics(
+          label: 'Attachment $name',
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: CupertinoColors.white.withValues(alpha: 0.18),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  CupertinoIcons.paperclip,
+                  size: 14,
+                  color: CupertinoColors.white,
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.caption.copyWith(
+                      color: CupertinoColors.white,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (rest.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(rest, style: style),
+        ],
+      ],
+    );
+  }
+
   SourceBadgeType _badge(AnswerSource s) => switch (s) {
     AnswerSource.notes => SourceBadgeType.fromUploadedNotes,
     AnswerSource.general => SourceBadgeType.generalAiKnowledge,
@@ -1744,12 +1996,7 @@ class _Bubble extends StatelessWidget {
                   bottomRight: Radius.circular(4),
                 ),
               ),
-              child: Text(
-                m.text,
-                style: AppTypography.body.copyWith(
-                  color: CupertinoColors.white,
-                ),
-              ),
+              child: _userText(m.text),
             ),
           ),
         ),
@@ -1954,10 +2201,111 @@ class _TypingDotsState extends State<_TypingDots>
   }
 }
 
+/// Marks a user message that carried an attachment: "Attached: `name`" on the
+/// first line, the question below. [_Bubble] draws that line as a file chip.
+const chatAttachedPrefix = 'Attached: ';
+
+/// A file in the composer: being read ([doc] null) or ready to send.
+class _PendingFile {
+  final String name;
+  final bool isImage;
+  final LibraryDoc? doc;
+  const _PendingFile(this.name, {required this.isImage, this.doc});
+
+  _PendingFile ready(LibraryDoc doc) =>
+      _PendingFile(name, isImage: isImage, doc: doc);
+}
+
+class _PendingChip extends StatelessWidget {
+  final _PendingFile file;
+  final VoidCallback onRemove;
+  const _PendingChip({required this.file, required this.onRemove});
+
+  @override
+  Widget build(BuildContext context) {
+    final doc = file.doc;
+    final status = doc == null
+        ? (file.isImage ? 'Reading the photo…' : 'Reading the file…')
+        : '${StudyFormat.plural(doc.pages, 'page')} read · ask anything about it';
+    return Semantics(
+      container: true,
+      label: doc == null
+          ? 'Reading ${file.name}'
+          : 'Attached ${file.name}, ready to send',
+      child: GlassSurface(
+        width: double.infinity,
+        radius: AppRadius.card,
+        padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: AppColors.primary.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              alignment: Alignment.center,
+              child: doc == null
+                  ? const AppSpinner(size: 18)
+                  : Icon(
+                      file.isImage
+                          ? CupertinoIcons.photo
+                          : CupertinoIcons.doc_text,
+                      size: 18,
+                      color: AppColors.primary,
+                    ),
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    file.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.footnote.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    status,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.caption,
+                  ),
+                ],
+              ),
+            ),
+            Semantics(
+              container: true,
+              button: true,
+              label: 'Remove attachment',
+              child: CupertinoButton(
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(44, 44),
+                onPressed: onRemove,
+                child: Icon(
+                  CupertinoIcons.xmark_circle_fill,
+                  size: 22,
+                  color: AppColors.textMuted,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _Composer extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
   final bool canSend;
+  final bool listening;
   final VoidCallback onSend;
   final VoidCallback onAttach;
   final VoidCallback onCamera;
@@ -1967,6 +2315,7 @@ class _Composer extends StatelessWidget {
     required this.controller,
     required this.focusNode,
     required this.canSend,
+    required this.listening,
     required this.onSend,
     required this.onAttach,
     required this.onCamera,
@@ -2000,7 +2349,7 @@ class _Composer extends StatelessWidget {
             child: CupertinoTextField(
               controller: controller,
               focusNode: focusNode,
-              placeholder: 'Ask a question',
+              placeholder: listening ? 'Listening… speak now' : 'Ask a question',
               minLines: 1,
               maxLines: 5,
               keyboardType: TextInputType.multiline,
@@ -2013,23 +2362,36 @@ class _Composer extends StatelessWidget {
               cursorColor: AppColors.primary,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               suffix: Semantics(
+                container: true,
                 button: true,
-                label: 'Voice input',
+                label: listening ? 'Stop voice input' : 'Voice input',
                 child: CupertinoButton(
                   padding: EdgeInsets.zero,
                   minimumSize: const Size(36, 36),
                   onPressed: onMic,
-                  child: Icon(
-                    CupertinoIcons.mic,
-                    size: 20,
-                    color: AppColors.textSecondary,
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 150),
+                    child: Icon(
+                      listening
+                          ? CupertinoIcons.stop_circle_fill
+                          : CupertinoIcons.mic,
+                      key: ValueKey(listening),
+                      size: listening ? 24 : 20,
+                      color: listening
+                          ? AppColors.error
+                          : AppColors.textSecondary,
+                    ),
                   ),
                 ),
               ),
               decoration: BoxDecoration(
                 color: AppColors.glass,
                 borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: AppColors.glassEdge),
+                border: Border.all(
+                  color: listening
+                      ? AppColors.error.withValues(alpha: 0.6)
+                      : AppColors.glassEdge,
+                ),
               ),
             ),
           ),

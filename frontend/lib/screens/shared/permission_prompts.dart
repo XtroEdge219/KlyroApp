@@ -18,26 +18,32 @@ Future<bool> askForPermission(
   String afterwards = 'switch this on again',
 }) async {
   final system = DevicePermissions.instance;
-  final camera = permission == DevicePermission.camera;
-  final name = camera ? 'Camera' : 'Notifications';
+  final (name, icon, reason) = switch (permission) {
+    DevicePermission.camera => (
+      'Camera',
+      CupertinoIcons.camera_fill,
+      'StudyBuddy needs the camera to scan notes and answer sheets.',
+    ),
+    DevicePermission.microphone => (
+      'Microphone',
+      CupertinoIcons.mic_fill,
+      'StudyBuddy needs the microphone to turn your voice into a question.',
+    ),
+    DevicePermission.notifications => (
+      'Notifications',
+      CupertinoIcons.bell_fill,
+      'StudyBuddy needs notifications to send study reminders and exam updates.',
+    ),
+  };
 
   final granted = await system.request(permission);
   if (!context.mounted) return granted;
 
   if (granted) {
-    if (announce) {
-      AppToast.show(
-        context,
-        '$name allowed',
-        icon: camera ? CupertinoIcons.camera_fill : CupertinoIcons.bell_fill,
-      );
-    }
+    if (announce) AppToast.show(context, '$name allowed', icon: icon);
     return true;
   }
 
-  final reason = camera
-      ? 'StudyBuddy needs the camera to scan notes and answer sheets.'
-      : 'StudyBuddy needs notifications to send study reminders and exam updates.';
   await showPermissionBlocked(
     context,
     title: system.canOpenSettings ? '$name is off' : '$name is blocked',

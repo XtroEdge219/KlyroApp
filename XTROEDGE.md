@@ -143,7 +143,8 @@ user-safe). Title/subject autofill until the user edits them (`StudyAi.guessSubj
 - Input: paged symbol keypad (`_MathKeypad`: 33 keys the engine parses, swipe or ">" (wraps to page 1), page dots below, delete pinned;
   keys per page adapt to width via `_minKey` — 7 at 390pt → 5 pages, 5 at 320pt → 7 pages), a Paste button inside the field (becomes Clear once there is text),
   a labelled "Scan photo" pill, history (empty state card "No solved problems yet" with the `HistoryArt` notebook illustration, `lib/core/widgets/history_art.dart`;
-  `AppEmptyState` takes `art:` instead of `icon:`). A white ← Back (`GlassBackButton(icon:, color:)`) returns to Home via `TabNav` and only shows inside the tab shell. Scan = pick image → `AiSolver.transcribe`
+  `AppEmptyState` takes `art:` instead of `icon:`). A white ← Back (`GlassBackButton(icon:, color:)`) returns to Home via `TabNav` and only shows inside the tab shell.
+  Scan action sheet: "Take photo", "Choose from photos", "Choose file" via `captureEditedPhoto` (`lib/screens/shared/photo_capture.dart`) → straightens and crops in `ScanReviewScreen` → downscaled with `shrinkForAi` (keeps JPEGs under the 4.5 MB Vercel limit) → `AiSolver.transcribe`
   (vision model via `QuizServices.buildAiClient()`; null when AI is not configured → "Set up AI first" prompt). PDFs are refused.
 - History: `MathSolver.recentProblems`, persisted under `solver_history_v1` (max 20, `loadHistory/forget/clearHistory`).
 - Unsupported problems get "Solve with AI" (`AiSolver.solve` → JSON → `SolveResult(byAi: true)`). AI results are labelled, cannot be
@@ -300,9 +301,12 @@ Tests: `test/assignments_test.dart`, `backend/test/assignments.test.js`.
 ## Study chat (AI + retrieval)
 `lib/core/services/study_chat_ai.dart` (`StudyChatResult.usedAi`): retrieves passages from `LibraryDoc.content` (`StudyAi.bestPassages`), asks the model through
 `QuizServices.buildAiClient()` / the built-in `/api/ai/chat`, and falls back to the offline `StudyAi` "Demo AI" (with the failure reason) when AI is off or fails.
+Supports attached files/photos (`attached:` list of `LibraryDoc`s): attached text is injected first into the prompt within a 9000-char budget and cited by doc name.
+- Composer attachments: `_attach()` action sheet (Choose a file / Choose a photo) and `_photo(ScanSource.camera)`. Photos crop through `ScanReviewScreen` and downscale via `shrinkForAi`. Reading uses `MaterialIngestor.fromFile` (PDF text layer or AI vision OCR). While reading, a `_PendingChip` shows progress and can be dismissed. Sent message prefixes with `Attached: <name>`.
+- Voice input: `VoiceInput.instance` (`lib/core/services/voice_input.dart`, wraps `speech_to_text`), animated red recording button, auto-stops on silence or tap, dictates into the composer field.
 Server limits: per-minute limiter plus a **per-plan daily AI quota** (`plans.json` ↔ `plan_catalog.dart`, `assertDailyAllowance` in `src/lib/ai.js`, counts
 `ai_usage_events` kinds chat/quiz; 429 with a readable message). Needs `AI_API_KEY` in `backend/.env` (or the admin AI settings).
-Tests: `test/study_chat_ai_test.dart`, `backend/test/ai.test.js`.
+Tests: `test/study_chat_ai_test.dart`, `test/study_chat_attach_test.dart`, `backend/test/ai.test.js`.
 
 ## Question bank, flashcards (SRS), reminders
 - Bank: `lib/core/data/question_bank*.dart` — 424 questions across Physics / Maths / Biology / CS, tagged topic + difficulty (`test/question_bank_test.dart`
@@ -365,14 +369,15 @@ then `vercel link --project klyro-web` + `vercel deploy --prod` from `site/`. A 
 Machines without a GPU (VMs, remote desktops: WebGL renderer "Basic Render Driver"/SwiftShader) take seconds per frame, so taps look dead.
 `web/index.html` sets `window.__softwareRendering`; `RenderBudget.watch()` (via `software_rendering*.dart`) then starts in lite mode (no blur, instant pages).
 
-## Permissions (camera / notifications)
+## Permissions (camera / notifications / microphone)
 Switches ask the system the moment they are turned on, and stay off when refused (alert explains; "Open Settings" on phones).
 `lib/core/services/permissions/device_permissions.dart` (`DevicePermissions.instance`, swappable; `FakeDevicePermissions` is installed for every test
 in `test/flutter_test_config.dart`): camera = `permission_handler` on iOS/Android, `getUserMedia` on web (`browser_permissions_web.dart`);
-notifications = `ReminderService.requestPermission` on phones, `Notification.requestPermission` on web (web has no reminder delivery yet).
+notifications = `ReminderService.requestPermission` on phones, `Notification.requestPermission` on web (web has no reminder delivery yet);
+microphone = `permission_handler` microphone (+ speech on iOS), `getUserMedia(audio: true)` on web (`browser_permissions_web.dart`), true on desktop.
 UI helper `lib/screens/shared/permission_prompts.dart` (`askForPermission`), used by onboarding `PermissionsScreen` (switches default OFF now) and Profile › Privacy.
-Needs `CAMERA` in `AndroidManifest.xml` and `PERMISSION_CAMERA=1` in `ios/Podfile` (hand-written; if the Podfile is ever regenerated, re-add the macro).
-Microphone switch is still just a flag (no voice feature uses it yet).
+Needs `CAMERA` + `RECORD_AUDIO` in `AndroidManifest.xml`, speech recognizer query intent, and `PERMISSION_CAMERA=1`, `PERMISSION_MICROPHONE=1`, `PERMISSION_SPEECH_RECOGNIZER=1` in `ios/Podfile` (hand-written; if the Podfile is ever regenerated, re-add the macros).
+Microphone is used by `VoiceInput` in study chat.
 
 ## Brand logo
 Source art: dark emerald rounded tile with a glowing brain + book. Assets: `frontend/assets/brand/logo.png` (512, rounded) and `logo_square.png` (1024, full-bleed);

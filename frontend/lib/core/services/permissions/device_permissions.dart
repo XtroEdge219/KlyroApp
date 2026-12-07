@@ -4,7 +4,7 @@ import 'package:permission_handler/permission_handler.dart' as ph;
 import '../reminders/reminder_service.dart';
 import 'browser_permissions.dart';
 
-enum DevicePermission { camera, notifications }
+enum DevicePermission { camera, notifications, microphone }
 
 /// Asks the system for a permission, showing its prompt the first time.
 /// Swappable so tests don't need a phone.
@@ -43,6 +43,17 @@ class PlatformDevicePermissions implements DevicePermissions {
           if (!_isPhone) return true;
           final status = await ph.Permission.camera.request();
           return status.isGranted || status.isLimited;
+        case DevicePermission.microphone:
+          if (kIsWeb) return await requestBrowserMicrophone();
+          if (!_isPhone) return true;
+          final mic = await ph.Permission.microphone.request();
+          if (!mic.isGranted) return false;
+          // iOS also asks separately for speech recognition.
+          if (defaultTargetPlatform == TargetPlatform.iOS) {
+            final speech = await ph.Permission.speech.request();
+            return speech.isGranted;
+          }
+          return true;
         case DevicePermission.notifications:
           if (kIsWeb) return await requestBrowserNotifications();
           final reminders = ReminderService.instance;

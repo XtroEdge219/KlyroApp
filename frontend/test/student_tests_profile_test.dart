@@ -968,10 +968,8 @@ void main() {
       expect(find.textContaining('1.2.0 (demo build)'), findsOneWidget);
       await _drainToast(tester);
 
-      await _scrollTo(tester, find.text('Screen catalog'));
-      await tester.tap(find.text('Screen catalog'));
-      await _settle(tester);
-      expect(find.byType(ScreenCatalogPage), findsOneWidget);
+      expect(find.text('Developer'), findsNothing);
+      expect(find.text('Screen catalog'), findsNothing);
     });
 
     testWidgets('switch role and sign out ask first', (tester) async {

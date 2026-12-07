@@ -4,6 +4,10 @@
 <dict>
 	<key>NSCameraUsageDescription</key>
 	<string>StudyBuddy uses the camera to scan pages of your notes and textbooks.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>StudyBuddy uses the microphone so you can ask Study Chat questions by voice.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>StudyBuddy turns what you say into text for your Study Chat questions.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>StudyBuddy reads photos you choose so you can study from them or use one as your profile picture.</string>
 	<key>NSAppTransportSecurity</key>

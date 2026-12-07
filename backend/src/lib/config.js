@@ -84,6 +84,9 @@ export const config = {
     timeoutSeconds: Number(env.AI_TIMEOUT_SECONDS) || 90,
     // Tests flip this so a provider saved in the admin panel can't leak into them.
     ignoreStored: false,
+    // App accounts allowed to plug in their own model ("Custom AI model" in Settings › Advanced).
+    // Comma-separated; an app account whose email matches an active admin-panel admin also qualifies.
+    customEmails: list(env.CUSTOM_AI_EMAILS).map((e) => e.toLowerCase()),
   },
   // Encrypts secrets saved from the admin panel (falls back to a key derived from JWT_SECRET).
   settingsKey: env.SETTINGS_ENCRYPTION_KEY || '',

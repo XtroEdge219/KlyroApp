@@ -606,9 +606,7 @@ void main() {
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Developer'));
-      await tester.pumpAndSettle();
-      expect(find.byType(ScreenCatalogPage), findsOneWidget);
+      expect(find.text('Developer'), findsNothing);
     });
 
     testWidgets('switch to student view confirms then switches role', (

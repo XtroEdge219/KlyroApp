@@ -27,12 +27,20 @@ function coerce(field, raw) {
   }
   if (raw === null) return null;
   const bad = (why) => badRequest(`${key} ${why}.`, 'invalid_field');
+  const value = coerceType(type, opts, raw, bad);
+  // Field-specific rule on top of the type check (returns a reason, or null when fine).
+  const why = opts.check?.(raw);
+  if (why) throw bad(why);
+  return value;
+}
 
+function coerceType(type, opts, raw, bad) {
   switch (type) {
     case 'text':
       if (typeof raw !== 'string') throw bad('must be text');
       if (opts.required && !raw.trim()) throw bad('is required');
       if (raw.length > opts.max) throw bad('is too long');
+      if (opts.pattern && !opts.pattern.test(raw)) throw bad('has the wrong format');
       return raw;
     case 'int':
       if (!Number.isInteger(raw)) throw bad('must be a whole number');
@@ -45,7 +53,8 @@ function coerce(field, raw) {
       if (!opts.values.includes(raw)) throw bad(`must be one of ${opts.values.join(', ')}`);
       return raw;
     case 'json':
-      if (opts.array ? !Array.isArray(raw) : typeof raw !== 'object') throw bad('has the wrong shape');
+      if (opts.array ? !Array.isArray(raw) : typeof raw !== 'object' || Array.isArray(raw)) throw bad('has the wrong shape');
+      if (opts.maxBytes && JSON.stringify(raw).length > opts.maxBytes) throw bad('is too large');
       return JSON.stringify(raw);
     case 'ts': {
       const d = new Date(raw);

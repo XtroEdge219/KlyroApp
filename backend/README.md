@@ -56,8 +56,12 @@ Account (Bearer token): `GET/PATCH/DELETE /api/me`, `POST /api/me/password`, `GE
 
 Data (Bearer token), each scoped to the signed-in user:
 `/api/notifications`, `/api/docs`, `/api/chat`, `/api/flashcards`, `/api/attempts`, `/api/quizzes`,
-`/api/classes`, `/api/lessons`, `/api/exams` — all support `GET /`, `PUT /:id` (create or update; ids are chosen by the
+`/api/schedule`, `/api/classes`, `/api/lessons`, `/api/exams` — all support `GET /`, `PUT /:id` (create or update; ids are chosen by the
 client), `DELETE /:id`. Extras: `DELETE /api/chat?docId=`, `POST /api/notifications/read-all`; deleting a doc removes its chat. A doc carries its extracted `content` (max 12,000 chars) and the library is capped per plan (`maxLibraryDocs`; the 11th free item gets 402 `plan_limit`, existing items stay editable).
+
+`/api/schedule` stores the student's study calendar (`study_sessions` table): subject, date/time in local wall clock, recurring rules (none/daily/weekly/monthly), reminder lead, and per-occurrence overrides (completed/skipped/rescheduled). Student accounts only.
+
+Account custom AI (admin only): `GET/PUT/DELETE /api/me/custom-ai`, `POST /api/me/custom-ai/test`. Only the authorized admin (an account listed in `CUSTOM_AI_EMAILS` or an active admin in the `admins` table) can view or change this. The API key is stored encrypted (AES-256-GCM) and is never sent back. When configured, `/api/ai/chat` transparently routes the admin's requests to their own model. Regular users receive 403 `forbidden`.
 
 ## Built-in AI
 

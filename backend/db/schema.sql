@@ -449,3 +449,35 @@ CREATE TABLE IF NOT EXISTS doc_scans (
   PRIMARY KEY (user_id, doc_id, page),
   FOREIGN KEY (user_id, doc_id) REFERENCES library_docs(user_id, id) ON DELETE CASCADE
 );
+
+-- ───────── Study calendar ─────────
+-- One row per study session or recurring series (resource `schedule`, src/lib/resources.js).
+-- Wall-clock date/time as text so recurrences keep their local time across DST.
+CREATE TABLE IF NOT EXISTS study_sessions (
+  user_id          uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  id               text NOT NULL,
+  subject          text NOT NULL,
+  title            text NOT NULL DEFAULT '',
+  notes            text NOT NULL DEFAULT '',
+  start_date       text NOT NULL,
+  start_time       text NOT NULL,
+  duration_minutes int  NOT NULL DEFAULT 60 CHECK (duration_minutes BETWEEN 5 AND 600),
+  repeat_rule      text NOT NULL DEFAULT 'none' CHECK (repeat_rule IN ('none','daily','weekly','monthly')),
+  weekdays         jsonb NOT NULL DEFAULT '[]',
+  until_date       text,
+  reminder_minutes int CHECK (reminder_minutes BETWEEN 0 AND 1440),
+  overrides        jsonb NOT NULL DEFAULT '{}',
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, id)
+);
+
+-- ───────── Custom AI model (admin only, src/lib/aiAccess.js) ─────────
+-- The authorized admin's own provider. The key is AES-256-GCM encrypted (settings.js) and never returned.
+CREATE TABLE IF NOT EXISTS user_ai_settings (
+  user_id      uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  enabled      boolean NOT NULL DEFAULT true,
+  base_url     text NOT NULL,
+  model        text NOT NULL,
+  api_key_enc  text NOT NULL,
+  updated_at   timestamptz NOT NULL DEFAULT now()
+);

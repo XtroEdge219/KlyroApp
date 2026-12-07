@@ -101,7 +101,7 @@ export function cleanBaseUrl(value) {
   return raw;
 }
 
-function cleanModel(value) {
+export function cleanModel(value) {
   const model = typeof value === 'string' ? value.trim() : '';
   if (!model || model.length > 120 || !/^[\w.:/@+-]+$/.test(model)) {
     throw badRequest('Model name looks wrong (letters, digits and . : / @ + - _ only).', 'invalid_field');
@@ -109,7 +109,7 @@ function cleanModel(value) {
   return model;
 }
 
-function cleanKey(value) {
+export function cleanKey(value) {
   const key = typeof value === 'string' ? value.trim() : '';
   if (key.length < 8 || key.length > 400 || /\s/.test(key)) {
     throw badRequest('That API key doesn’t look right.', 'invalid_field');

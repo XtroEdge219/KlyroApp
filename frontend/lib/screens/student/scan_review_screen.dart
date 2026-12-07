@@ -36,11 +36,18 @@ class ScanReviewScreen extends StatefulWidget {
   /// "Retake" for a camera shot, "Choose another" for a gallery picture.
   final String retakeLabel;
 
+  /// Replaces "Page N" for one-off photos (a chat attachment, a problem).
+  final String? title;
+
+  final String confirmLabel;
+
   const ScanReviewScreen({
     super.key,
     required this.photo,
-    required this.page,
+    this.page = 1,
     this.retakeLabel = 'Retake',
+    this.title,
+    this.confirmLabel = 'Use this page',
   });
 
   @override
@@ -135,7 +142,9 @@ class _ScanReviewScreenState extends State<ScanReviewScreen> {
     final discard = await showAppConfirm(
       context,
       title: 'Discard this photo?',
-      message: 'The photo of page ${widget.page} won’t be added.',
+      message: widget.title == null
+          ? 'The photo of page ${widget.page} won’t be added.'
+          : 'This photo won’t be used.',
       confirmLabel: 'Discard',
       cancelLabel: 'Keep editing',
       destructive: true,
@@ -151,7 +160,7 @@ class _ScanReviewScreenState extends State<ScanReviewScreen> {
         if (!didPop) _leave();
       },
       child: AppFlowPage(
-        title: 'Page ${widget.page}',
+        title: widget.title ?? 'Page ${widget.page}',
         leading: GlassBackButton(
           icon: CupertinoIcons.xmark,
           label: 'Discard photo',
@@ -186,7 +195,7 @@ class _ScanReviewScreenState extends State<ScanReviewScreen> {
         Expanded(
           flex: 2,
           child: AppButton(
-            label: _busy ? 'Preparing…' : 'Use this page',
+            label: _busy ? 'Preparing…' : widget.confirmLabel,
             icon: CupertinoIcons.checkmark_alt,
             loading: _busy,
             onPressed: ready ? _confirm : null,

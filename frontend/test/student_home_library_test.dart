@@ -217,18 +217,17 @@ void main() {
       expect(state.chatFor('d1'), isEmpty);
     });
 
-    testWidgets('attachment sheet is honest and adds a message', (
-      tester,
-    ) async {
+    // Attaching files, the camera and voice input: study_chat_attach_test.dart.
+    testWidgets('attachment sheet offers a file or a photo', (tester) async {
       final state = await pumpApp(tester, const AiStudyChatScreen(docId: 'd1'));
       await tester.tap(find.bySemanticsLabel('Attach a file'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('simulated'), findsOneWidget);
-      await tester.tap(find.text('Choose a file'));
+      expect(find.text('Attach to chat'), findsOneWidget);
+      expect(find.text('Choose a file'), findsOneWidget);
+      expect(find.text('Choose a photo'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
-      expect(state.chatFor('d1').first.text, contains('simulated'));
-      await tester.pump(const Duration(milliseconds: 900));
-      expect(state.chatFor('d1').length, 2);
+      expect(state.chatFor('d1'), isEmpty);
     });
 
     testWidgets('fits 320pt including long citations', (tester) async {

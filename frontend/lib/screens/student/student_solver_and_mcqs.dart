@@ -8,6 +8,7 @@ import '../../core/navigation/tab_nav.dart';
 import '../../core/widgets/glass.dart';
 import '../../core/widgets/question_card.dart';
 import '../../core/widgets/history_art.dart';
+import '../../core/services/library/scan_camera.dart';
 import '../../core/services/math_solver.dart';
 import '../../core/services/quiz/quiz_services.dart';
 import '../../core/services/quiz/quiz_source_file.dart';
@@ -17,6 +18,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/ios_widgets.dart';
 import '../../core/widgets/app_loader.dart';
 import '../../models/models.dart';
+import '../shared/photo_capture.dart';
 import 'ai_quiz/ai_quiz_setup_screen.dart';
 import 'assigned_tests_screens.dart';
 import 'ai_quiz/ai_settings_sheet.dart';
@@ -214,7 +216,9 @@ class _SolveProblemInputScreenState extends State<SolveProblemInputScreen> {
     setState(() => _setProblem(text));
   }
 
-  /// Reads the problem out of a photo with the configured AI.
+  /// Reads the problem out of a photo with the AI: take one with the camera,
+  /// choose one from the photo library (both go through the page editor to
+  /// crop to the problem), or pick an image file.
   Future<void> _scan() async {
     FocusManager.instance.primaryFocus?.unfocus();
     if (_scanning) return;
@@ -226,11 +230,32 @@ class _SolveProblemInputScreenState extends State<SolveProblemInputScreen> {
       );
       return;
     }
-    final picked = await services.picker.pick(maxFiles: 1);
-    if (picked.isEmpty || !mounted) return;
+    final pick = await showAppActionSheet(
+      context,
+      title: 'Scan a problem',
+      message: 'Photograph one problem, then crop the photo to it.',
+      actions: const ['Take photo', 'Choose from photos', 'Choose file'],
+    );
+    if (pick == null || !mounted) return;
+    PickedQuizFile? shot;
+    if (pick == 2) {
+      final picked = await services.picker.pick(maxFiles: 1);
+      if (picked.isNotEmpty) shot = picked.first;
+    } else {
+      shot = await captureEditedPhoto(
+        context,
+        camera: services.camera,
+        source: pick == 0 ? ScanSource.camera : ScanSource.gallery,
+        title: 'Your problem',
+        confirmLabel: 'Read problem',
+        fileName: 'Problem.jpg',
+        afterwards: 'scan again',
+      );
+    }
+    if (shot == null || !mounted) return;
     final batch = await QuizFileValidator.validateBatch(
       const [],
-      picked.take(1).toList(),
+      [shot],
       limits: UploadLimits.fromPlanLimits(
         AppScope.read(context).subscription.plan,
         AppScope.read(context).subscription.limits,
@@ -241,13 +266,15 @@ class _SolveProblemInputScreenState extends State<SolveProblemInputScreen> {
       _toastError(batch.rejected.first.reason);
       return;
     }
-    final file = batch.accepted.first;
-    if (file.kind != QuizFileKind.image) {
+    final chosen = batch.accepted.first;
+    if (chosen.kind != QuizFileKind.image) {
       _toastError('Choose a photo (PNG, JPG or WEBP), not a PDF.');
       return;
     }
     setState(() => _scanning = true);
     try {
+      // Full-size phone photos are too big for the AI request.
+      final file = await shrinkForAi(chosen);
       final text = await AiSolver(client).transcribe(file);
       if (!mounted) return;
       setState(() => _setProblem(text));

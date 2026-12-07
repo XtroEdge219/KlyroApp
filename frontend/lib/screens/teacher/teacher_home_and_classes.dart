@@ -6,7 +6,6 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/glass.dart';
 import '../../core/widgets/ios_widgets.dart';
 import '../../models/models.dart';
-import '../catalog/screen_catalog_page.dart';
 import '../shared/account_access_screens.dart';
 import '../shared/profile_photo.dart';
 import '../shared/subscription_screens.dart';
@@ -1562,13 +1561,6 @@ class TeacherProfileScreen extends StatelessWidget {
                     'demo data stored on this device. Demo AI features are '
                     'simulated and nothing is sent to a server.',
               ),
-            ),
-            AppRow(
-              icon: CupertinoIcons.hammer,
-              title: 'Developer',
-              subtitle: 'Browse every screen in the app',
-              chevron: true,
-              onTap: () => pushPage(context, const ScreenCatalogPage()),
             ),
           ],
         ),

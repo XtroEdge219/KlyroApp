@@ -18,7 +18,6 @@ import '../../core/widgets/glass.dart';
 import '../../core/widgets/ios_widgets.dart';
 import '../../core/widgets/question_card.dart';
 import '../../models/models.dart';
-import '../catalog/screen_catalog_page.dart';
 import '../shared/account_access_screens.dart';
 import 'ai_quiz/ai_settings_sheet.dart';
 import '../shared/legal.dart';
@@ -2491,7 +2490,12 @@ class ProfileAndSettingsScreen extends StatelessWidget {
               title: 'Microphone',
               subtitle: 'For voice questions',
               value: s.micPermission,
-              onChanged: (v) => set((x) => x.copyWith(micPermission: v)),
+              onChanged: (v) => _setPermission(
+                context,
+                DevicePermission.microphone,
+                v,
+                (x, on) => x.copyWith(micPermission: on),
+              ),
             ),
             AppSwitchRow(
               icon: CupertinoIcons.app_badge_fill,
@@ -2536,20 +2540,6 @@ class ProfileAndSettingsScreen extends StatelessWidget {
               title: 'Privacy policy',
               chevron: true,
               onTap: () => showLegal(context, LegalDoc.privacy),
-            ),
-          ],
-        ),
-
-        AppSection(
-          header: 'Developer',
-          children: [
-            AppRow(
-              icon: CupertinoIcons.square_grid_2x2_fill,
-              iconColor: AppColors.textSecondary,
-              title: 'Screen catalog',
-              subtitle: 'Browse every screen in the app',
-              chevron: true,
-              onTap: () => pushPage(context, const ScreenCatalogPage()),
             ),
           ],
         ),

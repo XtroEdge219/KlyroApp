@@ -5,6 +5,7 @@ import {
   logEvent,
   withInstructions,
 } from '@/lib/ai.js';
+import { customProviderFor } from '@/lib/aiAccess.js';
 import { callProvider, readUsage } from '@/lib/aiProvider.js';
 import { HttpError } from '@/lib/http.js';
 import { route } from '@/lib/route.js';
@@ -19,28 +20,34 @@ export const maxDuration = 120;
 // request bodies at 4.5 MB, see README).
 export const POST = route({ maxBody: 20 * 1024 * 1024 }, async ({ userId, user, body }) => {
   const cfg = await getAiConfig();
-  if (!cfg.ready) {
-    throw new HttpError(503, (!cfg.enabled && cfg.offMessage) || 'Built-in AI isn’t available right now.', 'ai_unavailable');
-  }
   if (user.aiBlocked) {
     throw new HttpError(403, 'AI features are turned off for your account. Contact support.', 'ai_blocked');
+  }
+  // The authorized admin may route their own requests to their own model (re-checked every call).
+  const custom = await customProviderFor(userId);
+  if (!custom && !cfg.ready) {
+    throw new HttpError(503, (!cfg.enabled && cfg.offMessage) || 'Built-in AI isn’t available right now.', 'ai_unavailable');
   }
   const messages = cleanMessages(body.messages);
   // The admin can cap creativity; the app's own request is never raised above the cap.
   const temperature = Math.min(cfg.maxTemperature, 1, Math.max(0, Number(body.temperature ?? 0.4) || 0));
   const wantsJson = body.json === true;
   await enforceAiBurst(userId, cfg.perMinute);
-  await assertDailyAllowance(userId);
+  // The plan's daily quota protects the built-in key; a custom model runs on the admin's own key.
+  if (!custom) await assertDailyAllowance(userId);
 
-  const provider = { baseUrl: cfg.baseUrl, apiKey: cfg.apiKey, timeoutMs: cfg.timeoutSeconds * 1000 };
+  const provider = custom
+    ? { baseUrl: custom.baseUrl, apiKey: custom.apiKey, timeoutMs: cfg.timeoutSeconds * 1000 }
+    : { baseUrl: cfg.baseUrl, apiKey: cfg.apiKey, timeoutMs: cfg.timeoutSeconds * 1000 };
+  const model = custom ? custom.model : cfg.model;
   const payload = {
-    model: cfg.model,
+    model,
     messages: withInstructions(messages, cfg.instructions, wantsJson),
     temperature,
     max_tokens: cfg.maxOutputTokens,
     ...(wantsJson ? { response_format: { type: 'json_object' } } : {}),
   };
-  const meta = { model: cfg.model, provider: cfg.provider };
+  const meta = { model, provider: custom ? `custom:${custom.provider}` : cfg.provider };
   let out = await callProvider(provider, payload);
   if (out.status === 400 && wantsJson && /response_format/i.test(out.text)) {
     delete payload.response_format;

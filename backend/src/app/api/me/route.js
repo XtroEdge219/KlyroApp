@@ -1,3 +1,4 @@
+import { capabilitiesOf } from '@/lib/aiAccess.js';
 import { query } from '@/lib/db.js';
 import { badRequest, notFound, unauthorized } from '@/lib/http.js';
 import { route } from '@/lib/route.js';
@@ -11,7 +12,7 @@ export const dynamic = 'force-dynamic';
 export const GET = route({}, async ({ userId }) => {
   const user = await findById(userId);
   if (!user) throw unauthorized('Your account no longer exists.');
-  return { user: publicUser(user) };
+  return { user: publicUser(user), capabilities: await capabilitiesOf(user.id) };
 });
 
 // PATCH /api/me — partial profile / settings update.

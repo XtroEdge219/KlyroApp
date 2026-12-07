@@ -2,6 +2,7 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Scan: asked when the user switches Camera on (onboarding or Profile › Privacy). -->
     <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <!-- Study reminders: show notifications (Android 13+) and re-arm them after a reboot. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
@@ -59,6 +60,10 @@
         </intent>
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE"/>
+        </intent>
+        <!-- Voice input in Study Chat (speech_to_text) -->
+        <intent>
+            <action android:name="android.speech.RecognitionService"/>
         </intent>
     </queries>
 </manifest>

@@ -1226,6 +1226,9 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
           data.camera = v;
         case DevicePermission.notifications:
           data.notifications = v;
+        case DevicePermission.microphone:
+          // Asked the first time voice input is used, not during onboarding.
+          break;
       }
     });
     if (!on) return apply(false);

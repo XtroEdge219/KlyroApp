@@ -6,8 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:image/image.dart' as img;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:studybuddy/core/navigation/tab_nav.dart';
+import 'package:studybuddy/core/services/library/scan_camera.dart';
 import 'package:studybuddy/core/services/math_solver.dart';
 import 'package:studybuddy/core/services/quiz/ai_settings.dart';
 import 'package:studybuddy/core/services/quiz/quiz_services.dart';
@@ -67,10 +69,55 @@ Uint8List _png() => Uint8List.fromList([
 Uint8List _pdf() =>
     Uint8List.fromList([...'%PDF-1.7\n'.codeUnits, ...List.filled(64, 0x20)]);
 
+/// A decodable photo, so the page editor can show and process it.
+Uint8List _photo() {
+  final image = img.Image(width: 60, height: 80);
+  for (var y = 0; y < 80; y++) {
+    for (var x = 0; x < 60; x++) {
+      final v = ((x ~/ 6 + y ~/ 8) % 2 == 0) ? 40 : 215;
+      image.setPixelRgb(x, y, v, v, v);
+    }
+  }
+  return Uint8List.fromList(img.encodeJpg(image));
+}
+
+/// Camera and photo library: hands out [_photo] until [shots] runs out.
+class _Camera implements ScanCamera {
+  int shots;
+  int opened = 0;
+  _Camera(this.shots);
+
+  @override
+  Future<PickedQuizFile?> capture({
+    required int page,
+    ScanSource source = ScanSource.camera,
+  }) async {
+    opened++;
+    if (shots <= 0) return null;
+    shots--;
+    return PickedQuizFile.memory('camera.jpg', _photo());
+  }
+
+  @override
+  Future<List<PickedQuizFile>> pickFromGallery({
+    required int firstPage,
+    required int limit,
+  }) async {
+    opened++;
+    if (shots <= 0) return const [];
+    shots--;
+    return [PickedQuizFile.memory('library.jpg', _photo())];
+  }
+
+  @override
+  Future<PickedQuizFile?> recoverLost({int page = 1}) async => null;
+}
+
 class _Rig {
   final _Picker picker;
+  final _Camera camera;
   final List<Map<String, Object?>> requests = [];
-  _Rig(this.picker);
+  _Rig(this.picker, this.camera);
 }
 
 Future<_Rig> _pump(
@@ -78,6 +125,7 @@ Future<_Rig> _pump(
   Widget home, {
   AiSettings ai = _configured,
   List<PickedQuizFile> files = const [],
+  int shots = 0,
   String Function(Map<String, Object?> body)? reply,
 }) async {
   GoogleFonts.config.allowRuntimeFetching = false;
@@ -85,10 +133,11 @@ Future<_Rig> _pump(
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
 
-  final rig = _Rig(_Picker(files));
+  final rig = _Rig(_Picker(files), _Camera(shots));
   final services = QuizServices(
     aiSettings: AiSettingsController(initial: ai),
     picker: rig.picker,
+    camera: rig.camera,
     httpClient: () => MockClient((req) async {
       final body = jsonDecode(req.body) as Map<String, Object?>;
       rig.requests.add(body);
@@ -313,8 +362,7 @@ void main() {
         files: [PickedQuizFile.memory('hw.png', _png())],
         reply: (_) => '3x + 1 = 10',
       );
-      await tester.tap(_sem('Scan a problem from a photo'));
-      await tester.pumpAndSettle();
+      await _scanVia(tester, 'Choose file');
       expect(_problemText(tester), '3x + 1 = 10');
       expect(rig.requests, hasLength(1));
       final content =
@@ -326,6 +374,43 @@ void main() {
         findsOneWidget,
       );
       await _drain(tester);
+    });
+
+    testWidgets('takes a photo, crops it and reads the problem', (
+      tester,
+    ) async {
+      final rig = await _pump(
+        tester,
+        const SolveProblemInputScreen(),
+        shots: 1,
+        reply: (_) => '2x = 8',
+      );
+      await _scanVia(tester, 'Take photo');
+      expect(rig.camera.opened, 1);
+      expect(find.text('Your problem'), findsOneWidget);
+      await tester.tap(find.text('Read problem'));
+      await tester.pumpAndSettle();
+
+      expect(_problemText(tester), '2x = 8');
+      final content =
+          ((rig.requests.single['messages']! as List).single as Map)['content']
+              as List;
+      final image = content.firstWhere(
+        (p) => (p as Map)['type'] == 'image_url',
+      );
+      final url = ((image as Map)['image_url'] as Map)['url'] as String;
+      expect(url, startsWith('data:image/jpeg;base64,'));
+      expect(rig.picker.opened, 0);
+      await _drain(tester);
+    });
+
+    testWidgets('cancelling the camera changes nothing', (tester) async {
+      final rig = await _pump(tester, const SolveProblemInputScreen());
+      await _scanVia(tester, 'Choose from photos');
+      expect(rig.camera.opened, 1);
+      expect(find.text('Read problem'), findsNothing);
+      expect(rig.requests, isEmpty);
+      expect(_problemText(tester), isEmpty);
     });
 
     testWidgets('asks to set up AI instead of opening the picker', (
@@ -352,8 +437,7 @@ void main() {
         const SolveProblemInputScreen(),
         files: [PickedQuizFile.memory('hw.pdf', _pdf())],
       );
-      await tester.tap(_sem('Scan a problem from a photo'));
-      await tester.pumpAndSettle();
+      await _scanVia(tester, 'Choose file');
       expect(find.textContaining('not a PDF'), findsOneWidget);
       expect(rig.requests, isEmpty);
       await _drain(tester);
@@ -368,8 +452,7 @@ void main() {
         files: [PickedQuizFile.memory('blank.png', _png())],
         reply: (_) => 'NO_TEXT',
       );
-      await tester.tap(_sem('Scan a problem from a photo'));
-      await tester.pumpAndSettle();
+      await _scanVia(tester, 'Choose file');
       expect(find.textContaining('No problem could be read'), findsOneWidget);
       expect(_problemText(tester), isEmpty);
       await _drain(tester);
@@ -590,3 +673,11 @@ void main() {
 Finder _sem(String label) => find.byWidgetPredicate(
   (w) => w is Semantics && w.properties.label == label,
 );
+
+/// Opens "Scan photo" and picks [option] from its sheet.
+Future<void> _scanVia(WidgetTester tester, String option) async {
+  await tester.tap(_sem('Scan a problem from a photo'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(option));
+  await tester.pumpAndSettle();
+}

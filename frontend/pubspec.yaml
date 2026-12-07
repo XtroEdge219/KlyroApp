@@ -53,6 +53,7 @@ dependencies:
   permission_handler: ^12.0.1
   web: ^1.1.1
   image: ^4.13.1
+  speech_to_text: ^7.3.0
 
 dev_dependencies:
   flutter_test:
