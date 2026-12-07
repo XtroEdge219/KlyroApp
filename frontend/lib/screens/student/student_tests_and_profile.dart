@@ -2515,10 +2515,10 @@ class ProfileAndSettingsScreen extends StatelessWidget {
               icon: CupertinoIcons.info_circle_fill,
               iconColor: AppColors.textSecondary,
               title: 'Version',
-              value: '1.1.0',
+              value: '1.2.0',
               onTap: () => AppToast.show(
                 context,
-                'StudyBuddy 1.1.0 (demo build)',
+                'StudyBuddy 1.2.0 (demo build)',
                 icon: CupertinoIcons.info_circle_fill,
                 iconColor: AppColors.accentGreen,
               ),

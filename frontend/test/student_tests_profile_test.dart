@@ -965,7 +965,7 @@ void main() {
 
       await tester.tap(find.text('Version'));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.textContaining('1.1.0 (demo build)'), findsOneWidget);
+      expect(find.textContaining('1.2.0 (demo build)'), findsOneWidget);
       await _drainToast(tester);
 
       await _scrollTo(tester, find.text('Screen catalog'));
