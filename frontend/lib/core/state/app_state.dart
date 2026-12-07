@@ -163,7 +163,10 @@ class AppState extends ChangeNotifier {
     _lessons.addAll(parseAll(out['lessons'], lessonFromApi));
     _exams.addAll(parseAll(out['exams'], examFromApi));
     _assignments.addAll(parseAll(out['assignments'], assignmentFromApi));
+    _sessions.addAll(parseAll(out['schedule'], scheduleFromApi));
     _mergeOnlineSubmissions(onlineSubmissionsFromApi(out['examSubmissions']));
+    final caps = out['capabilities'];
+    _canUseCustomAi = caps is Map && caps['customAi'] == true;
     final sub = out['subscription'];
     if (sub is Map) {
       subscription.apply(sub.cast<String, Object?>());
@@ -191,6 +194,8 @@ class AppState extends ChangeNotifier {
     _lessons.clear();
     _exams.clear();
     _assignments.clear();
+    _sessions.clear();
+    _canUseCustomAi = false;
   }
 
   void _onSessionExpired() {
@@ -237,6 +242,18 @@ class AppState extends ChangeNotifier {
 
   AppSettings _settings = const AppSettings();
   AppSettings get settings => _settings;
+
+  bool _canUseCustomAi = false;
+
+  /// True when the signed-in user is authorized to configure and use a custom AI model.
+  /// Enforced server-side for security; regular accounts see false.
+  bool get canUseCustomAi => _canUseCustomAi;
+
+  set canUseCustomAi(bool value) {
+    if (_canUseCustomAi == value) return;
+    _canUseCustomAi = value;
+    notifyListeners();
+  }
 
   bool _trialOfferPending = false;
 
@@ -1195,6 +1212,109 @@ class AppState extends ChangeNotifier {
     ];
   }
 
+  // ───────────── Student: Study Calendar & Schedule ─────────────
+
+  final List<StudySession> _sessions = [];
+  List<StudySession> get sessions => List.unmodifiable(_sessions);
+
+  void addSession(StudySession session) {
+    _sessions.add(session);
+    _sync((api) => api.put('/api/schedule/${session.id}', scheduleToApi(session)));
+    notifyListeners();
+  }
+
+  void updateSession(StudySession session) {
+    final idx = _sessions.indexWhere((s) => s.id == session.id);
+    if (idx >= 0) {
+      _sessions[idx] = session;
+    } else {
+      _sessions.add(session);
+    }
+    _sync((api) => api.put('/api/schedule/${session.id}', scheduleToApi(session)));
+    notifyListeners();
+  }
+
+  void deleteSession(String id) {
+    _sessions.removeWhere((s) => s.id == id);
+    _sync((api) => api.delete('/api/schedule/$id'));
+    notifyListeners();
+  }
+
+  void setOccurrenceStatus(String sessionId, String occurrenceDate, OccurrenceStatus status) {
+    final idx = _sessions.indexWhere((s) => s.id == sessionId);
+    if (idx < 0) return;
+    final s = _sessions[idx];
+    final nextOverrides = Map<String, SessionOverride>.from(s.overrides);
+    final existing = nextOverrides[occurrenceDate];
+    nextOverrides[occurrenceDate] = SessionOverride(
+      status: status,
+      date: existing?.date,
+      time: existing?.time,
+      durationMinutes: existing?.durationMinutes,
+      cancelled: existing?.cancelled,
+      at: status == OccurrenceStatus.completed ? DateTime.now() : existing?.at,
+    );
+    final updated = s.copyWith(overrides: nextOverrides);
+    _sessions[idx] = updated;
+    _sync((api) => api.put('/api/schedule/${s.id}', scheduleToApi(updated)));
+    notifyListeners();
+  }
+
+  void rescheduleOccurrence(String sessionId, String originalDate, String newDate, String newTime) {
+    final idx = _sessions.indexWhere((s) => s.id == sessionId);
+    if (idx < 0) return;
+    final s = _sessions[idx];
+    final nextOverrides = Map<String, SessionOverride>.from(s.overrides);
+    final existing = nextOverrides[originalDate];
+    nextOverrides[originalDate] = SessionOverride(
+      status: existing?.status,
+      date: newDate,
+      time: newTime,
+      durationMinutes: existing?.durationMinutes,
+      cancelled: existing?.cancelled,
+      at: existing?.at,
+    );
+    final updated = s.copyWith(overrides: nextOverrides);
+    _sessions[idx] = updated;
+    _sync((api) => api.put('/api/schedule/${s.id}', scheduleToApi(updated)));
+    notifyListeners();
+  }
+
+  void cancelOccurrence(String sessionId, String originalDate) {
+    final idx = _sessions.indexWhere((s) => s.id == sessionId);
+    if (idx < 0) return;
+    final s = _sessions[idx];
+    final nextOverrides = Map<String, SessionOverride>.from(s.overrides);
+    final existing = nextOverrides[originalDate];
+    nextOverrides[originalDate] = SessionOverride(
+      status: existing?.status,
+      date: existing?.date,
+      time: existing?.time,
+      durationMinutes: existing?.durationMinutes,
+      cancelled: true,
+      at: existing?.at,
+    );
+    final updated = s.copyWith(overrides: nextOverrides);
+    _sessions[idx] = updated;
+    _sync((api) => api.put('/api/schedule/${s.id}', scheduleToApi(updated)));
+    notifyListeners();
+  }
+
+  List<SessionOccurrence> occurrencesForRange(DateTime from, DateTime to, {DateTime? now}) {
+    final out = <SessionOccurrence>[];
+    for (final s in _sessions) {
+      out.addAll(s.occurrencesBetween(from, to, now: now));
+    }
+    out.sort((a, b) => a.startDateTime.compareTo(b.startDateTime));
+    return out;
+  }
+
+  List<SessionOccurrence> occurrencesForDay(DateTime day, {DateTime? now}) {
+    final start = DateTime(day.year, day.month, day.day);
+    final end = DateTime(day.year, day.month, day.day, 23, 59, 59);
+    return occurrencesForRange(start, end, now: now);
+  }
+
   // ───────────── Seed data ─────────────
 
   void _seed() {
@@ -1494,6 +1614,59 @@ class AppState extends ChangeNotifier {
           QuestionBank.pick(subject: 'Physics', count: 6, seed: 7),
         ),
         status: ExamStatus.draft,
+        createdAt: ago(1),
+      ),
+    ]);
+
+    String dateFmt(DateTime d) =>
+        '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+    final todayStr = dateFmt(now);
+    final yesterdayStr = dateFmt(now.subtract(const Duration(days: 1)));
+    final tomorrowStr = dateFmt(now.add(const Duration(days: 1)));
+
+    _sessions.addAll([
+      StudySession(
+        id: 'sch_seed_1',
+        subject: 'Physics',
+        title: 'Kinematics & Dynamics Practice',
+        notes: 'Review Newton’s laws and solve 10 MCQs from chapter 3.',
+        startDate: yesterdayStr,
+        startTime: '10:00',
+        durationMinutes: 60,
+        repeat: RepeatRule.weekly,
+        weekdays: [1, 3, 5],
+        reminderMinutes: 15,
+        overrides: {
+          yesterdayStr: SessionOverride(
+            status: OccurrenceStatus.completed,
+            at: now.subtract(const Duration(days: 1)),
+          ),
+        },
+        createdAt: ago(7),
+      ),
+      StudySession(
+        id: 'sch_seed_2',
+        subject: 'Maths',
+        title: 'Calculus Derivatives Drill',
+        notes: 'Chain rule, product rule, and implicit differentiation.',
+        startDate: todayStr,
+        startTime: '16:00',
+        durationMinutes: 45,
+        repeat: RepeatRule.daily,
+        reminderMinutes: 15,
+        createdAt: ago(3),
+      ),
+      StudySession(
+        id: 'sch_seed_3',
+        subject: 'Biology',
+        title: 'Cellular Respiration Flashcards',
+        notes: 'Review spaced repetition deck before test.',
+        startDate: tomorrowStr,
+        startTime: '14:30',
+        durationMinutes: 30,
+        repeat: RepeatRule.none,
+        reminderMinutes: 10,
         createdAt: ago(1),
       ),
     ]);

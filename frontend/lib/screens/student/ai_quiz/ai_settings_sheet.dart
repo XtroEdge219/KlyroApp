@@ -3,12 +3,18 @@ import 'package:flutter/cupertino.dart';
 import '../../../core/services/quiz/ai_client.dart';
 import '../../../core/services/quiz/ai_settings.dart';
 import '../../../core/services/quiz/quiz_services.dart';
+import '../../../core/state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/ios_widgets.dart';
 
 /// Lets the user point AI features at their own provider. Signed-in accounts use
 /// the app's built-in AI unless they switch this on.
 Future<void> showAiSettingsSheet(BuildContext context) {
+  final state = AppScope.read(context);
+  if (state.signedIn && !state.canUseCustomAi) {
+    AppToast.show(context, 'Custom AI is restricted to authorized administrators.');
+    return Future.value();
+  }
   final services = QuizServicesScope.read(context);
   return showAppSheet<void>(
     context,
@@ -23,6 +29,11 @@ class CustomAiRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    if (state.signedIn && !state.canUseCustomAi) {
+      return const SizedBox.shrink();
+    }
+
     final services = QuizServicesScope.of(context);
     return ListenableBuilder(
       listenable: services.aiSettings,

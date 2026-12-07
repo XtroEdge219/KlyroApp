@@ -28,6 +28,7 @@ import '../shared/subscription_screens.dart';
 import 'assigned_tests_screens.dart';
 import 'student_attempt_review.dart';
 import 'student_home_and_chat.dart';
+import 'study_calendar_screen.dart';
 import 'subjects_screen.dart';
 
 // ═════════════════════════════ Shared helpers ═════════════════════════════
@@ -2387,6 +2388,13 @@ class ProfileAndSettingsScreen extends StatelessWidget {
           header: 'Study',
           children: [
             AppRow(
+              icon: CupertinoIcons.calendar,
+              title: 'Study calendar',
+              value: '${state.sessions.length} scheduled',
+              chevron: true,
+              onTap: () => pushPage(context, const StudyCalendarScreen()),
+            ),
+            AppRow(
               icon: CupertinoIcons.book_fill,
               title: 'My subjects',
               value: p.subjects.isEmpty ? 'None yet' : '${p.subjects.length}',
@@ -2460,11 +2468,12 @@ class ProfileAndSettingsScreen extends StatelessWidget {
           ],
         ),
 
-        AppSection(
-          header: 'Advanced',
-          footer: 'Scanning, quizzes and the solver use StudyBuddy\'s built-in AI by default.',
-          children: const [CustomAiRow()],
-        ),
+        if (state.canUseCustomAi)
+          AppSection(
+            header: 'Advanced',
+            footer: 'Scanning, quizzes and the solver use StudyBuddy\'s built-in AI by default.',
+            children: const [CustomAiRow()],
+          ),
 
         AppSection(
           header: 'Privacy',

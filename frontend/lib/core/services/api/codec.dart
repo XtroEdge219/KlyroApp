@@ -60,6 +60,7 @@ Json settingsToApi(AppSettings s) => {
   'cameraPermission': s.cameraPermission,
   'micPermission': s.micPermission,
   'notificationPermission': s.notificationPermission,
+  'autoPracticeQuiz': s.autoPracticeQuiz,
   'reminderMinutes': s.reminderMinutes,
 };
 
@@ -86,6 +87,7 @@ AppSettings settingsFromApi(Object? raw, AppSettings base) {
       'notificationPermission',
       base.notificationPermission,
     ),
+    autoPracticeQuiz: b('autoPracticeQuiz', base.autoPracticeQuiz),
     reminderMinutes: j['reminderMinutes'] is int
         ? (j['reminderMinutes']! as int).clamp(0, 1439)
         : base.reminderMinutes,
@@ -382,6 +384,71 @@ Exam examFromApi(Json j) => Exam(
   assigned: j['assigned'] as bool? ?? false,
   dueAt: j['dueAt'] is String ? DateTime.tryParse(j['dueAt']! as String)?.toLocal() : null,
 );
+
+// ───────────── Study Calendar / Schedule ─────────────
+
+Map<String, dynamic> scheduleToApi(StudySession s) => {
+  'subject': s.subject,
+  'title': s.title,
+  'notes': s.notes,
+  'startDate': s.startDate,
+  'startTime': s.startTime,
+  'durationMinutes': s.durationMinutes,
+  'repeat': s.repeat.name,
+  'weekdays': s.weekdays,
+  if (s.untilDate != null) 'untilDate': s.untilDate,
+  if (s.reminderMinutes != null) 'reminderMinutes': s.reminderMinutes,
+  'overrides': {
+    for (final e in s.overrides.entries) e.key: e.value.toJson(),
+  },
+  'createdAt': _iso(s.createdAt),
+};
+
+StudySession scheduleFromApi(Json j) {
+  final rawRepeat = j['repeat'] as String? ?? 'none';
+  final repeat = RepeatRule.values.firstWhere(
+    (r) => r.name == rawRepeat,
+    orElse: () => RepeatRule.none,
+  );
+
+  final rawOverrides = j['overrides'];
+  final overrides = <String, SessionOverride>{};
+  if (rawOverrides is Map) {
+    for (final e in rawOverrides.entries) {
+      if (e.value is Map) {
+        try {
+          overrides[e.key.toString()] = SessionOverride.fromJson(
+            (e.value as Map).cast<String, dynamic>(),
+          );
+        } catch (_) {}
+      }
+    }
+  }
+
+  final rawWeekdays = j['weekdays'];
+  final weekdays = <int>[];
+  if (rawWeekdays is List) {
+    for (final w in rawWeekdays) {
+      if (w is num) weekdays.add(w.toInt());
+    }
+  }
+
+  return StudySession(
+    id: j['id']! as String,
+    subject: j['subject'] as String? ?? '',
+    title: j['title'] as String? ?? '',
+    notes: j['notes'] as String? ?? '',
+    startDate: j['startDate'] as String? ?? '',
+    startTime: j['startTime'] as String? ?? '09:00',
+    durationMinutes: (j['durationMinutes'] as num?)?.toInt() ?? 60,
+    repeat: repeat,
+    weekdays: weekdays,
+    untilDate: j['untilDate'] as String?,
+    reminderMinutes: (j['reminderMinutes'] as num?)?.toInt(),
+    overrides: overrides,
+    createdAt: _time(j['createdAt']),
+  );
+}
 
 /// Parses a list response item-by-item, skipping entries it can't read.
 List<T> parseAll<T>(Object? raw, T Function(Json) from) {

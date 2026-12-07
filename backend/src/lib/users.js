@@ -12,6 +12,7 @@ const BOOL_SETTINGS = [
   'cameraPermission',
   'micPermission',
   'notificationPermission',
+  'autoPracticeQuiz',
 ];
 
 export function publicUser(row) {

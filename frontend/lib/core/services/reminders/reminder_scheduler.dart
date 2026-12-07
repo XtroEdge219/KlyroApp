@@ -42,16 +42,16 @@ class ReminderScheduler {
     final s = state.settings;
     if (!state.signedIn ||
         state.profile.role != UserRole.student ||
-        !s.studyReminders ||
         !s.notificationPermission) {
       return const [];
     }
     return planReminders(
       now: clock(),
       minutes: s.reminderMinutes,
-      practiced: state.attempts.map((a) => a.date),
-      cards: state.flashcards,
+      practiced: s.studyReminders ? state.attempts.map((a) => a.date) : const [],
+      cards: s.studyReminders ? state.flashcards : const [],
       assignments: state.assignments,
+      sessions: state.sessions,
     );
   }
 

@@ -90,6 +90,7 @@ class AppSettings {
   final bool cameraPermission;
   final bool micPermission;
   final bool notificationPermission;
+  final bool autoPracticeQuiz;
 
   /// When the daily study reminder fires, in minutes after midnight (local).
   final int reminderMinutes;
@@ -104,6 +105,7 @@ class AppSettings {
     this.cameraPermission = false,
     this.micPermission = false,
     this.notificationPermission = false,
+    this.autoPracticeQuiz = false,
     this.reminderMinutes = 19 * 60,
   });
 
@@ -117,6 +119,7 @@ class AppSettings {
     bool? cameraPermission,
     bool? micPermission,
     bool? notificationPermission,
+    bool? autoPracticeQuiz,
     int? reminderMinutes,
   }) => AppSettings(
     appearance: appearance ?? this.appearance,
@@ -129,6 +132,7 @@ class AppSettings {
     micPermission: micPermission ?? this.micPermission,
     notificationPermission:
         notificationPermission ?? this.notificationPermission,
+    autoPracticeQuiz: autoPracticeQuiz ?? this.autoPracticeQuiz,
     reminderMinutes: reminderMinutes ?? this.reminderMinutes,
   );
 }
@@ -819,4 +823,268 @@ class Exam {
   int get onlineCount => submissions.where((s) => s.online).length;
 
   int get totalMarks => questions.fold<int>(0, (s, q) => s + q.marks);
+}
+
+// ───────────────────────────── Study Calendar & Scheduler ─────────────────────────────
+
+enum RepeatRule { none, daily, weekly, monthly }
+
+enum OccurrenceStatus { upcoming, inProgress, completed, skipped, missed }
+
+class SessionOverride {
+  final OccurrenceStatus? status;
+  final String? date;
+  final String? time;
+  final int? durationMinutes;
+  final bool? cancelled;
+  final DateTime? at;
+
+  const SessionOverride({
+    this.status,
+    this.date,
+    this.time,
+    this.durationMinutes,
+    this.cancelled,
+    this.at,
+  });
+
+  Map<String, dynamic> toJson() => {
+    if (status != null) 'status': status!.name,
+    if (date != null) 'date': date,
+    if (time != null) 'time': time,
+    if (durationMinutes != null) 'durationMinutes': durationMinutes,
+    if (cancelled != null) 'cancelled': cancelled,
+    if (at != null) 'at': at!.toUtc().toIso8601String(),
+  };
+
+  factory SessionOverride.fromJson(Map<String, dynamic> j) {
+    OccurrenceStatus? st;
+    final rawSt = j['status'] as String?;
+    if (rawSt == 'completed') st = OccurrenceStatus.completed;
+    if (rawSt == 'skipped') st = OccurrenceStatus.skipped;
+    return SessionOverride(
+      status: st,
+      date: j['date'] as String?,
+      time: j['time'] as String?,
+      durationMinutes: (j['durationMinutes'] as num?)?.toInt(),
+      cancelled: j['cancelled'] as bool?,
+      at: j['at'] != null ? DateTime.tryParse(j['at'] as String) : null,
+    );
+  }
+}
+
+class StudySession {
+  final String id;
+  final String subject;
+  final String title;
+  final String notes;
+  final String startDate; // 'YYYY-MM-DD'
+  final String startTime; // 'HH:MM'
+  final int durationMinutes;
+  final RepeatRule repeat;
+  final List<int> weekdays; // 1=Mon ... 7=Sun
+  final String? untilDate; // 'YYYY-MM-DD'
+  final int? reminderMinutes; // null = none, 0 = at start, 15 = 15m before
+  final Map<String, SessionOverride> overrides;
+  final DateTime createdAt;
+
+  const StudySession({
+    required this.id,
+    required this.subject,
+    this.title = '',
+    this.notes = '',
+    required this.startDate,
+    required this.startTime,
+    this.durationMinutes = 60,
+    this.repeat = RepeatRule.none,
+    this.weekdays = const [],
+    this.untilDate,
+    this.reminderMinutes = 15,
+    this.overrides = const {},
+    required this.createdAt,
+  });
+
+  StudySession copyWith({
+    String? id,
+    String? subject,
+    String? title,
+    String? notes,
+    String? startDate,
+    String? startTime,
+    int? durationMinutes,
+    RepeatRule? repeat,
+    List<int>? weekdays,
+    String? untilDate,
+    bool clearUntilDate = false,
+    int? reminderMinutes,
+    bool clearReminder = false,
+    Map<String, SessionOverride>? overrides,
+    DateTime? createdAt,
+  }) => StudySession(
+    id: id ?? this.id,
+    subject: subject ?? this.subject,
+    title: title ?? this.title,
+    notes: notes ?? this.notes,
+    startDate: startDate ?? this.startDate,
+    startTime: startTime ?? this.startTime,
+    durationMinutes: durationMinutes ?? this.durationMinutes,
+    repeat: repeat ?? this.repeat,
+    weekdays: weekdays ?? this.weekdays,
+    untilDate: clearUntilDate ? null : (untilDate ?? this.untilDate),
+    reminderMinutes: clearReminder ? null : (reminderMinutes ?? this.reminderMinutes),
+    overrides: overrides ?? this.overrides,
+    createdAt: createdAt ?? this.createdAt,
+  );
+
+  /// Expands occurrences of this session between [from] and [to] (inclusive of whole days).
+  List<SessionOccurrence> occurrencesBetween(DateTime from, DateTime to, {DateTime? now}) {
+    final curNow = now ?? DateTime.now();
+    final startParts = startDate.split('-').map(int.parse).toList();
+    final baseStart = DateTime(startParts[0], startParts[1], startParts[2]);
+    final untilParts = untilDate?.split('-').map(int.parse).toList();
+    final baseUntil = untilParts != null ? DateTime(untilParts[0], untilParts[1], untilParts[2]) : null;
+
+    final rangeFrom = DateTime(from.year, from.month, from.day);
+    final rangeTo = DateTime(to.year, to.month, to.day, 23, 59, 59);
+
+    final result = <SessionOccurrence>[];
+
+    void addOccurrence(DateTime origDay) {
+      if (baseUntil != null && origDay.isAfter(baseUntil)) return;
+      final dayKey = _formatDate(origDay);
+      final ov = overrides[dayKey];
+      if (ov?.cancelled == true) return;
+
+      final effDate = ov?.date ?? dayKey;
+      final effTime = ov?.time ?? startTime;
+      final effDuration = ov?.durationMinutes ?? durationMinutes;
+
+      final effParts = effDate.split('-').map(int.parse).toList();
+      final timeParts = effTime.split(':').map(int.parse).toList();
+      final occurrenceStart = DateTime(effParts[0], effParts[1], effParts[2], timeParts[0], timeParts[1]);
+      final occurrenceEnd = occurrenceStart.add(Duration(minutes: effDuration));
+
+      if (occurrenceStart.isAfter(rangeTo) || occurrenceEnd.isBefore(rangeFrom)) {
+        return;
+      }
+
+      OccurrenceStatus effStatus;
+      if (ov?.status != null) {
+        effStatus = ov!.status!;
+      } else if (occurrenceEnd.isBefore(curNow)) {
+        effStatus = OccurrenceStatus.missed;
+      } else if (occurrenceStart.isBefore(curNow) && occurrenceEnd.isAfter(curNow)) {
+        effStatus = OccurrenceStatus.inProgress;
+      } else {
+        effStatus = OccurrenceStatus.upcoming;
+      }
+
+      result.add(
+        SessionOccurrence(
+          session: this,
+          originalDate: dayKey,
+          date: effDate,
+          time: effTime,
+          durationMinutes: effDuration,
+          startDateTime: occurrenceStart,
+          endDateTime: occurrenceEnd,
+          status: effStatus,
+          isOverridden: ov != null,
+        ),
+      );
+    }
+
+    switch (repeat) {
+      case RepeatRule.none:
+        addOccurrence(baseStart);
+        break;
+
+      case RepeatRule.daily:
+        var cur = baseStart.isBefore(rangeFrom) ? rangeFrom : baseStart;
+        final maxDay = (baseUntil != null && baseUntil.isBefore(to)) ? baseUntil : to;
+        while (!cur.isAfter(maxDay)) {
+          addOccurrence(cur);
+          cur = cur.add(const Duration(days: 1));
+        }
+        break;
+
+      case RepeatRule.weekly:
+        final activeDays = weekdays.isNotEmpty ? weekdays : [baseStart.weekday];
+        var cur = baseStart.isBefore(rangeFrom) ? rangeFrom : baseStart;
+        final maxDay = (baseUntil != null && baseUntil.isBefore(to)) ? baseUntil : to;
+        while (!cur.isAfter(maxDay)) {
+          if (activeDays.contains(cur.weekday)) {
+            addOccurrence(cur);
+          }
+          cur = cur.add(const Duration(days: 1));
+        }
+        break;
+
+      case RepeatRule.monthly:
+        var year = baseStart.year;
+        var month = baseStart.month;
+        final targetDay = baseStart.day;
+        while (true) {
+          final daysInMonth = DateTime(year, month + 1, 0).day;
+          final actualDay = targetDay <= daysInMonth ? targetDay : daysInMonth;
+          final occurrenceDate = DateTime(year, month, actualDay);
+          if (baseUntil != null && occurrenceDate.isAfter(baseUntil)) break;
+          if (occurrenceDate.isAfter(rangeTo)) break;
+          if (!occurrenceDate.isBefore(baseStart)) {
+            addOccurrence(occurrenceDate);
+          }
+          month++;
+          if (month > 12) {
+            month = 1;
+            year++;
+          }
+        }
+        break;
+    }
+
+    result.sort((a, b) => a.startDateTime.compareTo(b.startDateTime));
+    return result;
+  }
+
+  static String _formatDate(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+}
+
+class SessionOccurrence {
+  final StudySession session;
+  final String originalDate;
+  final String date; // 'YYYY-MM-DD'
+  final String time; // 'HH:MM'
+  final int durationMinutes;
+  final DateTime startDateTime;
+  final DateTime endDateTime;
+  final OccurrenceStatus status;
+  final bool isOverridden;
+
+  const SessionOccurrence({
+    required this.session,
+    required this.originalDate,
+    required this.date,
+    required this.time,
+    required this.durationMinutes,
+    required this.startDateTime,
+    required this.endDateTime,
+    required this.status,
+    this.isOverridden = false,
+  });
+
+  bool get isCompleted => status == OccurrenceStatus.completed;
+  bool get isSkipped => status == OccurrenceStatus.skipped;
+  bool get isMissed => status == OccurrenceStatus.missed;
+  bool get isInProgress => status == OccurrenceStatus.inProgress;
+  bool get isUpcoming => status == OccurrenceStatus.upcoming;
+
+  String get subject => session.subject;
+  String get title => session.title.isNotEmpty ? session.title : session.subject;
+  String get notes => session.notes;
+
+  bool isSameDay(DateTime other) =>
+      startDateTime.year == other.year &&
+      startDateTime.month == other.month &&
+      startDateTime.day == other.day;
 }

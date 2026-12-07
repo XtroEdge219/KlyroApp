@@ -37,6 +37,7 @@ List<ReminderPlan> planReminders({
   required Iterable<DateTime> practiced,
   required Iterable<Flashcard> cards,
   required Iterable<Assignment> assignments,
+  Iterable<StudySession> sessions = const [],
   int days = 7,
 }) {
   DateTime day(DateTime t) => DateTime(t.year, t.month, t.day);
@@ -117,13 +118,63 @@ List<ReminderPlan> planReminders({
     n++;
   }
 
+  // ───────── Scheduled study sessions ─────────
+  final rangeEnd = today.add(Duration(days: days));
+  final occurrences = <SessionOccurrence>[];
+  for (final s in sessions) {
+    occurrences.addAll(s.occurrencesBetween(now, rangeEnd, now: now));
+  }
+  occurrences.sort((a, b) => a.startDateTime.compareTo(b.startDateTime));
+
+  var sessIdx = 0;
+  for (final occ in occurrences) {
+    if (sessIdx >= _maxSessions) break;
+    if (occ.isCompleted || occ.isSkipped) continue;
+
+    // 1) Lead reminder (e.g. 15 minutes before)
+    final leadMins = occ.session.reminderMinutes;
+    if (leadMins != null && leadMins > 0) {
+      final leadAt = occ.startDateTime.subtract(Duration(minutes: leadMins));
+      if (leadAt.isAfter(now) && !_asleep(leadAt)) {
+        plans.add(
+          ReminderPlan(
+            id: _sessionId + sessIdx * 2,
+            when: leadAt,
+            title: '${occ.subject} study session in $leadMins min',
+            body: occ.session.title.isNotEmpty
+                ? occ.session.title
+                : 'Scheduled for ${occ.time} (${occ.durationMinutes} min).',
+          ),
+        );
+      }
+    }
+
+    // 2) Starting now notification
+    final startAt = occ.startDateTime;
+    if (startAt.isAfter(now) && !_asleep(startAt)) {
+      plans.add(
+        ReminderPlan(
+          id: _sessionId + sessIdx * 2 + 1,
+          when: startAt,
+          title: '${occ.subject} session starting now',
+          body: occ.session.title.isNotEmpty
+              ? occ.session.title
+              : 'Time to study ${occ.subject} (${occ.durationMinutes} min).',
+        ),
+      );
+    }
+    sessIdx++;
+  }
+
   plans.sort((a, b) => a.when.compareTo(b.when));
   return plans;
 }
 
 const _studyId = 1000;
 const _assignmentId = 2000;
+const _sessionId = 3000;
 const _maxAssignments = 12;
+const _maxSessions = 20;
 
 /// Nobody wants a buzz in the middle of the night.
 bool _asleep(DateTime t) => t.hour < 7 || t.hour >= 22;

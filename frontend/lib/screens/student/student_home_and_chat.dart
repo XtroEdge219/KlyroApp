@@ -28,6 +28,7 @@ import 'package:studybuddy/screens/student/student_attempt_review.dart';
 import 'package:studybuddy/screens/student/student_library_and_upload.dart';
 import 'package:studybuddy/screens/student/student_solver_and_mcqs.dart';
 import 'package:studybuddy/screens/student/student_tests_and_profile.dart';
+import 'package:studybuddy/screens/student/study_calendar_screen.dart';
 
 // ───────────────────────────── Shared helpers ─────────────────────────────
 
@@ -347,6 +348,7 @@ class StudentHomeScreen extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.xl),
         const AssignedToYouSection(),
+        const _TodayScheduleSection(),
         const AppSectionTitle(
           'My progress',
           padding: EdgeInsets.only(bottom: AppSpacing.md),
@@ -700,6 +702,11 @@ class _QuickActions extends StatelessWidget {
   Widget build(BuildContext context) {
     final items = <_ActionSpec>[
       _ActionSpec(
+        'Calendar',
+        CupertinoIcons.calendar,
+        () => pushPage(context, const StudyCalendarScreen()),
+      ),
+      _ActionSpec(
         'Ask AI',
         CupertinoIcons.sparkles,
         () => pushFullScreen(context, const AiStudyChatScreen()),
@@ -723,11 +730,6 @@ class _QuickActions extends StatelessWidget {
         'Take a test',
         CupertinoIcons.doc_text_fill,
         () => pushPage(context, const CreateTestScreen()),
-      ),
-      _ActionSpec(
-        'Flashcards',
-        CupertinoIcons.rectangle_stack_fill,
-        () => pushPage(context, const FlashcardsDeckScreen()),
       ),
     ];
     Widget row(List<_ActionSpec> r) => IntrinsicHeight(
@@ -958,6 +960,110 @@ class _InlineEmpty extends StatelessWidget {
           actionLabel: actionLabel,
           onAction: onAction,
         ),
+      ),
+    );
+  }
+}
+
+class _TodayScheduleSection extends StatelessWidget {
+  const _TodayScheduleSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final today = DateTime.now();
+    final todayOccurrences = state.occurrencesForDay(today);
+
+    if (todayOccurrences.isEmpty && state.sessions.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final upcoming = todayOccurrences.where((o) => !o.isCompleted && !o.isSkipped).toList();
+    final completedCount = todayOccurrences.where((o) => o.isCompleted).length;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.xl),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Today\'s schedule',
+                style: AppTypography.headline.copyWith(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                ),
+              ),
+              CupertinoButton(
+                padding: EdgeInsets.zero,
+                onPressed: () => pushPage(context, const StudyCalendarScreen()),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Calendar',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    Icon(CupertinoIcons.chevron_right, size: 13, color: AppColors.primary),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          if (todayOccurrences.isEmpty)
+            GlassSurface(
+              padding: const EdgeInsets.all(AppSpacing.standard),
+              child: Row(
+                children: [
+                  Icon(CupertinoIcons.calendar_today, size: 20, color: AppColors.textSecondary),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Text(
+                      'No study sessions planned for today.',
+                      style: AppTypography.bodySecondary.copyWith(fontSize: 13),
+                    ),
+                  ),
+                  CupertinoButton(
+                    padding: EdgeInsets.zero,
+                    onPressed: () => pushPage(context, const StudyCalendarScreen()),
+                    child: const Text('Plan', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                  ),
+                ],
+              ),
+            )
+          else ...[
+            AppSection(
+              margin: EdgeInsets.zero,
+              footer: completedCount > 0
+                  ? '$completedCount of ${todayOccurrences.length} session${todayOccurrences.length == 1 ? '' : 's'} completed today'
+                  : null,
+              children: [
+                for (final occ in (upcoming.isNotEmpty ? upcoming.take(2) : todayOccurrences.take(2)))
+                  AppRow(
+                    icon: occ.isCompleted
+                        ? CupertinoIcons.checkmark_circle_fill
+                        : CupertinoIcons.clock_fill,
+                    iconColor: occ.isCompleted ? AppColors.primary : AppColors.primaryDark,
+                    title: '${occ.subject} • ${occ.time}',
+                    subtitle: occ.title.isNotEmpty ? occ.title : '${occ.durationMinutes} min study block',
+                    trailing: occ.isCompleted
+                        ? AppPill('Done', tone: AppTone.success)
+                        : AppPill('${occ.durationMinutes}m', tone: AppTone.neutral),
+                    chevron: true,
+                    onTap: () => pushPage(context, const StudyCalendarScreen()),
+                  ),
+              ],
+            ),
+          ],
+        ],
       ),
     );
   }
