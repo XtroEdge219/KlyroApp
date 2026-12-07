@@ -33,7 +33,7 @@ class QuizJob {
     required this.difficulty,
   }) : sourceText = '',
        sourceNames = const [],
-       _uploads = null;
+       textUploads = null;
 
   const QuizJob.regenerate({
     required this.sourceText,
@@ -41,30 +41,30 @@ class QuizJob {
     required this.count,
     required this.difficulty,
   }) : files = const [],
-       _uploads = null;
+       textUploads = null;
 
   /// A first quiz from text that was already read (a scanned page set, or
   /// material in the library). It counts and is limited like any new quiz;
-  /// [uploads] says what the text came from, for the plan check.
+  /// [textUploads] says what the text came from, for the plan check.
   const QuizJob.fromText({
     required this.sourceText,
     required this.sourceNames,
-    required List<UploadSpec> uploads,
+    required List<UploadSpec> this.textUploads,
     required this.count,
     required this.difficulty,
-  }) : files = const [],
-       _uploads = uploads;
+  }) : files = const [];
 
-  final List<UploadSpec>? _uploads;
+  /// What [QuizJob.fromText] text was read from; null for the other jobs.
+  final List<UploadSpec>? textUploads;
 
   /// New questions from an earlier quiz's text (a paid-plan feature).
-  bool get isRegenerate => files.isEmpty && _uploads == null;
+  bool get isRegenerate => files.isEmpty && textUploads == null;
 
   /// Skips reading files: the text is already there.
   bool get usesText => files.isEmpty;
 
   List<UploadSpec> get uploads =>
-      _uploads ??
+      textUploads ??
       [
         for (final f in files)
           UploadSpec(isPdf: f.kind == QuizFileKind.pdf, bytes: f.size),

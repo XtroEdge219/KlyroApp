@@ -24,7 +24,8 @@ extract text (PDF text layer via Syncfusion; images via vision-model OCR) → ge
 ## Tooling (Windows)
 `flutter.bat` can hang on its lock file; run the snapshot directly:
 `dart.exe --packages=<sdk>/packages/flutter_tools/.dart_tool/package_config.json <sdk>/bin/cache/flutter_tools.snapshot --no-version-check <args>`
-with `FLUTTER_ROOT` set.
+with `FLUTTER_ROOT` set. C: is nearly full on this machine: also set `TMP`/`TEMP` to a folder on H: (e.g. `H:/tmp_flutter`), else
+`flutter test` fails with "not enough space" (errno 112) while copying `.dill` files.
 
 Tests: `test/quiz_services_test.dart` (services), `test/ai_quiz_flow_test.dart` (UI flow).
 
@@ -118,10 +119,22 @@ user-safe). Title/subject autofill until the user edits them (`StudyAi.guessSubj
 - 4th source **Scan**: `ScanCamera` (`core/services/library/scan_camera.dart`, `image_picker`; `QuizServices.camera`, swappable in tests)
   takes up to 10 pages, each read by vision OCR (uses the built-in AI; shows "AI scan is ready", never opens a setup popup — when no AI is available it toasts a pointer to Settings › Advanced), merged into ONE item by `MaterialIngestor.fromScans`.
   iOS needs `NSCameraUsageDescription` / `NSPhotoLibraryUsageDescription` (set in `ios/Runner/Info.plist`). Web falls back to a photo chooser.
+  - "Back to Home after taking a photo" bug = Android killing the app while the camera is in front (process death), so it restarted at Home. Fix:
+    `ScanSessionStore` (`scan_session.dart`) writes a capture marker before the camera opens and a draft of confirmed pages; `ScanCamera.recoverLost`
+    (`retrieveLostData`) brings the photo back; `ScanRecoveryHost` (`screens/student/scan_recovery_host.dart`, wraps the student shell in `main.dart`)
+    reopens `UploadMaterialScreen(resumeScan: true)`. Android `<queries>` declares `IMAGE_CAPTURE`. Real-device process death is not verified yet.
+  - Flow: "Scan a page" / "Choose from photos" → camera permission asked first (`askForPermission`) → `ScanReviewScreen` (Retake / "Use this page",
+    rotate, crop, brightness/contrast/document; dark/empty warnings) → `ScanImageOps` (`scan_image_ops.dart`, `image` package in an isolate, ≤1800 px JPEG)
+    → per-page OCR with spinner, Retry and remove → "Add to library". Cancel/errors only leave a note; `PopScope` asks before discarding pages.
+  - After adding one scan, `ProcessingStatesScreen(scanBytes:)` shows "Make a quiz from this scan" → `AiQuizFromMaterialScreen` → `QuizJob.fromText`
+    (counts as a new quiz, not a paid regenerate) → the normal generating / play / results / save screens.
+  - Page images are stored per account: `AppState.saveScanPages` → `PUT /api/docs/:id/scans/:page` (table `doc_scans`, `src/lib/docScans.js`, 2 MB, 20 pages).
+  - Test hooks: `ScanImageOps.useIsolates = false`, `ScanSessionStore.memory = {}` (set in `test/flutter_test_config.dart`). Tests: scan group in
+    `test/library_upload_test.dart`, `test/scan_services_test.dart`, "quiz from scanned text" in `test/ai_quiz_flow_test.dart`, `backend/test/doc-scans.test.js`.
 - **Auto generate** switches (Summary on, Flashcards on, Practice Quiz off): flashcards go straight to the deck; Practice Quiz only for one item
   with a subject that has a question bank, and makes "Start practice quiz" the main CTA on `ProcessingStatesScreen` (`flashcardsAdded`, `practiceQuiz`).
 - Library meter shows an **Upgrade** pill on Free (always) and "See plans" on paid plans when nearly full.
-- Not built: crop/edge detection for scans, folders/tags. Tests: `test/library_upload_test.dart`, `backend/test/subscription.test.js`.
+- Not built: automatic edge detection / perspective fix for scans (crop is manual), folders/tags. Tests: `test/library_upload_test.dart`, `backend/test/subscription.test.js`.
 
 ## Solver tab
 `lib/screens/student/student_solver_and_mcqs.dart` (`SolveProblemInputScreen`, `ProblemSolutionScreen`), engine `lib/core/services/math_solver.dart`
@@ -233,10 +246,16 @@ endpoints are in `backend/README.md` ("Admin panel"). Create an admin with `npm 
 - UI (`admin/`, top-level folder served by the backend at `/admin`; `ADMIN_UI_DIR` overrides): `js/app.js` shell + hash router (`#/users/:id?…`), `js/pages/*` (each exports `page({query, params})`), `js/components.js` (dialogs, tables, `asyncRegion`),
   `js/charts.js` (SVG bar charts with table toggle, keyboard and tooltip), `styles.css` tokens (light/dark via `html[data-theme]`, set by blocking `js/theme.js`).
   Render with `h()`/`textContent` only (never innerHTML with data); SVG colours via `el.style.fill` (CSP).
+  Look mirrors the app's Liquid Glass: `--backdrop` sky→mint gradient + curved `body::before` wash, `--glass*` tokens on sidebar/cards/dialogs,
+  `--brand-fill` green pill buttons, Inter (Google Fonts link in `index.html`), green `--focus` ring. Change tokens, not per-component colours.
 - Usage (`src/admin/usage.js`, `user_activity` written by `touchActivity` in `requireAuth`, 5-min throttle) and AI settings (`src/settings.js`, `src/aiProvider.js`,
   `src/admin/settings.js`): `.env` is the default, panel overrides live in `app_settings` key `ai` (merged per field, key AES-256-GCM via `SETTINGS_ENCRYPTION_KEY`,
   never returned/audited, 15 s cache). `src/app/api/ai/chat/route.js` reads `getAiConfig()`. Plan control: `POST /users/:id/subscription/set` (409 `has_subscription` for Apple payers); UI `pages/planDialog.js`.
-- Tests: `backend/test/admin.test.js`. Tests preload `test/env.mjs` (blanks `SMTP_HOST`); single file: `node --import ./test/env.mjs --test test/<file>`. They hit the real DB in `backend/.env`.
+- Tests: `backend/test/admin.test.js`. Tests preload `test/setup.mjs`; single file: `node --env-file-if-exists=.env --import ./test/setup.mjs --test test/<file>`. Tests create `…@studybuddy.test` accounts
+  and only delete them in `after()`, so a killed run leaves them behind. `setup.mjs` therefore uses `TEST_DATABASE_URL` and **refuses a non-localhost
+  `DATABASE_URL`** (the live Neon DB the admin panel shows) unless `ALLOW_SHARED_TEST_DB=1`. A test DB (local Postgres or Neon branch) is not set up yet.
+  2026-12-07 cleanup of the live DB: 114 test users, 23 test admins, 259 test audit rows, 10 announcements, 30 fake Apple notifications (txn `900000000999`),
+  9 orphan trial claims, rate-limit rows. Left: 2 real users, 1 admin.
 - Students / Teachers pages (`src/admin/people.js`, `admin/js/pages/peoplePage.js` shared by `students.js` + `teachers.js`): role-scoped lists
   (`GET /students|/teachers` + `/summary`; students: tests, avg score, materials, flashcards, classes; teachers: classes, students, exams, lesson plans).
   `GET /users/:id` also returns `learning` (`learningOf`, rendered by `pages/learning.js` on the user page and side panel). Avg score = raw % correct

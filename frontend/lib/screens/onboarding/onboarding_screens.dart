@@ -1342,7 +1342,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
               children: [
                 const FittedBox(
                   fit: BoxFit.scaleDown,
-                  child: PermissionsArt(width: 280),
+                  child: PermissionsArt(width: 200),
                 ),
                 const SizedBox(height: AppSpacing.lg),
                 Container(

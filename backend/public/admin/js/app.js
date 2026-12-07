@@ -1,5 +1,5 @@
 import { get, hasToken, onSessionExpired, post, setToken } from './api.js';
-import { avatar, btn, errorBlock, formDialog, loadingBlock, toast } from './components.js';
+import { avatar, btn, errorBlock, formDialog, toast } from './components.js';
 import { clear, h, icon } from './dom.js';
 import aiPage from './pages/ai.js';
 import announcementsPage from './pages/announcements.js';
@@ -198,7 +198,7 @@ onSessionExpired(() => {
 // ───────── Start ─────────
 async function start() {
   if (!hasToken()) return showLogin();
-  app.append(loadingBlock('Loading…'));
+  // The boot screen from index.html stays up until the shell replaces it.
   try {
     admin = (await get('/auth/me')).admin;
     showShell();

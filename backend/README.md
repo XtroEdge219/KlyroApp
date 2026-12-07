@@ -12,7 +12,7 @@ cp .env.example .env     # then fill in DATABASE_URL and JWT_SECRET
 npm run migrate          # creates tables (idempotent, safe to re-run)
 npm run dev              # http://localhost:4000
 npm run build && npm start   # production build, http://localhost:4000
-npm test                 # integration tests against DATABASE_URL
+npm test                 # integration tests against TEST_DATABASE_URL (refuses a remote DATABASE_URL)
 ```
 
 | Variable | Purpose |

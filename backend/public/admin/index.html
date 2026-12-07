@@ -7,11 +7,26 @@
   <meta name="color-scheme" content="light dark">
   <title>StudyBuddy Admin</title>
   <link rel="icon" href="/admin/favicon.png" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="/admin/styles.css">
   <script src="/admin/js/theme.js"></script>
 </head>
 <body>
-  <div id="app"></div>
+  <div id="app">
+    <div class="boot" role="status" aria-live="polite">
+      <div class="boot-card">
+        <div class="boot-mark">
+          <span class="boot-ring" aria-hidden="true"></span>
+          <img src="/admin/logo.png" alt="" width="48" height="48">
+        </div>
+        <p class="boot-title">StudyBuddy Admin</p>
+        <p class="boot-caption">Getting your dashboard ready…</p>
+        <span class="boot-bar" aria-hidden="true"></span>
+      </div>
+    </div>
+  </div>
   <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
   <noscript><p class="noscript">The admin panel needs JavaScript.</p></noscript>
   <script type="module" src="/admin/js/app.js"></script>

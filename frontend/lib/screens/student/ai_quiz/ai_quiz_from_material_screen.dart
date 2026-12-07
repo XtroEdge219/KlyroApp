@@ -65,7 +65,7 @@ class _AiQuizFromMaterialScreenState extends State<AiQuizFromMaterialScreen> {
         job: QuizJob.fromText(
           sourceText: widget.text,
           sourceNames: [widget.title],
-          uploads: [widget.upload],
+          textUploads: [widget.upload],
           count: _effectiveCount(sub.limits),
           difficulty: _effectiveDifficulty(sub.limits),
         ),
