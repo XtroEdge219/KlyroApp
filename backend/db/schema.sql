@@ -427,3 +427,25 @@ CREATE TABLE IF NOT EXISTS rate_limits (
   hits         int         NOT NULL DEFAULT 1,
   PRIMARY KEY (key, window_start)
 );
+
+-- Plan display names changed: Pro -> Starter, Max -> Pro. Ids (`pro`, `max`) stay, because Apple/Stripe products,
+-- subscription rows and the trial plan point at them. Only an untouched stored name is renamed (idempotent), and
+-- updated_at moves so running instances reload the catalogue.
+UPDATE app_settings
+   SET value = jsonb_set(value, '{plans,pro,name}', '"Starter"'), updated_at = now()
+ WHERE key = 'plans' AND value #>> '{plans,pro,name}' = 'Pro';
+UPDATE app_settings
+   SET value = jsonb_set(value, '{plans,max,name}', '"Pro"'), updated_at = now()
+ WHERE key = 'plans' AND value #>> '{plans,max,name}' = 'Max';
+
+-- Pages of a scanned library item (JPEG, one row per page), kept with the item in the user's account.
+CREATE TABLE IF NOT EXISTS doc_scans (
+  user_id      uuid        NOT NULL,
+  doc_id       text        NOT NULL,
+  page         int         NOT NULL CHECK (page BETWEEN 1 AND 20),
+  content_type text        NOT NULL,
+  data         bytea       NOT NULL,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, doc_id, page),
+  FOREIGN KEY (user_id, doc_id) REFERENCES library_docs(user_id, id) ON DELETE CASCADE
+);

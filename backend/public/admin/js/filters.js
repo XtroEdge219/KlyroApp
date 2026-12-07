@@ -131,7 +131,7 @@ export function filterMenu({ fields, values, onChange, onClear }) {
   return { el, sync, destroy: () => close() };
 }
 
-/** Row of removable chips ("Plan: Max ×"), one per field that is not on its "any" option. */
+/** Row of removable chips ("Plan: Pro ×"), one per field that is not on its "any" option. */
 export function filterChips({ fields, values, onRemove }) {
   const el = h('div', { class: 'chip-row', 'aria-label': 'Applied filters' });
   function sync() {

@@ -237,7 +237,7 @@ function parseUntil(value) {
 const target = (u, details) => ({ type: 'user', id: u.id, label: u.email, details });
 
 // POST /api/admin/users/:id/subscription/grant — { plan, days, note? }
-// Gives a free Pro/Max period (support gesture, giveaway, refund goodwill). Granting again
+// Gives a free Starter/Pro period (support gesture, giveaway, refund goodwill). Granting again
 // while a grant is running extends it. Never overrides a live App Store subscription.
 export async function grantSubscription(req) {
   const id = uuidParam(req.params.id);
@@ -273,7 +273,7 @@ export async function grantSubscription(req) {
 }
 
 // POST /api/admin/users/:id/subscription/set — { plan: 'free'|'pro'|'max', until?: 'YYYY-MM-DD', days?: 1..365, forever?: true, note? }
-// The one control the panel uses to put a user on a plan. Pro/Max replace the current admin
+// The one control the panel uses to put a user on a plan. Starter/Pro replace the current admin
 // grant (no end given while a grant is running keeps its end date; `until` is the last day of access); Free ends the grant and any
 // running trial. A live App Store subscription is never touched: Apple owns that one.
 export async function setSubscription(req) {

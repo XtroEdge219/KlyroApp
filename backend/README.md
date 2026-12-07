@@ -128,20 +128,25 @@ omits the email on later sign-ins); verified email matches an account → linked
 
 - `PUT /api/me/avatar` — raw body (`application/octet-stream`), max 1 MB. The type is decided from the bytes
   (PNG/JPEG/WebP magic numbers); the client's `Content-Type` is ignored. Returns `{ avatarUpdatedAt }`.
+- `GET /api/me/avatar` — your own picture (404 when you have none). The app loads it on every sign-in / launch; this
+  route was lost in the Express → Next.js move, which is why photos vanished after a restart.
 - `DELETE /api/me/avatar` — removes it.
 - `GET /api/avatars/:userId` — the image. Only the owner, or someone who shares a class with them (teacher ↔ enrolled
-  student), can fetch it; everyone else gets 404. Served `private, no-cache` + `nosniff`.
+  student), can fetch it; everyone else gets 404. Served `private, no-cache` + `nosniff`, with an `ETag` (the version)
+  so `If-None-Match` revalidation returns 304.
 - Bytes live in `user_avatars` (cascade-deleted with the account); `users.avatar_updated_at` is the version and is
   returned by `/api/me`, `/api/bootstrap` and class member lists so clients know when to refetch.
 
-## Subscriptions (Free / Pro / Max)
+## Subscriptions (Free / Starter / Pro)
+
+**Names vs ids:** the plan ids stay `pro` and `max` (Apple/Stripe product ids, subscription rows, the trial plan); only the display names changed: `pro` is shown as **Starter** and `max` as **Pro**. `npm run migrate` renames the stored override in `app_settings` too.
 
 Plans, limits and prices live in `src/lib/plans.json` (single source; the Flutter `plan_catalog.dart` mirrors it and a test
 fails if they drift). Entitlement is computed on the server from timestamps (`src/lib/subscriptions.js`), never trusted from
 the client. Statuses: `free`, `trial`, `active`, `cancelled` (access until period end), `grace`, `billing_retry`,
 `expired`, `revoked`.
 
-- **Free trial.** 7 days of Pro, once per person, no card. Eligibility is keyed by an HMAC of the normalised email
+- **Free trial.** 7 days of Starter, once per person, no card. Eligibility is keyed by an HMAC of the normalised email
   (`trial_claims`), so deleting and re-registering the account does not give a second trial.
 - **Purchases.** StoreKit 2 signed transactions (JWS) are verified with `@apple/app-store-server-library`
   (`SignedDataVerifier`, Apple root certificates in `certs/apple/`). A purchase is bound to the account through
@@ -168,7 +173,7 @@ Endpoints (Bearer token): `GET /api/subscription`, `POST /trial`, `POST /trial/c
 App Store Connect setup: subscription group `studybuddy_premium` with auto-renewable products — monthly
 `com.studybuddy.studybuddy.pro.monthly` ($2.99–3 tier) and `com.studybuddy.studybuddy.max.monthly` ($4.99–5 tier), yearly
 `com.studybuddy.studybuddy.pro.yearly` ($29.99–30 tier) and `com.studybuddy.studybuddy.max.yearly` ($49.99–50 tier). Rank within the
-group, highest first: Max yearly, Max monthly, Pro yearly, Pro monthly. Each plan has a monthly and a yearly product id in
+group, highest first: Pro yearly, Pro monthly, Starter yearly, Starter monthly. Each plan has a monthly and a yearly product id in
 `plans.json` (`productId` / `productIdYearly`, `priceUsdMonthly` / `priceUsdYearly`); both grant the same limits, and
 `subscription.billing` (`monthly` | `yearly`) in the API tells the client which one the user is on. The admin dashboard counts a
 yearly subscriber as a twelfth of the yearly price in monthly revenue. Do **not** configure an Apple introductory offer: the 7-day trial is server-side.
@@ -226,8 +231,8 @@ Set `ADMIN_PANEL=false` to remove `/admin` and `/api/admin` entirely (for exampl
 - **Overview**: totals, new accounts and AI usage per day, plan split, accounts needing attention, recent admin activity.
 - **Users**: search plus a Filters panel (role, plan, status, sign-in method, joined, last active; applied filters show as removable chips;
   `GET /users?q=&role=&plan=&status=&signin=&joined=&active=&sort=`), detail page, suspend/reinstate (revokes sessions, blocks sign-in with 403 `account_suspended`), sign a
-  device or every device out, unlock a locked login, delete (typed email), change plan (Free/Pro/Max, with a length or no end date), start/extend/reset a trial.
-  The list page has four headline tiles (`GET /users/summary`: total, active, unverified, Max; clicking one filters the table), quick pills, row
+  device or every device out, unlock a locked login, delete (typed email), change plan (Free/Starter/Pro, with a length or no end date), start/extend/reset a trial.
+  The list page has four headline tiles (`GET /users/summary`: total, active, unverified, Pro; clicking one filters the table), quick pills, row
   checkboxes, a "⋯" menu per row and a **User Details** side panel (click a row: change plan, reset password, suspend/reinstate, last audit entries).
   **Export CSV** (`GET /users/export?<list filters>&ids=a,b`, max 5000 rows, formula-safe, audited as `users.export`) downloads the filtered or selected rows.
   **Invite user** (`POST /users/invite {email, role}`, 30/hour per admin, 409 `email_taken`) emails an invitation but creates no account; without SMTP it is only logged
@@ -290,3 +295,13 @@ Postgres (`rate_limits`); the plan catalogue refreshes from the database about e
 HTTPS, a real SMTP provider (production never returns one-time codes in responses, so without SMTP nobody can verify an email),
 explicit `CORS_ORIGINS`, rotate any credentials that were shared in chat, and store tokens in the platform keychain
 (`flutter_secure_storage`) instead of SharedPreferences.
+
+## Scanned pages
+
+The Add material › Scan flow keeps the pictures with the library item (signed-in accounts only; the offline demo keeps nothing).
+- `PUT /api/docs/:id/scans/:page` — raw body, one page (1–20), max 2 MB. The type comes from the bytes (PNG/JPEG/WebP). 404 when the
+  item does not exist, 413 `too_large`, 400 `invalid_image` / `invalid_page`.
+- `GET /api/docs/:id/scans` — `{ pages: [{ page, contentType, size }] }`; `GET /api/docs/:id/scans/:page` — the image (owner only).
+- `DELETE /api/docs/:id/scans` — drops the pictures (the item and its text stay). They are also deleted with the item or the account.
+- Table `doc_scans`; the extracted text is the item's `content` (12,000 chars) and the quiz is saved by the quiz results screen.
+- Tests: `backend/test/doc-scans.test.js`.

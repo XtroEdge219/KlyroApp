@@ -7,9 +7,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:image/image.dart' as img;
 import 'package:studybuddy/core/services/api/codec.dart';
 import 'package:studybuddy/core/services/library/material_ingest.dart';
 import 'package:studybuddy/core/services/library/scan_camera.dart';
+import 'package:studybuddy/core/services/permissions/device_permissions.dart';
 import 'package:studybuddy/core/services/quiz/ai_settings.dart';
 import 'package:studybuddy/core/services/quiz/mcq_generation.dart';
 import 'package:studybuddy/core/services/quiz/quiz_errors.dart';
@@ -26,6 +28,8 @@ import 'package:studybuddy/core/widgets/glass.dart';
 import 'package:studybuddy/core/widgets/ios_widgets.dart';
 import 'package:studybuddy/models/models.dart';
 import 'package:studybuddy/screens/student/student_library_and_upload.dart';
+
+import 'fake_permissions.dart';
 
 const _bio =
     'Photosynthesis happens in the chloroplast of plant cells. Cells use DNA '
@@ -50,21 +54,61 @@ class _Picker implements QuizFilePicker {
   }
 }
 
-/// Hands out one tiny JPEG per call; null once [shots] is used up (= cancelled).
+/// A page that decodes (the editor reads the picture) and is not blank.
+Uint8List _photo() {
+  final image = img.Image(width: 60, height: 80);
+  for (var y = 0; y < 80; y++) {
+    for (var x = 0; x < 60; x++) {
+      final v = ((x ~/ 6 + y ~/ 8) % 2 == 0) ? 40 : 215;
+      image.setPixelRgb(x, y, v, v, v);
+    }
+  }
+  return Uint8List.fromList(img.encodeJpg(image));
+}
+
+/// Hands out one small photo per call; null once [shots] is used up (= cancelled).
 class _Camera implements ScanCamera {
   int shots;
   int opened = 0;
+
+  /// Thrown by the next capture, once.
+  ScanCameraException? fail;
+
+  /// Returned by [recoverLost] (a photo Android never delivered).
+  PickedQuizFile? lost;
+  final List<PickedQuizFile> gallery = [];
   _Camera(this.shots);
 
   @override
-  Future<PickedQuizFile?> capture({required int page}) async {
+  Future<PickedQuizFile?> capture({
+    required int page,
+    ScanSource source = ScanSource.camera,
+  }) async {
     opened++;
+    final e = fail;
+    if (e != null) {
+      fail = null;
+      throw e;
+    }
     if (shots <= 0) return null;
     shots--;
-    return PickedQuizFile.memory(
-      'Scan page $page.jpg',
-      Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, ...List.filled(64, 0x20)]),
-    );
+    return PickedQuizFile.memory('Scan page $page.jpg', _photo());
+  }
+
+  @override
+  Future<List<PickedQuizFile>> pickFromGallery({
+    required int firstPage,
+    required int limit,
+  }) async {
+    opened++;
+    return gallery.take(limit).toList();
+  }
+
+  @override
+  Future<PickedQuizFile?> recoverLost({int page = 1}) async {
+    final l = lost;
+    lost = null;
+    return l;
   }
 }
 
@@ -97,7 +141,8 @@ class _Harness {
 
 /// A page with a button, so the upload screen has somewhere to pop back to.
 class _Launcher extends StatelessWidget {
-  const _Launcher();
+  final bool resume;
+  const _Launcher({this.resume = false});
 
   @override
   Widget build(BuildContext context) => CupertinoPageScaffold(
@@ -105,7 +150,11 @@ class _Launcher extends StatelessWidget {
       child: CupertinoButton(
         child: const Text('open upload'),
         onPressed: () => Navigator.of(context).push(
-          CupertinoPageRoute<void>(builder: (_) => const UploadMaterialScreen()),
+          CupertinoPageRoute<void>(builder: (_) => UploadMaterialScreen(
+            initialSource: resume ? UploadSource.scan : UploadSource.files,
+            resumeScan: resume,
+          ),
+        ),
         ),
       ),
     ),
@@ -122,6 +171,7 @@ Future<_Harness> _pump(
   Size size = const Size(390, 1300),
   int shots = 0,
   bool aiReady = true,
+  PickedQuizFile? lost,
 }) async {
   GoogleFonts.config.allowRuntimeFetching = false;
   tester.view.physicalSize = size * 3;
@@ -129,7 +179,7 @@ Future<_Harness> _pump(
   addTearDown(tester.view.reset);
 
   final picker = _Picker(files);
-  final camera = _Camera(shots);
+  final camera = _Camera(shots)..lost = lost;
   final services = QuizServices(
     picker: picker,
     camera: camera,
@@ -171,7 +221,7 @@ Future<_Harness> _pump(
         child: CupertinoApp(
           debugShowCheckedModeBanner: false,
           theme: appCupertinoTheme,
-          home: const _Launcher(),
+          home: _Launcher(resume: lost != null),
         ),
       ),
     ),
@@ -266,7 +316,7 @@ void main() {
       expect(_titleField(tester), 'My own title');
     });
 
-    testWidgets('several files become separate library items (Pro)', (
+    testWidgets('several files become separate library items (Starter)', (
       tester,
     ) async {
       final h = await _pump(
@@ -398,6 +448,14 @@ void main() {
     const page1 = 'Cell biology\n\n$_bio';
     const page2 = 'The nucleus stores DNA and directs the cell.';
 
+    /// Walks the editor after a photo: waits for the picture, then confirms.
+    Future<void> usePage(WidgetTester tester) async {
+      await tester.pumpAndSettle();
+      expect(find.text('Use this page'), findsOneWidget);
+      await tester.tap(find.text('Use this page'));
+      await tester.pumpAndSettle();
+    }
+
     testWidgets('pages taken one after another become a single item', (
       tester,
     ) async {
@@ -409,10 +467,10 @@ void main() {
       await tester.tap(find.text('Scan'));
       await tester.pump();
       await tester.tap(find.text('Scan a page'));
-      await tester.pumpAndSettle();
+      await usePage(tester);
       expect(find.text('Page 1'), findsOneWidget);
       await tester.tap(find.text('Scan another page'));
-      await tester.pumpAndSettle();
+      await usePage(tester);
       expect(find.text('Page 2'), findsOneWidget);
       expect(_titleField(tester), 'Cell biology');
 
@@ -424,6 +482,46 @@ void main() {
       expect(doc.content, contains('mitochondria'));
       expect(doc.content, contains('nucleus'));
       await tester.pump(const Duration(seconds: 4));
+    });
+
+    testWidgets('the photo stays on a review screen until it is confirmed', (
+      tester,
+    ) async {
+      await _pump(tester, shots: 1, texts: const {'Scan page 1.jpg': page1});
+      await tester.tap(find.text('Scan'));
+      await tester.pump();
+      await tester.tap(find.text('Scan a page'));
+      await tester.pumpAndSettle();
+      // Not on the library, not on Home: the editor with its actions.
+      expect(find.text('Use this page'), findsOneWidget);
+      expect(find.text('Retake'), findsOneWidget);
+      expect(find.text('Scan another page'), findsNothing, reason: 'nothing added yet');
+      await tester.tap(find.text('Use this page'));
+      await tester.pumpAndSettle();
+      expect(find.text('Page 1'), findsOneWidget);
+      expect(find.text('Add material'), findsWidgets);
+    });
+
+    testWidgets('Retake opens the camera again without adding a page', (
+      tester,
+    ) async {
+      final h = await _pump(
+        tester,
+        shots: 2,
+        texts: const {'Scan page 1.jpg': page1},
+      );
+      await tester.tap(find.text('Scan'));
+      await tester.pump();
+      await tester.tap(find.text('Scan a page'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Retake'));
+      await tester.pumpAndSettle();
+      expect(h.camera.opened, 2);
+      expect(find.text('Use this page'), findsOneWidget);
+      await tester.tap(find.text('Use this page'));
+      await tester.pumpAndSettle();
+      expect(find.text('Page 1'), findsOneWidget);
+      expect(find.text('Page 2'), findsNothing);
     });
 
     testWidgets('says AI scan is ready, with no setup popup', (tester) async {
@@ -461,18 +559,132 @@ void main() {
       await tester.tap(find.text('Scan'));
       await tester.pump();
       await tester.tap(find.text('Scan a page'));
-      await tester.pumpAndSettle();
+      await usePage(tester);
       await tester.tap(find.text('Scan another page'));
       await tester.pumpAndSettle();
       expect(h.camera.opened, 2);
       expect(find.text('Page 1'), findsOneWidget);
       expect(find.text('Page 2'), findsNothing);
+      expect(find.text('Add material'), findsWidgets, reason: 'still here');
 
       await tester.tap(find.bySemanticsLabel('Remove page 1'));
       await tester.pumpAndSettle();
       expect(find.text('Page 1'), findsNothing);
       expect(find.text('Scan a page'), findsOneWidget);
       expect(_addButton(tester).onPressed, isNull);
+    });
+
+    testWidgets('a camera that cannot open explains itself and stays put', (
+      tester,
+    ) async {
+      final h = await _pump(tester, shots: 1);
+      h.camera.fail = const ScanCameraException(
+        ScanCameraProblem.unavailable,
+        'No camera is available on this device.',
+      );
+      await tester.tap(find.text('Scan'));
+      await tester.pump();
+      await tester.tap(find.text('Scan a page'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('No camera is available'), findsOneWidget);
+      expect(find.text('Scan a page'), findsOneWidget);
+      expect(find.text('Add material'), findsWidgets);
+    });
+
+    testWidgets('an unreadable photo is never added', (tester) async {
+      final h = await _pump(tester, shots: 0);
+      h.camera.gallery.add(
+        PickedQuizFile.memory('Scan page 1.jpg', Uint8List.fromList([1, 2, 3])),
+      );
+      await tester.tap(find.text('Scan'));
+      await tester.pump();
+      await tester.tap(find.text('Choose from photos'));
+      await tester.pumpAndSettle();
+      expect(find.text('Use this page'), findsNothing);
+      expect(find.text('Try again'), findsOneWidget);
+      await tester.tap(find.text('Skip photo'));
+      await tester.pumpAndSettle();
+      expect(find.text('Choose from photos'), findsOneWidget);
+      expect(find.text('Scan another page'), findsNothing);
+      expect(h.state.docs, isEmpty);
+    });
+
+    testWidgets('a page that could not be read can be tried again', (
+      tester,
+    ) async {
+      // No text for the first read; the second read finds it.
+      final texts = <String, String>{};
+      await _pump(tester, shots: 1, texts: texts);
+      await tester.tap(find.text('Scan'));
+      await tester.pump();
+      await tester.tap(find.text('Scan a page'));
+      await usePage(tester);
+      expect(find.textContaining('couldn’t be read'), findsOneWidget);
+      texts['Scan page 1.jpg'] = page1;
+      await tester.tap(find.bySemanticsLabel('Try page 1 again'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('couldn’t be read'), findsNothing);
+      expect(find.textContaining('words'), findsWidgets);
+    });
+
+    testWidgets('after a restart the lost photo comes back for review', (
+      tester,
+    ) async {
+      final h = await _pump(
+        tester,
+        shots: 0,
+        texts: const {'Scan page 1.jpg': page1},
+        lost: PickedQuizFile.memory('Scan page 1.jpg', _photo()),
+      );
+      await tester.pumpAndSettle();
+      expect(h.camera.lost, isNull, reason: 'recovered on open');
+      expect(find.text('Use this page'), findsOneWidget);
+      await tester.tap(find.text('Use this page'));
+      await tester.pumpAndSettle();
+      expect(find.text('Page 1'), findsOneWidget);
+    });
+
+    testWidgets('a refused camera is explained and the camera stays closed', (
+      tester,
+    ) async {
+      final permissions = FakeDevicePermissions(allow: false);
+      DevicePermissions.instance = permissions;
+      addTearDown(() => DevicePermissions.instance = FakeDevicePermissions());
+      final h = await _pump(tester, shots: 1);
+      await tester.tap(find.text('Scan'));
+      await tester.pump();
+      await tester.tap(find.text('Scan a page'));
+      await tester.pumpAndSettle();
+      expect(permissions.asked, [DevicePermission.camera]);
+      expect(h.camera.opened, 0);
+      expect(find.text('Camera is off'), findsOneWidget);
+      await tester.tap(find.text('Not now'));
+      await tester.pumpAndSettle();
+      expect(find.text('Scan a page'), findsOneWidget, reason: 'still here');
+    });
+
+    testWidgets('a scan offers to make a quiz from it once it is added', (
+      tester,
+    ) async {
+      final h = await _pump(
+        tester,
+        shots: 1,
+        texts: const {'Scan page 1.jpg': page1},
+      );
+      await tester.tap(find.text('Scan'));
+      await tester.pump();
+      await tester.tap(find.text('Scan a page'));
+      await usePage(tester);
+      await tester.tap(find.text('Add to library'));
+      await tester.pumpAndSettle();
+      expect(find.text('Make a quiz from this scan'), findsOneWidget);
+      expect(find.text('Start chatting'), findsOneWidget);
+      await tester.tap(find.text('Make a quiz from this scan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Make a quiz'), findsWidgets);
+      expect(find.text('Cell biology'), findsOneWidget);
+      expect(find.textContaining('Generate'), findsOneWidget);
+      expect(h.state.docs.single.content, contains('mitochondria'));
     });
   });
 

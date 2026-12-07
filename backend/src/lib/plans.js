@@ -178,7 +178,7 @@ export const isTopPlan = (plan) => {
 /** Paid plans an admin may put someone on or the app may sell: not archived. */
 export const assignablePlanIds = () => PAID_PLAN_IDS.filter((id) => PLANS[id].active);
 
-/** "Pro or Max", "Pro, Max or Gold" — for messages. */
+/** "Starter or Pro", "Starter, Pro or Gold" — for messages. */
 export function planNames(ids = assignablePlanIds()) {
   const names = ids.map((id) => PLANS[id].name);
   return names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`;

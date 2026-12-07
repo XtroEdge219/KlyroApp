@@ -299,7 +299,7 @@ describe('Apple purchases', () => {
     assert.equal((await u.view()).plan, 'free', 'nothing above may grant access');
   });
 
-  test('a genuine Pro purchase unlocks Pro limits', async () => {
+  test('a genuine Starter purchase unlocks Starter limits', async () => {
     const r = await verify(apple.transaction({ appAccountToken: token }), apple.renewalInfo());
     assert.equal(r.status, 200);
     assert.equal(r.data.plan, 'pro');

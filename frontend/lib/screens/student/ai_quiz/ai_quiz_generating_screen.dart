@@ -32,16 +32,44 @@ class QuizJob {
     required this.count,
     required this.difficulty,
   }) : sourceText = '',
-       sourceNames = const [];
+       sourceNames = const [],
+       _uploads = null;
 
   const QuizJob.regenerate({
     required this.sourceText,
     required this.sourceNames,
     required this.count,
     required this.difficulty,
-  }) : files = const [];
+  }) : files = const [],
+       _uploads = null;
 
-  bool get isRegenerate => files.isEmpty;
+  /// A first quiz from text that was already read (a scanned page set, or
+  /// material in the library). It counts and is limited like any new quiz;
+  /// [uploads] says what the text came from, for the plan check.
+  const QuizJob.fromText({
+    required this.sourceText,
+    required this.sourceNames,
+    required List<UploadSpec> uploads,
+    required this.count,
+    required this.difficulty,
+  }) : files = const [],
+       _uploads = uploads;
+
+  final List<UploadSpec>? _uploads;
+
+  /// New questions from an earlier quiz's text (a paid-plan feature).
+  bool get isRegenerate => files.isEmpty && _uploads == null;
+
+  /// Skips reading files: the text is already there.
+  bool get usesText => files.isEmpty;
+
+  List<UploadSpec> get uploads =>
+      _uploads ??
+      [
+        for (final f in files)
+          UploadSpec(isPdf: f.kind == QuizFileKind.pdf, bytes: f.size),
+      ];
+
   bool get hasImages => files.any((f) => f.kind == QuizFileKind.image);
 }
 
@@ -115,10 +143,7 @@ class _AiQuizGeneratingScreenState extends State<AiQuizGeneratingScreen> {
         questionCount: job.count,
         difficulty: job.difficulty,
         regenerate: job.isRegenerate,
-        files: [
-          for (final f in job.files)
-            UploadSpec(isPdf: f.kind == QuizFileKind.pdf, bytes: f.size),
-        ],
+        files: job.uploads,
       );
       if (!mounted || token.isCancelled) {
         _giveBack();
@@ -134,7 +159,7 @@ class _AiQuizGeneratingScreenState extends State<AiQuizGeneratingScreen> {
         });
       }
 
-      final build = job.isRegenerate
+      final build = job.usesText
           ? await pipeline.regenerate(
               sourceText: job.sourceText,
               sourceNames: job.sourceNames,

@@ -272,8 +272,8 @@ void main() {
         'trialPlan': 'pro',
         'plans': {
           'free': _free(),
-          'pro': _paid('Pro', 2, 3, yearly: 30),
-          'max': _paid('Max', 3, 5, yearly: 50),
+          'pro': _paid('Starter', 2, 3, yearly: 30),
+          'max': _paid('Pro', 3, 5, yearly: 50),
           'gold': _paid(
             'Gold',
             4,
@@ -311,15 +311,15 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
     });
 
-    testWidgets('a custom plan outranks the old top plan: Max can be '
+    testWidgets('a custom plan outranks the old top plan: Pro can be '
         'upgraded', (tester) async {
       final server = _Server()
         ..plan = 'max'
         ..catalog = {
           'plans': {
             'free': _free(),
-            'pro': _paid('Pro', 2, 3),
-            'max': _paid('Max', 3, 5),
+            'pro': _paid('Starter', 2, 3),
+            'max': _paid('Pro', 3, 5),
             'gold': _paid('Gold', 4, 9),
           },
         };
@@ -335,18 +335,18 @@ void main() {
   });
 
   group('a plan the admin removes or disables', () {
-    testWidgets('a catalog without Max removes the Max card', (tester) async {
+    testWidgets('a catalog without Pro removes the Pro card', (tester) async {
       final server = _Server()
         ..catalog = {
-          'plans': {'free': _free(), 'pro': _paid('Pro', 2, 3, yearly: 30)},
+          'plans': {'free': _free(), 'pro': _paid('Starter', 2, 3, yearly: 30)},
         };
       final sub = await _ctl(tester, server);
       await _pump(tester, sub);
 
-      expect(find.text('Max'), findsNothing);
+      expect(find.text('Pro'), findsNothing);
       expect(find.text('\$5'), findsNothing);
-      expect(find.text('Subscribe to Max'), findsNothing);
-      expect(find.text('Subscribe to Pro'), findsOneWidget);
+      expect(find.text('Subscribe to Pro'), findsNothing);
+      expect(find.text('Subscribe to Starter'), findsOneWidget);
       expect(find.text('Priority AI'), findsOneWidget); // table row only
       sub.dispose();
       await tester.pump(const Duration(seconds: 5));
@@ -360,14 +360,14 @@ void main() {
           'plans': {
             'free': _free(),
             'legacy': _paid('Legacy Plus', 2, 4, active: false),
-            'pro': _paid('Pro', 3, 3),
+            'pro': _paid('Starter', 3, 3),
           },
         };
       final sub = await _ctl(tester, server);
       expect(sub.plan, PlanId.parse('legacy'));
       expect(PlanId.values.map((p) => p.name), ['free', 'pro']);
       expect(PlanId.all.map((p) => p.name), ['free', 'legacy', 'pro']);
-      expect(kProductIds, {'test.pro.monthly'});
+      expect(kProductIds, {'test.starter.monthly'});
       expect(sub.limits.aiQuizzesPerMonth, 60);
 
       await _pump(tester, sub);
@@ -375,7 +375,7 @@ void main() {
       expect(find.text('Legacy Plus'), findsOneWidget);
       expect(find.text('\$4'), findsNothing);
       expect(find.text('Subscribe to Legacy Plus'), findsNothing);
-      expect(find.text('Upgrade to Pro'), findsOneWidget);
+      expect(find.text('Upgrade to Starter'), findsOneWidget);
       expect(tester.takeException(), isNull);
       sub.dispose();
       await tester.pump(const Duration(seconds: 5));
@@ -480,7 +480,7 @@ void main() {
           'trialPlan': 'gold',
           'plans': {
             'free': _free(),
-            'pro': _paid('Pro', 2, 3),
+            'pro': _paid('Starter', 2, 3),
             'gold': _paid('Gold', 3, 9),
           },
         };
@@ -509,14 +509,14 @@ void main() {
           'trialPlan': 'max',
           'plans': {
             'free': _free(),
-            'pro': _paid('Pro', 2, 3),
-            'max': _paid('Max', 3, 5),
+            'pro': _paid('Starter', 2, 3),
+            'max': _paid('Pro', 3, 5),
           },
         };
       final sub = await _ctl(tester, server);
       await _pump(tester, sub, home: const TrialOfferScreen());
       expect(find.text('Start my 30-day free trial'), findsOneWidget);
-      expect(find.text('30 days of Max'), findsOneWidget);
+      expect(find.text('30 days of Pro'), findsOneWidget);
       sub.dispose();
       await tester.pump(const Duration(seconds: 5));
     });
@@ -563,7 +563,7 @@ void main() {
           'plans': {
             'free': _free(),
             'basic': _paid('Basic', 2, 1),
-            'pro': _paid('Pro', 3, 3),
+            'pro': _paid('Starter', 3, 3),
             'gold': _paid('Gold', 4, 9),
             'platinum': _paid(
               'Platinum',
@@ -575,7 +575,7 @@ void main() {
         };
       final sub = await _ctl(tester, server);
       await _pump(tester, sub, width: 360);
-      for (final n in ['Free', 'Basic', 'Pro', 'Gold', 'Platinum']) {
+      for (final n in ['Free', 'Basic', 'Starter', 'Gold', 'Platinum']) {
         expect(find.text(n, skipOffstage: false), findsWidgets, reason: n);
       }
       await tester.pump(const Duration(milliseconds: 300));

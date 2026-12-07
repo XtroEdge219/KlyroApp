@@ -101,7 +101,7 @@ describe('plans: create, edit, archive, delete', () => {
     await bad({ id: 'Bad Id', name: 'Nope' });
     await bad({ id: planId });
     await bad({ id: planId, name: 'X' });
-    await bad({ id: planId, name: 'Pro' }, 409); // name already taken
+    await bad({ id: planId, name: 'Starter' }, 409); // name already taken
     await bad({ id: 'pro', name: 'Another' }, 409); // id already taken
     await bad({ id: planId, name: 'Gold', priceUsdYearly: 20 }); // yearly price needs a yearly product
     await bad({ id: planId, name: 'Gold', productId: `${planId}.m`, priceUsdMonthly: 0 });
@@ -110,11 +110,11 @@ describe('plans: create, edit, archive, delete', () => {
     assert.equal((await call('GET', `/plans/${planId}`)).status, 404);
   });
 
-  test('creates a plan, shows it in the list, and starts from the Pro limits', async () => {
+  test('creates a plan, shows it in the list, and starts from the Starter limits', async () => {
     const created = await call('POST', '/plans', {
       id: planId,
       name: `Gold ${tag.slice(-4)}`,
-      description: 'Everything in Pro, plus more.',
+      description: 'Everything in Starter, plus more.',
       features: ['  Unlimited   flashcards ', '', 'Priority support'],
       priceUsdMonthly: 8,
       priceUsdYearly: 80,
@@ -166,7 +166,7 @@ describe('plans: create, edit, archive, delete', () => {
     assert.equal((await call('PUT', `/plans/${planId}`, { features: [] })).data.features.length, 0);
   });
 
-  test('Pro and Max are fully editable; only Free is protected', async () => {
+  test('Starter and Pro are fully editable; only Free is protected', async () => {
     const proBefore = PLANS.pro.description;
     const ok = await call('PUT', '/plans/pro', { description: 'Tested description', features: ['Tested feature'] });
     assert.equal(ok.status, 200);
@@ -178,14 +178,14 @@ describe('plans: create, edit, archive, delete', () => {
     assert.equal(reset.data.description, proBefore);
     assert.deepEqual(reset.data.features, []);
 
-    // rename + disable Max, and the app catalogue follows
-    const renamed = await call('PUT', '/plans/max', { name: 'Max Plus', active: false });
+    // rename + disable Pro (id max), and the app catalogue follows
+    const renamed = await call('PUT', '/plans/max', { name: 'Pro Plus', active: false });
     assert.equal(renamed.status, 200, JSON.stringify(renamed.data));
-    assert.equal(publicCatalog().plans.max.name, 'Max Plus');
+    assert.equal(publicCatalog().plans.max.name, 'Pro Plus');
     assert.equal(publicCatalog().plans.max.active, false);
-    assert.equal((await call('PUT', '/plans/max', { name: 'Pro' })).status, 409, 'names stay unique');
+    assert.equal((await call('PUT', '/plans/max', { name: 'Starter' })).status, 409, 'names stay unique');
     assert.equal((await call('POST', '/plans/max/reset')).status, 200);
-    assert.equal(PLANS.max.name, 'Max');
+    assert.equal(PLANS.max.name, 'Pro');
     assert.equal(PLANS.max.active, true);
 
     assert.equal((await call('PUT', '/plans/free', { priceUsdMonthly: 3 })).status, 409);
@@ -200,10 +200,10 @@ describe('plans: create, edit, archive, delete', () => {
   test('a built-in plan can be deleted when unused, and restored from its defaults', async (t) => {
     const max = (await call('GET', '/plans')).data.plans.find((p) => p.id === 'max');
     if (!max.canDelete) {
-      // the development database has real people on Max: deleting must be refused, nothing changes
+      // the development database has real people on Pro: deleting must be refused, nothing changes
       assert.equal((await call('DELETE', '/plans/max')).status, 409);
       assert.ok(PLANS.max);
-      return t.skip('Max has subscribers in this database');
+      return t.skip('Pro has subscribers in this database');
     }
     const del = await call('DELETE', '/plans/max');
     assert.equal(del.status, 200, JSON.stringify(del.data));
@@ -211,7 +211,7 @@ describe('plans: create, edit, archive, delete', () => {
     assert.ok(!(await call('GET', '/plans')).data.plans.some((p) => p.id === 'max'));
     const back = await call('POST', '/plans/max/reset');
     assert.equal(back.status, 200, JSON.stringify(back.data));
-    assert.equal(publicCatalog().plans.max.name, 'Max');
+    assert.equal(publicCatalog().plans.max.name, 'Pro');
     assert.equal(publicCatalog().plans.max.priceUsdMonthly, DEFAULT_CATALOG.plans.max.priceUsdMonthly);
   });
 

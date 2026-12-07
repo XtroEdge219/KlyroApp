@@ -220,8 +220,8 @@ void main() {
       await _pump(tester, _local(_Clock()));
       expect(find.text('Plans'), findsWidgets);
       expect(find.text('Free'), findsWidgets);
+      expect(find.text('Starter'), findsWidgets);
       expect(find.text('Pro'), findsWidgets);
-      expect(find.text('Max'), findsWidgets);
       expect(find.text('\$3'), findsOneWidget);
       expect(find.text('\$5'), findsOneWidget);
       await tester.ensureVisible(find.text('Questions per quiz'));
@@ -238,7 +238,7 @@ void main() {
       expect(find.text('Current'), findsOneWidget); // Free pill
     });
 
-    testWidgets('starting the trial unlocks Pro and removes the offer', (
+    testWidgets('starting the trial unlocks Starter and removes the offer', (
       tester,
     ) async {
       final clock = _Clock();
@@ -277,7 +277,7 @@ void main() {
       await _tapDialog(tester, 'OK');
     });
 
-    testWidgets('a Pro subscriber sees manage and cancel, not a trial', (
+    testWidgets('a Starter subscriber sees manage and cancel, not a trial', (
       tester,
     ) async {
       await _pump(tester, SubscriptionController.preview(PlanId.pro));
@@ -299,7 +299,7 @@ void main() {
       unawaited(sub.refresh());
       await _pump(tester, sub);
       await _tapText(tester, 'Cancel subscription');
-      expect(find.text('Cancel Pro?'), findsOneWidget);
+      expect(find.text('Cancel Starter?'), findsOneWidget);
       await _tapDialog(tester, 'Keep plan');
       expect(opened, isEmpty);
 
@@ -309,14 +309,14 @@ void main() {
       expect(opened.single.host, 'apps.apple.com');
     });
 
-    testWidgets('Max shows no upgrade path above it', (tester) async {
+    testWidgets('Pro shows no upgrade path above it', (tester) async {
       await _pump(tester, SubscriptionController.preview(PlanId.max));
       expect(find.text('Current plan'), findsOneWidget);
-      expect(find.text('Upgrade to Max'), findsNothing);
+      expect(find.text('Upgrade to Pro'), findsNothing);
       expect(find.text('Highest limits'), findsNothing);
     });
 
-    testWidgets('buying Pro through the store unlocks it after the server '
+    testWidgets('buying Starter through the store unlocks it after the server '
         'verifies', (tester) async {
       final clock = _Clock();
       final server = _Server(clock);
@@ -330,12 +330,12 @@ void main() {
       await _pump(tester, sub);
 
       expect(find.text('£2.79'), findsOneWidget); // the App Store's own price
-      await _tapText(tester, 'Subscribe to Pro');
+      await _tapText(tester, 'Subscribe to Starter');
       expect(store.bought, ['com.studybuddy.studybuddy.pro.monthly']);
       expect(server.verified, hasLength(1));
       expect(sub.plan, PlanId.pro);
       expect(find.text('Current plan'), findsOneWidget);
-      expect(find.text('Upgrade to Max'), findsOneWidget);
+      expect(find.text('Upgrade to Pro'), findsOneWidget);
       expect(find.text('Cancel subscription'), findsOneWidget);
       await _drain(tester, sub);
     });
@@ -363,7 +363,7 @@ void main() {
         expect(find.text('3 AI quizzes a month'), findsNothing);
         expect(find.text('Billed yearly · save 17%'), findsNWidgets(2));
 
-        await _tapText(tester, 'Subscribe to Pro');
+        await _tapText(tester, 'Subscribe to Starter');
         expect(store.bought, ['com.studybuddy.studybuddy.pro.yearly']);
         expect(sub.plan, PlanId.pro);
         await _drain(tester, sub);
@@ -412,7 +412,7 @@ void main() {
         ),
       );
       expect(find.text('Subscription'), findsOneWidget);
-      expect(find.text('Pro'), findsOneWidget);
+      expect(find.text('Starter'), findsOneWidget);
       await _tapText(tester, 'Subscription');
       expect(find.text('Plans'), findsWidgets);
     });

@@ -34,7 +34,7 @@ function documents() {
           'Teachers are responsible for the exams, assignments and grades they publish. Students who join a class with a join code share their name, email and results for that class with its teacher.',
         ]],
         ['Subscriptions', [
-          'Pro and Max are auto-renewing subscriptions bought through the Apple App Store. Payment is charged to your Apple ID, renews unless cancelled at least 24 hours before the period ends, and is managed or cancelled in your App Store account settings. Paid features stay on until the period you paid for ends.',
+          'Starter and Pro are auto-renewing subscriptions bought through the Apple App Store. Payment is charged to your Apple ID, renews unless cancelled at least 24 hours before the period ends, and is managed or cancelled in your App Store account settings. Paid features stay on until the period you paid for ends.',
           'The free trial is available once per person and ends on its own with no charge unless you subscribe. Refunds are handled by Apple under its own policy.',
         ]],
         ['Ending your account', [

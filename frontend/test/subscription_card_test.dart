@@ -269,7 +269,7 @@ void main() {
       expect(c.plan, PlanId.max);
       expect(c.info.billing, BillingPeriod.yearly);
       expect(c.info.paidByCard, isTrue);
-      expect(notices.single.message, contains('Max'));
+      expect(notices.single.message, contains('Pro'));
       expect(prefs.getString('card_checkout_pending_v1'), isNull);
       await c.confirmCheckout();
       expect(server.confirmed, hasLength(2), reason: 'nothing left to check');
@@ -326,16 +326,16 @@ void main() {
   });
 
   group('card payments (plans screen)', () {
-    testWidgets('Pro and Max can be bought, and the user is sent to pay', (tester) async {
+    testWidgets('Starter and Pro can be bought, and the user is sent to pay', (tester) async {
       final opened = <Uri>[];
       final sub = (await tester.runAsync(() => _controller(_CardServer(), opened: opened)))!;
       await _pumpPaywall(tester, sub);
       expect(find.text('Subscribe on iPhone'), findsNothing);
+      expect(find.text('Subscribe to Starter'), findsOneWidget);
       expect(find.text('Subscribe to Pro'), findsOneWidget);
-      expect(find.text('Subscribe to Max'), findsOneWidget);
       expect(find.text('Restore purchases'), findsNothing);
 
-      await _tapText(tester, 'Subscribe to Pro');
+      await _tapText(tester, 'Subscribe to Starter');
       expect(opened.single.host, 'checkout.stripe.test');
       expect(find.text('Complete your payment'), findsOneWidget);
       await _tapDialog(tester, 'OK');
@@ -359,7 +359,7 @@ void main() {
       expect(find.text('Update your card and see invoices'), findsOneWidget);
 
       await _tapText(tester, 'Cancel subscription');
-      expect(find.text('Cancel Pro?'), findsOneWidget);
+      expect(find.text('Cancel Starter?'), findsOneWidget);
       await _tapDialog(tester, 'Cancel plan');
       expect(sub.info.status, SubscriptionStatus.cancelled);
       expect(find.text('Resume subscription'), findsOneWidget);

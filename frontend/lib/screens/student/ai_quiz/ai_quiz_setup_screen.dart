@@ -91,10 +91,10 @@ class _AiQuizSetupScreenState extends State<AiQuizSetupScreen> {
     if (v == 3 && !sub.allowsHard) {
       showUpgradePrompt(
         context,
-        title: 'Hard questions are on Pro',
+        title: 'Hard questions are on Starter',
         message:
             'Hard difficulty (multi-step reasoning, close distractors) is '
-            'part of Pro and Max.',
+            'part of Starter and Pro.',
       );
       return;
     }
@@ -224,7 +224,7 @@ class _AiQuizSetupScreenState extends State<AiQuizSetupScreen> {
           options: {
             1: 'Easy',
             2: 'Medium',
-            3: limits.hardDifficulty ? 'Hard' : 'Hard · Pro',
+            3: limits.hardDifficulty ? 'Hard' : 'Hard · Starter',
           },
           value: difficulty,
           onChanged: _pickDifficulty,

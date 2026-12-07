@@ -38,6 +38,7 @@ class ProfileAvatar extends StatelessWidget {
                 state.profile.initials,
                 size: size,
                 image: state.avatarImage,
+                loading: state.avatarLoading,
               ),
               if (badge)
                 Positioned(
@@ -93,6 +94,7 @@ class MemberAvatar extends StatelessWidget {
         initials,
         size: size,
         image: snap.data == null ? null : MemoryImage(snap.data!),
+        loading: snap.connectionState != ConnectionState.done,
       ),
     );
   }
@@ -179,6 +181,7 @@ class _PhotoViewerState extends State<_PhotoViewer> {
               state.profile.initials,
               size: 200,
               image: state.avatarImage,
+              loading: state.avatarLoading,
               key: const Key('photo-large'),
             ),
           ),
@@ -192,6 +195,8 @@ class _PhotoViewerState extends State<_PhotoViewer> {
           Text(
             has
                 ? 'This is how others in your classes see you.'
+                : state.avatarLoading
+                ? 'Loading your photo…'
                 : 'No photo yet. Add one so people recognise you.',
             textAlign: TextAlign.center,
             style: AppTypography.bodySecondary,

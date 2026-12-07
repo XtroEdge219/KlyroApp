@@ -431,13 +431,13 @@ export async function reserveGeneration(userId, request) {
       throw new HttpError(400, 'Add at least one file.', 'invalid_field');
     }
     if (regenerate === true && !limits.canRegenerate) {
-      throw planLimit('Generating new questions from the same material is available on Pro and Max.');
+      throw planLimit('Generating new questions from the same material is available on Starter and Pro.');
     }
     if (questionCount > limits.maxQuestionsPerQuiz) {
       throw planLimit(`Your plan allows up to ${limits.maxQuestionsPerQuiz} questions per quiz.`);
     }
     if (difficulty === 3 && !limits.maxHardDifficulty) {
-      throw planLimit('Hard difficulty is available on Pro and Max.');
+      throw planLimit('Hard difficulty is available on Starter and Pro.');
     }
     if (list.length > limits.maxFilesPerQuiz) {
       const n = limits.maxFilesPerQuiz;

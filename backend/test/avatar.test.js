@@ -98,10 +98,42 @@ describe('profile picture', () => {
     assert.ok(get.data.equals(PNG));
   });
 
-  test('replacing keeps a single row', async () => {
-    await call('PUT', '/api/me/avatar', PNG, student.token);
+  test('the owner reads their own picture back from /api/me/avatar', async () => {
+    assert.equal((await call('GET', '/api/me/avatar')).status, 401);
+    const mine = await call('GET', '/api/me/avatar', undefined, student.token);
+    assert.equal(mine.status, 200);
+    assert.equal(mine.type, 'image/png');
+    assert.ok(mine.data.equals(PNG));
+    // Someone who never uploaded gets a clean 404, not a server error.
+    assert.equal((await call('GET', '/api/me/avatar', undefined, stranger.token)).status, 404);
+  });
+
+  test('an unchanged picture revalidates to a 304 via its ETag', async () => {
+    const first = await fetch(base + '/api/me/avatar', { headers: { authorization: `Bearer ${student.token}` } });
+    const etag = first.headers.get('etag');
+    assert.ok(etag);
+    assert.match(first.headers.get('cache-control'), /private/);
+    await first.arrayBuffer();
+    const again = await fetch(base + '/api/me/avatar', {
+      headers: { authorization: `Bearer ${student.token}`, 'if-none-match': etag },
+    });
+    assert.equal(again.status, 304);
+  });
+
+  test('replacing keeps a single row and serves the new bytes', async () => {
+    const before = (await call('GET', '/api/me', undefined, student.token)).data.user.avatarUpdatedAt;
+    const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0]);
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal((await call('PUT', '/api/me/avatar', JPEG, student.token)).status, 200);
     const n = await pool.query('SELECT count(*)::int AS n FROM user_avatars WHERE user_id = $1', [student.id]);
     assert.equal(n.rows[0].n, 1);
+    const now = await call('GET', '/api/me/avatar', undefined, student.token);
+    assert.equal(now.type, 'image/jpeg');
+    assert.ok(now.data.equals(JPEG));
+    const after = (await call('GET', '/api/me', undefined, student.token)).data.user.avatarUpdatedAt;
+    assert.notEqual(after, before, 'the version marker moves so other devices refetch');
+    // Put the PNG back for the class-visibility tests below.
+    await call('PUT', '/api/me/avatar', PNG, student.token);
   });
 
   test('only people who share a class can see it', async () => {

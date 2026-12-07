@@ -63,8 +63,14 @@ Tap the avatar (`ProfileAvatar` in `lib/screens/shared/profile_photo.dart`) → 
 square PNG ≤512 px and under the server's 1 MB cap. `AppState.setAvatar` uploads first, so a failed upload keeps the old photo;
 offline demo mode keeps it in memory only; `signOut` clears it. Other people's pictures: `MemberAvatar` / `AppState.userAvatar`
 (cached per `userId@version`). Endpoints in `backend/README.md`. Tests: `test/profile_photo_test.dart`, `backend/test/avatar.test.js`.
+- Storage is Postgres (`user_avatars` bytea, one row per user), never a device path. On sign-in/launch `_bootstrap` starts `_loadOwnAvatar`
+  (`GET /api/me/avatar`) in the background: `avatarLoading` shows a spinner in `AppAvatar(loading:)`, network errors retry 3×, and a generation
+  counter stops a slow download from overwriting a newer upload. `AppAvatar` falls back to initials on undecodable bytes.
+- 2026-12-07 fix: `GET /api/me/avatar` had been dropped in the Next.js migration (only PUT/DELETE existed), so the photo 404'd on every
+  launch and looked lost. When moving routes, check that every client path still has a handler.
 
-## Subscriptions (Free / Pro / Max by default, server-driven)
+## Subscriptions (Free / Starter / Pro by default, server-driven)
+Display names were renamed (2026-12-07): id `pro` is shown as **Starter**, id `max` as **Pro**. Ids, product ids and prices are unchanged; only `name` (plans.json, plan_catalog.dart, the `app_settings` override via `db/schema.sql`, admin labels) and copy changed. Older notes below that say Pro/Max mean ids `pro`/`max`.
 Server is authoritative; backend details and App Store Connect setup are in `backend/README.md`. Plan limits: `backend/src/lib/plans.json`
 mirrored by `lib/core/services/subscription/plan_catalog.dart` (`test/subscription_controller_test.dart` fails if they drift).
 - Plans are server-driven: `PlanId` is a value class (not an enum; `PlanId.free/pro/max`, `PlanId.parse(anyString)`, `.label/.rank/.isPaid`,

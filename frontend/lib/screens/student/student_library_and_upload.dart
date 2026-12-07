@@ -2,13 +2,19 @@ import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'package:studybuddy/core/services/library/material_ingest.dart';
+import 'package:studybuddy/core/services/library/scan_camera.dart';
+import 'package:studybuddy/core/services/library/scan_session.dart';
+import 'package:studybuddy/core/services/permissions/device_permissions.dart';
 import 'package:studybuddy/core/services/quiz/quiz_services.dart';
 import 'package:studybuddy/core/services/quiz/quiz_source_file.dart';
 import 'package:studybuddy/core/services/quiz/text_extraction.dart';
 import 'package:studybuddy/core/services/study_ai.dart';
+import 'package:studybuddy/core/services/quiz/quiz_pipeline.dart';
 import 'package:studybuddy/core/services/subscription/plan_catalog.dart';
+import 'package:studybuddy/core/services/subscription/subscription_backend.dart' show UploadSpec;
 import 'package:studybuddy/core/state/app_state.dart';
 import 'package:studybuddy/core/data/subject_catalog.dart';
 import 'package:studybuddy/core/theme/app_theme.dart';
@@ -16,7 +22,10 @@ import 'package:studybuddy/core/widgets/glass.dart';
 import 'package:studybuddy/core/widgets/ios_widgets.dart';
 import 'package:studybuddy/core/widgets/app_loader.dart';
 import 'package:studybuddy/models/models.dart';
+import 'package:studybuddy/screens/shared/permission_prompts.dart';
 import 'package:studybuddy/screens/shared/subscription_screens.dart';
+import 'package:studybuddy/screens/student/ai_quiz/ai_quiz_from_material_screen.dart';
+import 'package:studybuddy/screens/student/scan_review_screen.dart';
 import 'package:studybuddy/screens/student/student_home_and_chat.dart';
 import 'package:studybuddy/screens/student/student_solver_and_mcqs.dart';
 import 'package:studybuddy/screens/student/student_tests_and_profile.dart';
@@ -706,9 +715,14 @@ class UploadMaterialScreen extends StatefulWidget {
   /// Which source opens first (the library's empty state links to each one).
   final UploadSource initialSource;
 
+  /// Set when the app was restarted while the camera was open: the screen picks
+  /// up the pages already confirmed and the photo that was lost.
+  final bool resumeScan;
+
   const UploadMaterialScreen({
     super.key,
     this.initialSource = UploadSource.files,
+    this.resumeScan = false,
   });
 
   @override
@@ -739,6 +753,12 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
   int _scanCounter = 0;
   IngestedMaterial? _scanMerged;
 
+  /// The camera, the page editor or a gallery chooser is open.
+  bool _scanBusy = false;
+
+  /// Pages are read one at a time so a long scan does not flood the AI.
+  Future<void> _readQueue = Future.value();
+
   // What to prepare once the material is added.
   bool _autoSummary = true;
   bool _autoCards = true;
@@ -757,6 +777,9 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
     }
     _body.addListener(_onBody);
     _url.addListener(_onUrl);
+    if (widget.resumeScan) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _resumeScan());
+    }
   }
 
   @override
@@ -1070,8 +1093,17 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
   static const _aiSetupHint =
       'AI scan isn’t available. Add your own model in Settings › Advanced.';
 
-  Future<void> _scanPage() async {
-    if (_picking) return;
+  String get _owner => AppScope.read(context).profile.email;
+
+  void _note(String text) {
+    if (mounted) setState(() => _notes.add(text));
+  }
+
+  /// Takes (or chooses) photos and walks each one through the page editor.
+  /// Every step stays on this screen: a cancelled camera, a refused permission
+  /// or a failed read only leaves a note here.
+  Future<void> _scanPage(ScanSource source) async {
+    if (_scanBusy || _picking) return;
     final state = AppScope.read(context);
     final services = QuizServicesScope.read(context);
     if (state.libraryRoom == 0) {
@@ -1086,26 +1118,152 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
     if (_scans.length >= _maxScanPages) return;
 
     setState(() {
-      _picking = true;
+      _scanBusy = true;
       _notes.clear();
     });
-    PickedQuizFile? shot;
     try {
-      shot = await services.camera.capture(page: ++_scanCounter);
-    } catch (_) {
-      _notes.add(
-        'The camera could not be opened. Check the camera permission.',
-      );
+      if (source == ScanSource.gallery) {
+        await _chooseFromGallery(services);
+      } else {
+        await _shootPages(services);
+      }
+    } finally {
+      if (mounted) setState(() => _scanBusy = false);
     }
-    if (!mounted) return;
-    if (shot == null) {
-      setState(() => _picking = false);
+  }
+
+  Future<void> _shootPages(QuizServices services) async {
+    // Ask first, so a refusal is explained here instead of failing inside the
+    // camera app. Browsers show their own prompt when the camera opens.
+    if (!kIsWeb) {
+      final allowed = await askForPermission(
+        context,
+        DevicePermission.camera,
+        announce: false,
+        afterwards: 'try scanning again',
+      );
+      if (!allowed || !mounted) return;
+    }
+    final owner = _owner;
+    var retake = true;
+    while (retake && mounted) {
+      retake = false;
+      PickedQuizFile? shot;
+      // Android may end this app while the camera is in front of it. The marker
+      // is how the next start knows to bring the user back to this screen.
+      await ScanSessionStore.markCapturing(owner);
+      try {
+        shot = await services.camera.capture(
+          page: _scanCounter + 1,
+          source: ScanSource.camera,
+        );
+      } on ScanCameraException catch (e) {
+        await _cameraProblem(e, camera: true);
+        return;
+      } catch (_) {
+        _note(
+          'The camera could not be opened. Try again, or choose a photo '
+          'from your library.',
+        );
+        return;
+      } finally {
+        await ScanSessionStore.clearMarker();
+      }
+      // Cancelling the camera simply leaves the user here.
+      if (!mounted || shot == null) return;
+      retake =
+          await _review(shot, retakeLabel: 'Retake') == ScanReviewAction.retake;
+    }
+  }
+
+  Future<void> _chooseFromGallery(QuizServices services) async {
+    List<PickedQuizFile> picked;
+    try {
+      picked = await services.camera.pickFromGallery(
+        firstPage: _scanCounter + 1,
+        limit: _maxScanPages - _scans.length,
+      );
+    } on ScanCameraException catch (e) {
+      await _cameraProblem(e, camera: false);
+      return;
+    } catch (_) {
+      _note('Your photos could not be opened. Please try again.');
       return;
     }
-    final base = _limits(state);
+    for (final shot in picked) {
+      if (!mounted) return;
+      if (_scans.length >= _maxScanPages) {
+        _note('One item holds up to $_maxScanPages pages.');
+        return;
+      }
+      await _review(shot, retakeLabel: 'Skip photo');
+    }
+  }
+
+  /// Shows the page editor for [shot] and adds the page when it is confirmed.
+  /// Null when the photo was discarded or could not be read.
+  Future<ScanReviewAction?> _review(
+    PickedQuizFile shot, {
+    required String retakeLabel,
+  }) async {
+    Uint8List? raw;
+    try {
+      raw = await shot.read();
+    } catch (_) {
+      raw = null;
+    }
+    if (!mounted) return null;
+    if (raw == null || raw.isEmpty) {
+      _note('That photo was empty. Please try again.');
+      return null;
+    }
+    final photo = raw;
+    final result = await Navigator.of(context).push<ScanReviewResult>(
+      CupertinoPageRoute<ScanReviewResult>(
+        builder: (_) => ScanReviewScreen(
+          photo: photo,
+          page: _scans.length + 1,
+          retakeLabel: retakeLabel,
+        ),
+      ),
+    );
+    if (!mounted || result == null) return null;
+    if (result.action == ScanReviewAction.retake) {
+      return ScanReviewAction.retake;
+    }
+    await _addScanPage(result.bytes!);
+    return ScanReviewAction.confirm;
+  }
+
+  Future<void> _cameraProblem(
+    ScanCameraException e, {
+    required bool camera,
+  }) async {
+    if (!mounted) return;
+    if (e.needsSettings) {
+      await showPermissionBlocked(
+        context,
+        title: e.problem == ScanCameraProblem.cameraDenied
+            ? 'Camera is off'
+            : 'Photos are off',
+        reason: e.message,
+        afterwards: 'try scanning again',
+      );
+    } else {
+      _note(
+        camera
+            ? '${e.message} You can choose a photo from your library instead.'
+            : e.message,
+      );
+    }
+  }
+
+  Future<void> _addScanPage(Uint8List bytes, {bool persist = true}) async {
+    final base = _limits(AppScope.read(context));
+    final file = PickedQuizFile.memory('Scan page ${++_scanCounter}.jpg', bytes);
     final batch = await QuizFileValidator.validateBatch(
       [for (final i in _scans) i.file],
-      [shot],
+      [file],
       limits: UploadLimits(
         maxFiles: _maxScanPages,
         maxPdfBytes: base.maxPdfBytes,
@@ -1116,29 +1274,56 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
     if (!mounted) return;
     final fresh = [for (final f in batch.accepted) _FileItem(f)];
     setState(() {
-      _picking = false;
       _scans.addAll(fresh);
       for (final r in batch.rejected) {
         _notes.add(r.reason);
       }
     });
-
-    final ingestor = MaterialIngestor(services);
+    if (persist) unawaited(_persistDraft());
     for (final item in fresh) {
-      try {
-        item.material = await ingestor.fromFile(item.file);
-      } on MaterialException catch (e) {
-        item.error = e.message;
-      } catch (_) {
-        item.error = 'This page could not be read.';
-      }
-      item.loading = false;
-      if (!mounted) return;
-      setState(() {
-        _scanMerged = null;
-        _syncAuto();
-      });
+      _queueRead(item);
     }
+  }
+
+  /// Keeps the confirmed pages so a restart does not lose them.
+  Future<void> _persistDraft() => ScanSessionStore.saveDraft(_owner, [
+    for (final i in _scans) i.file.bytes,
+  ]);
+
+  void _queueRead(_FileItem item) {
+    _readQueue = _readQueue.then((_) => _readScan(item));
+  }
+
+  /// Reads the text of one page (vision OCR). Failures leave a retry on the row.
+  Future<void> _readScan(_FileItem item) async {
+    if (!mounted || !_scans.contains(item)) return;
+    setState(() {
+      item.loading = true;
+      item.error = null;
+    });
+    final ingestor = MaterialIngestor(QuizServicesScope.read(context));
+    try {
+      item.material = await ingestor.fromFile(item.file);
+    } on MaterialException catch (e) {
+      item.error = e.message;
+    } catch (_) {
+      item.error =
+          'This page could not be read. Check your connection and try again.';
+    }
+    item.loading = false;
+    if (!mounted) return;
+    setState(() {
+      _scanMerged = null;
+      _syncAuto();
+    });
+  }
+
+  void _retryScan(_FileItem item) {
+    setState(() {
+      item.loading = true;
+      item.error = null;
+    });
+    _queueRead(item);
   }
 
   void _removeScan(_FileItem item) {
@@ -1147,6 +1332,69 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
       _scanMerged = null;
       _syncAuto();
     });
+    unawaited(_persistDraft());
+  }
+
+  /// After a restart: bring back the confirmed pages and the photo the camera
+  /// app took but Android never delivered.
+  Future<void> _resumeScan() async {
+    final services = QuizServicesScope.read(context);
+    final owner = _owner;
+    setState(() {
+      _scanBusy = true;
+      _notes.clear();
+    });
+    try {
+      final draft = await ScanSessionStore.loadDraft(owner);
+      PickedQuizFile? lost;
+      try {
+        lost = await services.camera.recoverLost(
+          page: _scanCounter + draft.length + 1,
+        );
+      } catch (_) {
+        lost = null;
+      }
+      await ScanSessionStore.clearMarker();
+      if (!mounted) return;
+      for (final bytes in draft) {
+        await _addScanPage(bytes, persist: false);
+      }
+      if (!mounted) return;
+      unawaited(_persistDraft());
+      if (lost == null) {
+        _note(
+          'The camera closed before your last photo was saved. '
+          'Tap “Scan a page” to take it again.',
+        );
+      } else {
+        final action = await _review(lost, retakeLabel: 'Retake');
+        if (action == ScanReviewAction.retake && mounted) {
+          await _shootPages(services);
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _scanBusy = false);
+    }
+  }
+
+  /// Leaving mid-scan would throw the pages away, so ask first.
+  bool get _guardLeave => _scanBusy || _adding || _scans.isNotEmpty;
+
+  Future<void> _confirmLeave() async {
+    if (_scanBusy || _adding) return;
+    final leave = await showAppConfirm(
+      context,
+      title: 'Discard scanned pages?',
+      message:
+          'You have ${StudyFormat.plural(_scans.length, 'scanned page')} that '
+          'haven’t been added to your library.',
+      confirmLabel: 'Discard',
+      cancelLabel: 'Keep scanning',
+      destructive: true,
+    );
+    if (!leave || !mounted) return;
+    await ScanSessionStore.clearAll();
+    if (mounted) Navigator.of(context).pop();
   }
 
   Future<void> _readPage() async {
@@ -1261,14 +1509,31 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
         );
       }
     }
+    final fromScan = _source == UploadSource.scan && added.length == 1;
+    if (fromScan) {
+      // Keep the pictures with the item (signed-in accounts only), then forget
+      // the restart draft: the pages now live in the library.
+      state.saveScanPages(added.first.id, [
+        for (final i in _scans)
+          if (i.ready) i.file.bytes,
+      ]);
+    }
+    if (_source == UploadSource.scan) unawaited(ScanSessionStore.clearAll());
     if (!mounted) return;
     if (added.length == 1) {
+      final scanBytes = fromScan
+          ? _scans.fold<int>(
+              0,
+              (m, i) => i.file.size > m ? i.file.size : m,
+            )
+          : null;
       Navigator.of(context).pushReplacement(
         CupertinoPageRoute<void>(
           builder: (_) => ProcessingStatesScreen(
             docId: added.first.id,
             flashcardsAdded: _autoCards ? cards : null,
             practiceQuiz: _autoQuiz && _quizAvailable,
+            scanBytes: scanBytes,
           ),
         ),
       );
@@ -1295,7 +1560,12 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
         ? state.findDuplicateDoc(title: _titleText)
         : null;
 
-    return AppPage(
+    return PopScope(
+      canPop: !_guardLeave,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _confirmLeave();
+      },
+      child: AppPage(
       title: 'Add material',
       largeTitle: false,
       previousPageTitle: 'Library',
@@ -1417,6 +1687,7 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
           ],
         ),
       ],
+    ),
     );
   }
 
@@ -1546,16 +1817,24 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
     final canAddMore = _scans.length < _maxScanPages;
     final rows = <Widget>[
       for (var i = 0; i < _scans.length; i++) _scanRow(_scans[i], i + 1),
-      if (canAddMore)
+      if (canAddMore) ...[
         AppRow(
           icon: CupertinoIcons.camera_fill,
           title: _scans.isEmpty ? 'Scan a page' : 'Scan another page',
-          subtitle: _picking
+          subtitle: _scanBusy
               ? 'Opening the camera…'
               : 'Pages are combined into one item · up to $_maxScanPages',
-          chevron: true,
-          onTap: _scanPage,
+          chevron: !_scanBusy,
+          onTap: _scanBusy ? null : () => _scanPage(ScanSource.camera),
         ),
+        AppRow(
+          icon: CupertinoIcons.photo_on_rectangle,
+          title: 'Choose from photos',
+          subtitle: 'Pick pictures you already took',
+          chevron: !_scanBusy,
+          onTap: _scanBusy ? null : () => _scanPage(ScanSource.gallery),
+        ),
+      ],
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1594,6 +1873,27 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
     );
   }
 
+  Widget _scanThumb(_FileItem item, {Widget? overlay}) => ClipRRect(
+    borderRadius: BorderRadius.circular(AppRadius.sm),
+    child: SizedBox(
+      width: 40,
+      height: 40,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Image.memory(
+            item.file.bytes,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) =>
+                ColoredBox(color: AppColors.glass),
+          ),
+          ?overlay,
+        ],
+      ),
+    ),
+  );
+
   Widget _scanRow(_FileItem item, int page) {
     final m = item.material;
     final Widget remove = AppTap(
@@ -1613,27 +1913,52 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
     );
     if (item.loading) {
       return AppRow(
-        leading: const SizedBox(
-          width: 32,
-          height: 32,
-          child: Center(child: AppSpinner(size: 20)),
+        leading: _scanThumb(
+          item,
+          overlay: ColoredBox(
+            color: const Color(0x66000000),
+            child: const Center(child: AppSpinner(size: 18)),
+          ),
         ),
         title: 'Page $page',
         subtitle: 'Reading the page…',
+        trailing: remove,
       );
     }
     if (item.error != null) {
       return AppRow(
-        icon: CupertinoIcons.exclamationmark_triangle_fill,
-        iconColor: AppColors.error,
-        title: 'Page $page',
+        leading: _scanThumb(item),
+        title: 'Page $page couldn’t be read',
         subtitle: item.error,
         subtitleLines: 4,
-        trailing: remove,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AppTap(
+              onTap: () => _retryScan(item),
+              child: Semantics(
+                button: true,
+                label: 'Try page $page again',
+                excludeSemantics: true,
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.sm),
+                  child: Text(
+                    'Retry',
+                    style: AppTypography.bodySecondary.copyWith(
+                      color: AppColors.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            remove,
+          ],
+        ),
       );
     }
     return AppRow(
-      icon: CupertinoIcons.photo,
+      leading: _scanThumb(item),
       title: 'Page $page',
       subtitle: StudyFormat.plural(
         m!.text.trim().split(RegExp(r'\s+')).length,
@@ -1932,11 +2257,16 @@ class ProcessingStatesScreen extends StatefulWidget {
   /// The user asked for a practice quiz, so it becomes the main next step.
   final bool practiceQuiz;
 
+  /// Size of the largest scanned page when the material came from a scan: the
+  /// AI quiz is then offered as the next step.
+  final int? scanBytes;
+
   const ProcessingStatesScreen({
     super.key,
     required this.docId,
     this.flashcardsAdded,
     this.practiceQuiz = false,
+    this.scanBytes,
   });
 
   @override
@@ -1996,6 +2326,15 @@ class _ProcessingStatesScreenState extends State<ProcessingStatesScreen> {
     );
   }
 
+  /// An AI quiz written from the text that was read (works for any subject).
+  void _aiQuiz(LibraryDoc doc) => _leaveTo(
+    AiQuizFromMaterialScreen(
+      title: doc.title,
+      text: doc.content,
+      upload: UploadSpec(isPdf: false, bytes: widget.scanBytes ?? 0),
+    ),
+  );
+
   void _practice(LibraryDoc doc) => _leaveTo(
     McqPracticeScreen(
       title: 'Practice: ${doc.title}',
@@ -2024,6 +2363,9 @@ class _ProcessingStatesScreenState extends State<ProcessingStatesScreen> {
 
     final canQuiz = SubjectCatalog.hasBank(doc.subject);
     final quizFirst = widget.practiceQuiz && canQuiz;
+    final aiQuiz =
+        widget.scanBytes != null &&
+        doc.content.trim().length >= QuizPipeline.minChars;
     final cardsDone = widget.flashcardsAdded != null;
     final showCards = !cardsDone;
     final showPractice = canQuiz && !quizFirst;
@@ -2056,7 +2398,13 @@ class _ProcessingStatesScreenState extends State<ProcessingStatesScreen> {
           ? Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (quizFirst)
+                if (aiQuiz && !quizFirst)
+                  AppButton(
+                    label: 'Make a quiz from this scan',
+                    icon: CupertinoIcons.sparkles,
+                    onPressed: () => _aiQuiz(doc),
+                  )
+                else if (quizFirst)
                   AppButton(
                     label: 'Start practice quiz',
                     icon: CupertinoIcons.checkmark_seal_fill,
@@ -2097,7 +2445,7 @@ class _ProcessingStatesScreenState extends State<ProcessingStatesScreen> {
                     ],
                   ),
                 ],
-                if (quizFirst) ...[
+                if (quizFirst || aiQuiz) ...[
                   const SizedBox(height: AppSpacing.sm),
                   AppButton(
                     label: 'Start chatting',

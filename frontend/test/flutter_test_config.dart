@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:studybuddy/core/services/library/scan_image_ops.dart';
+import 'package:studybuddy/core/services/library/scan_session.dart';
 import 'package:studybuddy/core/services/permissions/device_permissions.dart';
 import 'package:studybuddy/core/services/reminders/reminder_service.dart';
 
@@ -11,5 +13,8 @@ import 'fake_reminders.dart';
 Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   ReminderService.instance = FakeReminderService(supported: false);
   DevicePermissions.instance = FakeDevicePermissions();
+  // Isolates do not run inside the widget tester's fake clock.
+  ScanImageOps.useIsolates = false;
+  ScanSessionStore.memory = {};
   await testMain();
 }

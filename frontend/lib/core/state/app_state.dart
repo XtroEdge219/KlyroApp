@@ -4,6 +4,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
+
+import '../services/library/scan_session.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../models/models.dart';
@@ -155,7 +157,7 @@ class AppState extends ChangeNotifier {
     _cards.addAll(parseAll(out['flashcards'], flashcardFromApi));
     _attempts.addAll(parseAll(out['attempts'], attemptFromApi));
     _savedQuizzes.addAll(parseAll(out['quizzes'], SavedQuiz.fromJson));
-    await _loadOwnAvatar(api, u['avatarUpdatedAt'] != null);
+    _loadOwnAvatar(api, u['avatarUpdatedAt'] != null);
     _classes.addAll(parseAll(out['classes'], classFromApi));
     _enrollments.addAll(parseAll(out['enrollments'], enrollmentFromApi));
     _lessons.addAll(parseAll(out['lessons'], lessonFromApi));
@@ -291,6 +293,7 @@ class AppState extends ChangeNotifier {
   }
 
   void signOut() {
+    unawaited(ScanSessionStore.clearAll());
     _user = null;
     _trialOfferPending = false;
     _setAvatar(null);
@@ -531,6 +534,20 @@ class AppState extends ChangeNotifier {
     _sync((api) => api.put('/api/docs/${doc.id}', docToApi(doc)));
     notifyListeners();
     return doc;
+  }
+
+  /// Keeps the pictures of a scanned item in the account (server accounts only;
+  /// the offline demo has nowhere to put them). Queued behind the item itself.
+  void saveScanPages(String docId, List<Uint8List> pages) {
+    for (var i = 0; i < pages.length && i < 20; i++) {
+      final bytes = pages[i];
+      // The server takes up to 2 MB a page; the editor's JPEGs are far smaller.
+      if (bytes.isEmpty || bytes.length > 2 * 1024 * 1024) continue;
+      final page = i + 1;
+      _sync((api) async {
+        await api.putBytes('/api/docs/$docId/scans/$page', bytes);
+      });
+    }
   }
 
   /// Files a library item under another subject.
@@ -813,18 +830,50 @@ class AppState extends ChangeNotifier {
   Uint8List? get avatar => _avatar;
   ImageProvider? get avatarImage => _avatarImage;
 
+  /// Bumped on every change, so a download that started earlier can tell it is stale.
+  int _avatarGen = 0;
+  bool _avatarLoading = false;
+
+  /// The saved picture is being downloaded (sign-in / launch); initials show meanwhile.
+  bool get avatarLoading => _avatarLoading;
+
   void _setAvatar(Uint8List? bytes) {
+    _avatarGen++;
+    _avatarLoading = false;
     _avatar = bytes;
     _avatarImage = bytes == null ? null : MemoryImage(bytes);
   }
 
-  Future<void> _loadOwnAvatar(ApiClient api, bool has) async {
+  /// Downloads the saved picture in the background: opening the app never waits
+  /// on it. Network failures are retried; any other failure leaves the initials.
+  void _loadOwnAvatar(ApiClient api, bool has) {
     if (!has) return;
-    try {
-      _setAvatar(await api.getBytes('/api/me/avatar'));
-    } on ApiException {
-      // The initials stand in; it isn't worth failing sign-in over a picture.
-    }
+    final gen = _avatarGen;
+    _avatarLoading = true;
+    unawaited(() async {
+      try {
+        for (var attempt = 0; ; attempt++) {
+          try {
+            final bytes = await api.getBytes('/api/me/avatar');
+            if (gen == _avatarGen) {
+              _setAvatar(bytes);
+              notifyListeners();
+            }
+            return;
+          } on ApiException catch (e) {
+            final retry =
+                e.network && attempt < 3 && gen == _avatarGen && api.hasSession;
+            if (!retry) return;
+            await Future<void>.delayed(Duration(seconds: 1 << attempt));
+          }
+        }
+      } finally {
+        if (gen == _avatarGen) {
+          _avatarLoading = false;
+          notifyListeners();
+        }
+      }
+    }());
   }
 
   /// Saves [png] (already prepared by `prepareAvatar`) as the profile picture.

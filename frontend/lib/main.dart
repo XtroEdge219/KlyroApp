@@ -19,6 +19,7 @@ import 'core/widgets/app_loader.dart';
 import 'models/models.dart';
 import 'screens/onboarding/onboarding_screens.dart';
 import 'screens/shared/subscription_screens.dart';
+import 'screens/student/scan_recovery_host.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -246,7 +247,9 @@ class _RootGate extends StatelessWidget {
     return TrialEndedPromptHost(
       child: user.role == UserRole.teacher
           ? const TeacherMainTabScaffold(key: ValueKey('teacher-shell'))
-          : const StudentMainTabScaffold(key: ValueKey('student-shell')),
+          : const ScanRecoveryHost(
+              child: StudentMainTabScaffold(key: ValueKey('student-shell')),
+            ),
     );
   }
 }

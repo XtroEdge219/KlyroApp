@@ -4,7 +4,7 @@ import { PLAN_LABEL } from './format.js';
 // One cached copy of the plan catalogue (GET /plans), shared by every page that names, filters or offers plans.
 // Pages `await ensurePlans()` before they build option lists; every plan change calls `invalidate()`.
 
-const BASE_LABELS = { free: 'Free', trial: 'Trial', pro: 'Pro', max: 'Max' };
+const BASE_LABELS = { free: 'Free', trial: 'Trial', pro: 'Starter', max: 'Pro' };
 
 // Another admin may change plans while this tab is open, so a copy older than this is fetched again on the next navigation.
 const MAX_AGE_MS = 60_000;
@@ -59,11 +59,11 @@ export const plansNow = () => data;
 export const planLabel = (id) => PLAN_LABEL[id] ?? id;
 
 const FALLBACK_PAID = [
-  { id: 'pro', name: 'Pro', active: true, free: false },
-  { id: 'max', name: 'Max', active: true, free: false },
+  { id: 'pro', name: 'Starter', active: true, free: false },
+  { id: 'max', name: 'Pro', active: true, free: false },
 ];
 
-/** Plans that cost money (everything but Free), in rank order. Pro and Max until the catalogue has loaded. */
+/** Plans that cost money (everything but Free), in rank order. Starter and Pro until the catalogue has loaded. */
 export const paidPlans = () => (data ? data.plans.filter((p) => !p.free) : FALLBACK_PAID);
 
 /** Paid plans that can still be given to people. Archived ones stay visible on people who already hold them. */
@@ -80,11 +80,11 @@ export function paidFilterOptions() {
   return [{ value: '', label: listNames(paid.map((p) => p.name)) }, ...paid.map((p) => ({ value: p.id, label: `${p.name} only` }))];
 }
 
-/** "Pro and Max", "Pro, Max and Gold" */
+/** "Starter and Pro", "Starter, Pro and Gold" */
 export function listNames(names) {
   if (names.length <= 1) return names[0] ?? '';
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
-/** "Pro and Max" for the current paid plans. */
+/** "Starter and Pro" for the current paid plans. */
 export const paidNames = () => listNames(paidPlans().map((p) => p.name));

@@ -11,10 +11,12 @@ import 'package:studybuddy/core/services/quiz/quiz_services.dart';
 import 'package:studybuddy/core/services/quiz/quiz_source_file.dart';
 import 'package:studybuddy/core/services/quiz/text_extraction.dart';
 import 'package:studybuddy/core/services/subscription/plan_catalog.dart';
+import 'package:studybuddy/core/services/subscription/subscription_backend.dart' show UploadSpec;
 import 'package:studybuddy/core/services/subscription/subscription_controller.dart';
 import 'package:studybuddy/core/state/app_state.dart';
 import 'package:studybuddy/core/theme/app_theme.dart';
 import 'package:studybuddy/models/models.dart';
+import 'package:studybuddy/screens/student/ai_quiz/ai_quiz_from_material_screen.dart';
 import 'package:studybuddy/screens/student/ai_quiz/ai_quiz_library_screen.dart';
 import 'package:studybuddy/screens/student/ai_quiz/ai_quiz_setup_screen.dart';
 
@@ -489,14 +491,14 @@ void main() {
     ) async {
       final h = await _pump(tester, plan: PlanId.free);
       await _tapText(tester, 'Choose PDF or images');
-      expect(find.text('Hard · Pro'), findsOneWidget);
+      expect(find.text('Hard · Starter'), findsOneWidget);
       expect(find.text('Free plan'), findsOneWidget);
       expect(find.textContaining('Between 3 and 10'), findsOneWidget);
 
-      await _tapText(tester, 'Hard · Pro');
-      expect(find.text('Hard questions are on Pro'), findsOneWidget);
+      await _tapText(tester, 'Hard · Starter');
+      expect(find.text('Hard questions are on Starter'), findsOneWidget);
       await _tapDialog(tester, 'Not now');
-      expect(find.text('Hard questions are on Pro'), findsNothing);
+      expect(find.text('Hard questions are on Starter'), findsNothing);
 
       // Generating still works at the allowed level and asks for Medium.
       await _tapText(tester, 'Generate 10 questions');
@@ -508,7 +510,7 @@ void main() {
       tester,
     ) async {
       await _pump(tester, plan: PlanId.free);
-      await _tapText(tester, 'Hard · Pro');
+      await _tapText(tester, 'Hard · Starter');
       await _tapDialog(tester, 'See plans');
       expect(find.text('Plans'), findsWidgets);
       expect(find.text('Subscribe on iPhone'), findsWidgets);
@@ -525,7 +527,7 @@ void main() {
       expect(find.text('Results'), findsOneWidget);
 
       await _tapText(tester, 'Generate new questions');
-      expect(find.text('New questions are on Pro'), findsOneWidget);
+      expect(find.text('New questions are on Starter'), findsOneWidget);
       await _tapDialog(tester, 'Not now');
     });
 
@@ -561,7 +563,7 @@ void main() {
       expect(h.state.subscription.info.usage.used, 0);
     });
 
-    testWidgets('Pro sends the larger context budget to the model', (
+    testWidgets('Starter sends the larger context budget to the model', (
       tester,
     ) async {
       final h = await _pump(tester, plan: PlanId.pro);
@@ -574,7 +576,7 @@ void main() {
       expect(h.state.subscription.info.usage.used, 1);
     });
 
-    testWidgets('Max sends the largest context budget', (tester) async {
+    testWidgets('Pro sends the largest context budget', (tester) async {
       final h = await _pump(tester, plan: PlanId.max);
       await _tapText(tester, 'Choose PDF or images');
       await _tapText(tester, 'Generate 10 questions');
@@ -591,5 +593,66 @@ void main() {
     await _tapDialog(tester, 'Submit');
     expect(find.text('Results'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  group('quiz from scanned text', () {
+    final scanned =
+        'Leaves hold chloroplasts, where light is turned into sugar. ' * 8;
+
+    testWidgets('Free: scan text → four-option quiz → score → save', (
+      tester,
+    ) async {
+      final h = await _pump(
+        tester,
+        plan: PlanId.free,
+        home: AiQuizFromMaterialScreen(
+          title: 'Leaf notes',
+          text: scanned,
+          upload: const UploadSpec(isPdf: false, bytes: 300 * 1024),
+        ),
+      );
+      expect(find.textContaining('characters read'), findsOneWidget);
+      await _tapText(tester, 'Generate 10 questions');
+
+      // The text is used as is: no file is read again, nothing is "regenerated"
+      // (a paid feature), and the scan's name labels the source.
+      expect(h.picker.opened, 0);
+      final request = h.generator.requests.single;
+      expect(request.sourceLabel, 'Leaf notes');
+      expect(request.count, 10);
+
+      expect(find.text('Question 1 of 10'), findsOneWidget);
+      for (final o in ['Chloroplast', 'Nucleus', 'Ribosome', 'Vacuole']) {
+        expect(find.text(o), findsOneWidget);
+      }
+      await _tapText(tester, 'Chloroplast');
+      await _tapText(tester, 'Submit');
+      await _tapDialog(tester, 'Submit');
+      expect(find.text('1 of 10 correct'), findsOneWidget);
+      expect(find.text('Correct answer'), findsWidgets);
+      expect(
+        find.textContaining('Chlorophyll lives in the chloroplasts'),
+        findsWidgets,
+      );
+      await _tapText(tester, 'Save quiz');
+      expect(h.state.savedQuizzes.single.title, 'Plant biology');
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('too little text explains itself and cannot generate', (
+      tester,
+    ) async {
+      final h = await _pump(
+        tester,
+        home: const AiQuizFromMaterialScreen(
+          title: 'Blurry page',
+          text: 'Leaf',
+          upload: UploadSpec(isPdf: false, bytes: 1000),
+        ),
+      );
+      expect(find.text('Not enough readable text for a quiz'), findsOneWidget);
+      await _tapText(tester, 'Quiz not available');
+      expect(h.generator.requests, isEmpty);
+    });
   });
 }

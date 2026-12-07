@@ -377,7 +377,7 @@ export async function getPlan(req) {
 }
 
 // POST /api/admin/plans — create a plan. { id, name, description?, rank?, priceUsdMonthly?, priceUsdYearly?,
-// productId?, productIdYearly?, limits? (missing keys copy the Pro plan), active? }
+// productId?, productIdYearly?, limits? (missing keys copy the Starter plan), active? }
 export async function createPlan(req) {
   const body = req.body ?? {};
   const id = typeof body.id === 'string' ? body.id.trim().toLowerCase() : '';

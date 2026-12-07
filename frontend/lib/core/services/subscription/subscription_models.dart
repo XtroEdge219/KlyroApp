@@ -267,6 +267,6 @@ class SubscriptionInfo {
     _ => null,
   };
 
-  /// Short label for the user's current plan ("Pro", "Pro trial", "Free").
+  /// Short label for the user's current plan ("Starter", "Starter trial", "Free").
   String get planLabel => onTrial ? '${plan.label} trial' : plan.label;
 }

@@ -29,7 +29,7 @@
     },
     "pro": {
       "rank": 1,
-      "name": "Pro",
+      "name": "Starter",
       "priceUsdMonthly": 3,
       "priceUsdYearly": 30,
       "productId": "com.studybuddy.studybuddy.pro.monthly",
@@ -52,7 +52,7 @@
     },
     "max": {
       "rank": 2,
-      "name": "Max",
+      "name": "Pro",
       "priceUsdMonthly": 5,
       "priceUsdYearly": 50,
       "productId": "com.studybuddy.studybuddy.max.monthly",

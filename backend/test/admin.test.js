@@ -554,7 +554,7 @@ async function detail(id) {
 }
 
 describe('plan control', () => {
-  test('sets Pro for a number of days, switches to Max keeping the end date, then back to Free', async () => {
+  test('sets Starter for a number of days, switches to Pro keeping the end date, then back to Free', async () => {
     const u = await signUp('plan1');
     const pro = await api('POST', `/users/${u.id}/subscription/set`, { plan: 'pro', days: 30, note: 'support' });
     assert.equal(pro.status, 200);

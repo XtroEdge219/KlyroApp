@@ -325,7 +325,7 @@ void main() {
           },
         });
         expect(PlanId.values.map((p) => p.name), ['free', 'max']);
-        expect(PlanId.pro.label, 'Pro', reason: 'disabled plans keep their name');
+        expect(PlanId.pro.label, 'Starter', reason: 'disabled plans keep their name');
         expect(limitsFor(PlanId.pro).aiQuizzesPerMonth, 60);
         expect(isTopPlan(PlanId.max), isTrue);
         expect(nextPlanAbove(PlanId.pro), PlanId.max);
@@ -392,8 +392,8 @@ void main() {
       final free = UploadLimits.forPlan(PlanId.free);
       expect(free.maxFiles, 1);
       expect(free.maxPdfBytes, 5 * 1024 * 1024);
-      expect(free.upgradeHint, contains('Pro'));
-      expect(UploadLimits.forPlan(PlanId.pro).upgradeHint, contains('Max'));
+      expect(free.upgradeHint, contains('Starter'));
+      expect(UploadLimits.forPlan(PlanId.pro).upgradeHint, contains('Pro'));
       expect(UploadLimits.forPlan(PlanId.max).upgradeHint, isNull);
       expect(UploadLimits.forPlan(PlanId.max).maxFiles, 10);
     });
@@ -489,7 +489,7 @@ void main() {
       expect(c.allowsQuestions(11), isFalse);
     });
 
-    test('starting the trial unlocks Pro for exactly 7 days', () async {
+    test('starting the trial unlocks Starter for exactly 7 days', () async {
       await c.refresh();
       final r = await c.startTrial();
       expect(r.ok, isTrue);
@@ -614,7 +614,7 @@ void main() {
       expect(c.usage.used, 0, reason: 'refusals cost nothing');
     });
 
-    test('the trial unlocks the Pro limits', () async {
+    test('the trial unlocks the Starter limits', () async {
       await c.startTrial();
       await reserve(
         count: 20,
@@ -785,7 +785,7 @@ void main() {
       expect(r.message, 'Your payment method was declined.');
     });
 
-    test('upgrading Pro → Max switches the plan', () async {
+    test('upgrading Starter → Pro switches the plan', () async {
       store.onBuy = (id) => scheduleMicrotask(() => store.emit(_purchased(id)));
       await c.purchase(PlanId.pro);
       expect(c.plan, PlanId.pro);

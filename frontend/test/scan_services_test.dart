@@ -1,0 +1,176 @@
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:studybuddy/core/services/library/scan_image_ops.dart';
+import 'package:studybuddy/core/services/library/scan_session.dart';
+
+/// A [w]×[h] JPEG: left half white, right half black.
+Uint8List _halves(int w, int h) {
+  final im = img.Image(width: w, height: h);
+  for (final p in im) {
+    final v = p.x < w ~/ 2 ? 255 : 0;
+    p
+      ..r = v
+      ..g = v
+      ..b = v;
+  }
+  return Uint8List.fromList(img.encodeJpg(im, quality: 95));
+}
+
+Uint8List _flat(int w, int h, int v) {
+  final im = img.Image(width: w, height: h);
+  img.fill(im, color: img.ColorRgb8(v, v, v));
+  return Uint8List.fromList(img.encodeJpg(im));
+}
+
+img.Image _read(Uint8List bytes) => img.decodeJpg(bytes)!;
+
+double _lum(img.Image im, int x, int y) => im.getPixel(x, y).r.toDouble();
+
+void main() {
+  group('ScanImageOps', () {
+    test('rotating a quarter turn swaps the sides', () {
+      final out = _read(
+        ScanImageOps.processSync(
+          _halves(120, 80),
+          const ScanEdit(quarterTurns: 1),
+        ),
+      );
+      expect(out.width, 80);
+      expect(out.height, 120);
+      // Clockwise: the white left half ends up on top.
+      expect(_lum(out, 40, 10), greaterThan(200));
+      expect(_lum(out, 40, 110), lessThan(50));
+    });
+
+    test('a crop keeps only the chosen part', () {
+      final out = _read(
+        ScanImageOps.processSync(
+          _halves(200, 100),
+          const ScanEdit(right: 0.4),
+        ),
+      );
+      expect(out.width, 80);
+      expect(out.height, 100);
+      expect(_lum(out, 70, 50), greaterThan(200), reason: 'only white is left');
+    });
+
+    test('big photos are scaled down to the stored size', () {
+      final out = _read(
+        ScanImageOps.processSync(
+          _halves(400, 300),
+          ScanEdit.none,
+          maxSide: 100,
+        ),
+      );
+      expect(out.width, 100);
+      expect(out.height, 75);
+    });
+
+    test('brightness lifts a dark page and contrast spreads the tones', () {
+      final dark = _flat(40, 40, 80);
+      final brighter = _read(
+        ScanImageOps.processSync(dark, const ScanEdit(brightness: 0.5)),
+      );
+      expect(_lum(brighter, 20, 20), greaterThan(100));
+      final doc = _read(
+        ScanImageOps.processSync(_halves(60, 40), const ScanEdit(document: true)),
+      );
+      expect(_lum(doc, 5, 20), greaterThan(230));
+      expect(_lum(doc, 55, 20), lessThan(25));
+    });
+
+    test('rotating clears the crop drawn on the old view', () {
+      const e = ScanEdit(left: 0.2, brightness: 0.1);
+      final r = e.rotated(1);
+      expect(r.quarterTurns, 1);
+      expect(r.hasCrop, isFalse);
+      expect(r.brightness, 0.1);
+      expect(e.rotated(3).rotated(1).quarterTurns, 0);
+      expect(ScanEdit.none.isIdentity, isTrue);
+    });
+
+    test('empty or broken bytes are refused with a readable message', () {
+      expect(
+        () => ScanImageOps.processSync(Uint8List(0), ScanEdit.none),
+        throwsA(isA<ScanImageException>()),
+      );
+      expect(
+        () => ScanImageOps.inspectSync(Uint8List.fromList([1, 2, 3, 4])),
+        throwsA(
+          isA<ScanImageException>().having(
+            (e) => e.message,
+            'message',
+            contains('could not be opened'),
+          ),
+        ),
+      );
+    });
+
+    test('dark and empty pictures get a warning, a real page does not', () {
+      expect(
+        ScanImageOps.inspectSync(_flat(50, 50, 10)).problem,
+        ScanProblem.tooDark,
+      );
+      expect(
+        ScanImageOps.inspectSync(_flat(50, 50, 240)).problem,
+        ScanProblem.blank,
+      );
+      final page = ScanImageOps.inspectSync(_halves(80, 60));
+      expect(page.problem, isNull);
+      expect(page.warning, isNull);
+      expect(page.width, 80);
+    });
+  });
+
+  group('ScanSessionStore', () {
+    setUp(() => ScanSessionStore.memory = {});
+
+    test('a camera that never answered is noticed for the same account', () async {
+      expect(await ScanSessionStore.wasInterrupted('a@x.io'), isFalse);
+      await ScanSessionStore.markCapturing('a@x.io');
+      expect(await ScanSessionStore.wasInterrupted('a@x.io'), isTrue);
+      expect(await ScanSessionStore.wasInterrupted('b@x.io'), isFalse);
+      await ScanSessionStore.clearMarker();
+      expect(await ScanSessionStore.wasInterrupted('a@x.io'), isFalse);
+    });
+
+    test('an old marker is a leftover, not a lost photo', () async {
+      await ScanSessionStore.markCapturing('a@x.io');
+      final later = DateTime.now().add(
+        ScanSessionStore.markerLife + const Duration(minutes: 1),
+      );
+      expect(
+        await ScanSessionStore.wasInterrupted('a@x.io', now: later),
+        isFalse,
+      );
+    });
+
+    test('confirmed pages survive and belong to their account', () async {
+      final pages = [
+        Uint8List.fromList([1, 2, 3]),
+        Uint8List.fromList([4, 5]),
+      ];
+      expect(await ScanSessionStore.saveDraft('a@x.io', pages), isTrue);
+      final back = await ScanSessionStore.loadDraft('a@x.io');
+      expect(back.map((b) => b.toList()), [
+        [1, 2, 3],
+        [4, 5],
+      ]);
+      expect(await ScanSessionStore.loadDraft('b@x.io'), isEmpty);
+      await ScanSessionStore.saveDraft('a@x.io', const []);
+      expect(await ScanSessionStore.loadDraft('a@x.io'), isEmpty);
+    });
+
+    test('a draft too big to keep is refused, and clearAll forgets everything', () async {
+      final huge = Uint8List(ScanSessionStore.maxDraftBytes + 1);
+      expect(await ScanSessionStore.saveDraft('a@x.io', [huge]), isFalse);
+      await ScanSessionStore.saveDraft('a@x.io', [Uint8List.fromList([9])]);
+      await ScanSessionStore.markCapturing('a@x.io');
+      await ScanSessionStore.clearAll();
+      expect(await ScanSessionStore.loadDraft('a@x.io'), isEmpty);
+      expect(await ScanSessionStore.wasInterrupted('a@x.io'), isFalse);
+    });
+  });
+}

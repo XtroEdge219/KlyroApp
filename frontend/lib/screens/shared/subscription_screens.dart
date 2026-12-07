@@ -16,7 +16,7 @@ import 'legal.dart';
 // ───────────────────────────── Entry points ─────────────────────────────
 
 /// Opens the plans screen above everything else. [reason] explains why it
-/// opened ("Hard questions are part of Pro") and closes it again after a
+/// opened ("Hard questions are part of Starter") and closes it again after a
 /// successful purchase so the user can carry on with what they were doing.
 Future<void> showPaywall(BuildContext context, {String? reason}) =>
     pushFullScreen<void>(
@@ -1684,7 +1684,7 @@ class _TrialEndedPromptHostState extends State<TrialEndedPromptHost>
   }
 }
 
-/// "Pro ($3 a month or $30 a year) and Max ($5 a month) are auto-renewing
+/// "Starter ($3 a month or $30 a year) and Pro ($5 a month) are auto-renewing
 /// subscriptions." built from the plans on offer.
 String _pricesSentence() {
   final parts = [

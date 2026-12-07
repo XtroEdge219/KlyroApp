@@ -7,10 +7,16 @@ import '../../core/widgets/ios_widgets.dart';
 /// a short toast when it was allowed, otherwise an alert that says how to turn
 /// it on (with an "Open Settings" shortcut on phones). Returns whether it is
 /// allowed, so a switch can follow the answer.
+///
+/// [announce] turns the "allowed" toast off, for places that go straight on to
+/// use the permission. [afterwards] finishes the sentence "Allow it in
+/// Settings, then …".
 Future<bool> askForPermission(
   BuildContext context,
-  DevicePermission permission,
-) async {
+  DevicePermission permission, {
+  bool announce = true,
+  String afterwards = 'switch this on again',
+}) async {
   final system = DevicePermissions.instance;
   final camera = permission == DevicePermission.camera;
   final name = camera ? 'Camera' : 'Notifications';
@@ -19,23 +25,42 @@ Future<bool> askForPermission(
   if (!context.mounted) return granted;
 
   if (granted) {
-    AppToast.show(
-      context,
-      '$name allowed',
-      icon: camera ? CupertinoIcons.camera_fill : CupertinoIcons.bell_fill,
-    );
+    if (announce) {
+      AppToast.show(
+        context,
+        '$name allowed',
+        icon: camera ? CupertinoIcons.camera_fill : CupertinoIcons.bell_fill,
+      );
+    }
     return true;
   }
 
   final reason = camera
       ? 'StudyBuddy needs the camera to scan notes and answer sheets.'
       : 'StudyBuddy needs notifications to send study reminders and exam updates.';
+  await showPermissionBlocked(
+    context,
+    title: system.canOpenSettings ? '$name is off' : '$name is blocked',
+    reason: reason,
+    afterwards: afterwards,
+  );
+  return false;
+}
+
+/// Explains that a permission is refused and, on phones, offers to open the
+/// app's page in Settings.
+Future<void> showPermissionBlocked(
+  BuildContext context, {
+  required String title,
+  required String reason,
+  String afterwards = 'try again',
+}) async {
+  final system = DevicePermissions.instance;
   if (system.canOpenSettings) {
     final open = await showAppConfirm(
       context,
-      title: '$name is off',
-      message:
-          '$reason Allow it in Settings, then switch this on again.',
+      title: title,
+      message: '$reason Allow it in Settings, then $afterwards.',
       confirmLabel: 'Open Settings',
       cancelLabel: 'Not now',
     );
@@ -43,10 +68,9 @@ Future<bool> askForPermission(
   } else {
     await showAppAlert(
       context,
-      title: '$name is blocked',
+      title: title,
       message:
-          '$reason Allow it in your browser’s site settings, then switch this on again.',
+          '$reason Allow it in your browser’s site settings, then $afterwards.',
     );
   }
-  return false;
 }

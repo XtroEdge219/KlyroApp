@@ -33,7 +33,7 @@ export function dropdown({ options, value, onChange, ariaLabel, id, name, filter
   const labelOf = (v) => options.find((o) => o.value === v)?.label ?? '';
   function paint() {
     const set = filter && current !== options[0]?.value;
-    // an active filter names itself ("Plan: Max") so the bare value is never ambiguous
+    // an active filter names itself ("Plan: Pro") so the bare value is never ambiguous
     const lead = prefix ?? (set ? `${ariaLabel}:` : null);
     labelEl.replaceChildren(...(lead ? [h('span', { class: 'dd-prefix' }, lead)] : []), labelOf(current));
     trigger.toggleAttribute('data-set', set);

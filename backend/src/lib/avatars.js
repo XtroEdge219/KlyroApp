@@ -35,6 +35,22 @@ export async function removeAvatar(userId) {
 }
 
 /**
+ * The image as an HTTP response. `private, no-cache` lets the browser keep a copy but forces it to
+ * revalidate, and the ETag (the picture's version) turns an unchanged picture into a 304.
+ */
+export function avatarResponse(req, a) {
+  const etag = `"${new Date(a.updated_at).getTime().toString(36)}"`;
+  const headers = {
+    'Cache-Control': 'private, no-cache',
+    ETag: etag,
+    Vary: 'Authorization',
+    'X-Content-Type-Options': 'nosniff',
+  };
+  if (req.headers.get('if-none-match') === etag) return new Response(null, { status: 304, headers });
+  return new Response(a.data, { headers: { ...headers, 'Content-Type': a.content_type } });
+}
+
+/**
  * A picture is visible to its owner and to people they share a class with
  * (a teacher and the students enrolled with them). Anyone else gets nothing.
  */

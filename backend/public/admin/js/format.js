@@ -55,7 +55,7 @@ export const initials = (name, email) => {
 };
 
 // A shared registry: plansStore.js fills in custom plans' names once the catalogue loads. Unknown ids read as the id.
-export const PLAN_LABEL = { free: 'Free', trial: 'Trial', pro: 'Pro', max: 'Max' };
+export const PLAN_LABEL = { free: 'Free', trial: 'Trial', pro: 'Starter', max: 'Pro' };
 export const ROLE_LABEL = { student: 'Student', teacher: 'Teacher' };
 
 export const ACTION_LABEL = {

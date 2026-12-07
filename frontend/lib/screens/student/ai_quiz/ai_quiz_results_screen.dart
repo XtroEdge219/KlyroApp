@@ -110,10 +110,10 @@ class _AiQuizResultsScreenState extends State<AiQuizResultsScreen> {
     if (!AppScope.read(context).subscription.allowsRegenerate) {
       await showUpgradePrompt(
         context,
-        title: 'New questions are on Pro',
+        title: 'New questions are on Starter',
         message:
-            'Writing fresh questions from the same material is part of Pro '
-            'and Max.',
+            'Writing fresh questions from the same material is part of Starter '
+            'and Pro.',
       );
       return;
     }

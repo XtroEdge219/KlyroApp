@@ -1,7 +1,15 @@
-import { AVATAR_MAX_BYTES, removeAvatar, saveAvatar } from '@/lib/avatars.js';
+import { AVATAR_MAX_BYTES, avatarResponse, findVisibleAvatar, removeAvatar, saveAvatar } from '@/lib/avatars.js';
+import { notFound } from '@/lib/http.js';
 import { route } from '@/lib/route.js';
 
 export const dynamic = 'force-dynamic';
+
+// GET /api/me/avatar — the signed-in user's own picture (404 when they have none).
+export const GET = route({}, async ({ req, userId }) => {
+  const a = await findVisibleAvatar(userId, userId);
+  if (!a) throw notFound('No picture.');
+  return avatarResponse(req, a);
+});
 
 // PUT /api/me/avatar — body is the raw image (PNG / JPEG / WebP, 1 MB max).
 export const PUT = route({ body: 'raw', maxBody: AVATAR_MAX_BYTES }, async ({ userId, raw }) => {

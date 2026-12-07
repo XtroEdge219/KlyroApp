@@ -802,8 +802,12 @@ class AppAvatar extends StatelessWidget {
   final double size;
   final Color color;
 
-  /// Profile picture; the initials show when there is none.
+  /// Profile picture; the initials show when there is none, while it is
+  /// still [loading], and if the image can't be decoded.
   final ImageProvider? image;
+
+  /// A picture exists but is still being downloaded.
+  final bool loading;
 
   const AppAvatar(
     this.initials, {
@@ -811,22 +815,12 @@ class AppAvatar extends StatelessWidget {
     this.size = 40,
     this.color = AppColors.primary,
     this.image,
+    this.loading = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    if (image != null) {
-      return Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(color: AppColors.glassBorder, width: 1),
-          image: DecorationImage(image: image!, fit: BoxFit.cover),
-        ),
-      );
-    }
-    return Container(
+    final initialsFace = Container(
       width: size,
       height: size,
       alignment: Alignment.center,
@@ -841,6 +835,45 @@ class AppAvatar extends StatelessWidget {
           fontWeight: FontWeight.w700,
           color: color,
         ),
+      ),
+    );
+    if (image == null && !loading) return initialsFace;
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          initialsFace,
+          if (image != null)
+            DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: AppColors.glassBorder, width: 1),
+              ),
+              child: ClipOval(
+                child: Image(
+                  image: image!,
+                  fit: BoxFit.cover,
+                  gaplessPlayback: true,
+                  // Corrupt or unreadable bytes fall back to the initials.
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                  frameBuilder: (_, child, frame, sync) => sync
+                      ? child
+                      : AnimatedOpacity(
+                          opacity: frame == null ? 0 : 1,
+                          duration: const Duration(milliseconds: 180),
+                          child: child,
+                        ),
+                ),
+              ),
+            )
+          else
+            Center(
+              child: AppSpinner(size: size * 0.4, color: color),
+            ),
+        ],
       ),
     );
   }
