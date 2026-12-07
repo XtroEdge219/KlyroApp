@@ -386,166 +386,45 @@ class _PressableOpacityState extends State<_PressableOpacity> {
   }
 }
 
-/// Official StudyBuddy logo: a glossy emerald-to-teal tile with an open book
-/// and a spark ([showBadge]) drawn as vectors, so it stays crisp at any size.
+/// Official StudyBuddy logo: the brain-and-book mark on its dark emerald tile
+/// (`assets/brand/logo.png`, 512 px, already rounded), with a soft green glow.
 class AppLogoWidget extends StatelessWidget {
   final double size;
-  final bool showBadge;
 
-  const AppLogoWidget({super.key, this.size = 80, this.showBadge = true});
+  const AppLogoWidget({super.key, this.size = 80});
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(size * 0.26);
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF3DD68C), Color(0xFF16A34A), Color(0xFF0B7A5A)],
-          stops: [0.0, 0.5, 1.0],
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF16A34A).withValues(alpha: 0.38),
-            blurRadius: size * 0.3,
-            offset: Offset(0, size * 0.12),
-            spreadRadius: -size * 0.02,
-          ),
-          BoxShadow(
-            color: const Color(0xFF053D2E).withValues(alpha: 0.22),
-            blurRadius: size * 0.06,
-            offset: Offset(0, size * 0.02),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: radius,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            // Soft light pooling in the top-left, deeper tone at the base.
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: const Alignment(-0.7, -0.8),
-                  radius: 1.0,
-                  colors: [
-                    Colors.white.withValues(alpha: 0.30),
-                    Colors.white.withValues(alpha: 0),
-                  ],
-                ),
-              ),
+    return Semantics(
+      image: true,
+      label: 'StudyBuddy',
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(size * 0.235),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF16A34A).withValues(alpha: 0.30),
+              blurRadius: size * 0.3,
+              offset: Offset(0, size * 0.12),
+              spreadRadius: -size * 0.02,
             ),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.center,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    const Color(0x00000000),
-                    const Color(0xFF053D2E).withValues(alpha: 0.22),
-                  ],
-                ),
-              ),
-            ),
-            CustomPaint(painter: _LogoMarkPainter(showBadge)),
-            // Hairline glass rim, brightest at the top edge.
-            DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: radius,
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.35),
-                  width: size >= 64 ? 1.2 : 1,
-                ),
-              ),
+            BoxShadow(
+              color: const Color(0xFF0E2E1E).withValues(alpha: 0.25),
+              blurRadius: size * 0.06,
+              offset: Offset(0, size * 0.02),
             ),
           ],
+        ),
+        child: Image.asset(
+          'assets/brand/logo.png',
+          width: size,
+          height: size,
+          filterQuality: FilterQuality.high,
+          excludeFromSemantics: true,
         ),
       ),
     );
   }
-}
-
-/// Paints the open-book mark and spark of [AppLogoWidget] in a unit box.
-class _LogoMarkPainter extends CustomPainter {
-  final bool showBadge;
-  const _LogoMarkPainter(this.showBadge);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final s = size.width;
-    Offset p(double x, double y) => Offset(x * s, y * s);
-
-    Path page({required bool right}) {
-      double x(double v) => right ? 1 - v : v;
-      // Page edge sits just off the spine so the two pages read as a gutter.
-      final spine = right ? 0.515 : 0.485;
-      return Path()
-        ..moveTo(p(spine, 0.45).dx, p(spine, 0.45).dy)
-        ..cubicTo(
-          p(x(0.41), 0.385).dx,
-          p(x(0.41), 0.385).dy,
-          p(x(0.29), 0.365).dx,
-          p(x(0.29), 0.365).dy,
-          p(x(0.19), 0.385).dx,
-          p(x(0.19), 0.385).dy,
-        )
-        ..lineTo(p(x(0.19), 0.69).dx, p(x(0.19), 0.69).dy)
-        ..cubicTo(
-          p(x(0.29), 0.67).dx,
-          p(x(0.29), 0.67).dy,
-          p(x(0.41), 0.69).dx,
-          p(x(0.41), 0.69).dy,
-          p(spine, 0.755).dx,
-          p(spine, 0.755).dy,
-        )
-        ..close();
-    }
-
-    final left = page(right: false);
-    final rightPage = page(right: true);
-
-    // Soft contact shadow under the book.
-    final shadow = Paint()
-      ..color = const Color(0xFF053D2E).withValues(alpha: 0.32)
-      ..maskFilter = MaskFilter.blur(BlurStyle.normal, s * 0.03);
-    canvas.save();
-    canvas.translate(0, s * 0.03);
-    canvas.drawPath(left, shadow);
-    canvas.drawPath(rightPage, shadow);
-    canvas.restore();
-
-    final fill = Paint()
-      ..shader = const LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [Color(0xFFFFFFFF), Color(0xFFD9F7E6)],
-      ).createShader(Rect.fromLTWH(0, s * 0.36, s, s * 0.4));
-    canvas.drawPath(left, fill);
-    canvas.drawPath(rightPage, fill);
-
-    if (showBadge) {
-      // Four-point spark above the right page.
-      final c = p(0.72, 0.25);
-      final r = s * 0.10;
-      final k = r * 0.24;
-      final spark = Path()
-        ..moveTo(c.dx, c.dy - r)
-        ..quadraticBezierTo(c.dx + k, c.dy - k, c.dx + r, c.dy)
-        ..quadraticBezierTo(c.dx + k, c.dy + k, c.dx, c.dy + r)
-        ..quadraticBezierTo(c.dx - k, c.dy + k, c.dx - r, c.dy)
-        ..quadraticBezierTo(c.dx - k, c.dy - k, c.dx, c.dy - r)
-        ..close();
-      canvas.drawPath(spark, Paint()..color = const Color(0xFFD9F7E6));
-    }
-  }
-
-  @override
-  bool shouldRepaint(_LogoMarkPainter old) => old.showBadge != showBadge;
 }
 
 /// Native Apple iOS HIG Sign Out Confirmation Popup Dialog / Action Sheet

@@ -76,3 +76,10 @@ backend/.vercel/
 
 # Built installers
 *.apk
+
+# Per-environment build config (copy env/example.json to env/prod.json)
+/frontend/env/*.json
+!/frontend/env/example.json
+
+# web deploy staging (see XTROEDGE.md "Web deploy")
+/frontend/site/

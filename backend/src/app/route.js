@@ -52,12 +52,12 @@ export function GET() {
 <title>StudyBuddy</title>
 <meta name="description" content="StudyBuddy: the app, the admin panel and the API behind them.">
 <meta name="theme-color" content="#16A34A">
-<link rel="icon" href="/admin/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/logo.png" type="image/png">
 <link rel="stylesheet" href="/home.css">
 </head>
 <body>
 <header class="nav"><div class="wrap nav-in">
-  <a class="brand" href="/" aria-label="StudyBuddy home"><span class="logo">${svg('book', 20)}</span>StudyBuddy</a>
+  <a class="brand" href="/" aria-label="StudyBuddy home"><img class="logo" src="/logo.png" alt="" width="32" height="32">StudyBuddy</a>
   <span class="status" role="status"><i></i>All systems running</span>
 </div></header>
 <main class="wrap">

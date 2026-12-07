@@ -82,7 +82,7 @@ export default function loginPage({ onSignedIn, notice }) {
       'aside',
       { class: 'login-aside' },
       contours,
-      h('div', { class: 'brand brand-lg' }, h('span', { class: 'brand-mark' }, icon('cap', 22)), h('span', null, 'StudyBuddy'), h('span', { class: 'brand-tag' }, 'Admin')),
+      h('div', { class: 'brand brand-lg' }, h('img', { class: 'brand-mark', src: '/admin/logo.png', alt: '', width: '32', height: '32' }), h('span', null, 'StudyBuddy'), h('span', { class: 'brand-tag' }, 'Admin')),
       h(
         'div',
         { class: 'login-pitch' },
@@ -106,7 +106,7 @@ export default function loginPage({ onSignedIn, notice }) {
       h(
         'div',
         { class: 'login-card' },
-        h('div', { class: 'brand login-brand-sm' }, h('span', { class: 'brand-mark' }, icon('cap', 20)), h('span', null, 'StudyBuddy Admin')),
+        h('div', { class: 'brand login-brand-sm' }, h('img', { class: 'brand-mark', src: '/admin/logo.png', alt: '', width: '32', height: '32' }), h('span', null, 'StudyBuddy Admin')),
         h('span', { class: 'login-badge' }, icon('shield', 22)),
         h('div', { class: 'login-head' }, h('h1', null, 'Welcome back'), h('p', { class: 'page-sub' }, 'Sign in with your admin account. Accounts are created by the server owner.')),
         form,

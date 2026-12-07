@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import '../../core/data/study_targets.dart';
 import '../../core/data/subject_catalog.dart';
 import '../../core/services/perf/render_budget.dart';
+import '../../core/services/permissions/device_permissions.dart';
 import '../../core/services/reminders/reminder_permission.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/app_theme.dart';
@@ -15,6 +16,7 @@ import '../../core/widgets/glass.dart';
 import '../../core/widgets/permissions_art.dart';
 import '../../models/models.dart';
 import '../auth/auth_screens.dart';
+import '../shared/permission_prompts.dart';
 import '../student/subjects_screen.dart';
 
 /// Everything collected while onboarding; turned into a [UserProfile] at the end.
@@ -22,14 +24,14 @@ class OnboardingData {
   UserRole role = UserRole.student;
   String name = '';
   String email = '';
-  String level = 'Undergraduate / College';
+  String level = 'Undergraduate';
   Set<String> subjects = {'Physics', 'Mathematics'};
   String goal = 'Exam preparation';
   int dailyGoalMinutes = StudyTarget.fallback;
   String institution = '';
   String department = '';
-  bool camera = true;
-  bool notifications = true;
+  bool camera = false;
+  bool notifications = false;
 
   static final RegExp emailPattern = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$');
 
@@ -284,7 +286,7 @@ class _SplashScreenState extends State<SplashScreen>
                             child: IgnorePointer(
                               child: ClipRRect(
                                 borderRadius: BorderRadius.circular(
-                                  _logo * 0.25,
+                                  _logo * 0.235,
                                 ),
                                 child: AnimatedBuilder(
                                   animation: _sheen,
@@ -963,14 +965,14 @@ class PersonalizationScreen extends StatefulWidget {
 
 class _PersonalizationScreenState extends State<PersonalizationScreen> {
   static const _levels = [
-    'High school (AP / IB)',
-    'Undergraduate / College',
-    'Graduate / Competitive exam',
+    'High school',
+    'Undergraduate',
+    'Graduate',
   ];
   static const _levelIcons = {
-    'High school (AP / IB)': CupertinoIcons.book_fill,
-    'Undergraduate / College': CupertinoIcons.building_2_fill,
-    'Graduate / Competitive exam': CupertinoIcons.rosette,
+    'High school': CupertinoIcons.book_fill,
+    'Undergraduate': CupertinoIcons.building_2_fill,
+    'Graduate': CupertinoIcons.rosette,
   };
   static const _goals = [
     'Exam preparation',
@@ -1212,10 +1214,34 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
   /// The last onboarding question; the account is created next.
   void _next() => pushPage(context, SignUpScreen(data: widget.data));
 
+  /// Turning a switch on shows the system prompt right away; it stays off
+  /// (with an explanation) when the user refuses.
+  bool _asking = false;
+
+  Future<void> _toggle(DevicePermission permission, bool on) async {
+    final data = widget.data;
+    void apply(bool v) => setState(() {
+      switch (permission) {
+        case DevicePermission.camera:
+          data.camera = v;
+        case DevicePermission.notifications:
+          data.notifications = v;
+      }
+    });
+    if (!on) return apply(false);
+    if (_asking) return;
+    _asking = true;
+    try {
+      final granted = await askForPermission(context, permission);
+      if (mounted) apply(granted);
+    } finally {
+      _asking = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final data = widget.data;
-    final allowing = data.camera || data.notifications;
     return AppPage(
       title: 'Permissions',
       largeTitle: false,
@@ -1225,7 +1251,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           AppButton(
-            label: allowing ? 'Allow & Continue' : 'Continue',
+            label: 'Continue',
             icon: CupertinoIcons.arrow_right,
             iconAfter: true,
             onPressed: _next,
@@ -1266,7 +1292,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
                     title: 'Camera',
                     subtitle: 'Scan notes, equations and OMR answer sheets.',
                     value: data.camera,
-                    onChanged: (v) => setState(() => data.camera = v),
+                    onChanged: (v) => _toggle(DevicePermission.camera, v),
                   ),
                   AppSwitchRow(
                     icon: CupertinoIcons.bell_fill,
@@ -1274,7 +1300,8 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
                     title: 'Notifications',
                     subtitle: 'Spaced-repetition reminders and exam updates.',
                     value: data.notifications,
-                    onChanged: (v) => setState(() => data.notifications = v),
+                    onChanged: (v) =>
+                        _toggle(DevicePermission.notifications, v),
                   ),
                 ],
               ),

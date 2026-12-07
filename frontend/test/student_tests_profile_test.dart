@@ -917,6 +917,7 @@ void main() {
         await tester.tap(find.text(label));
         await tester.pump(const Duration(milliseconds: 200));
         expect(get(state.settings), !before, reason: label);
+        await _drainToast(tester); // the "allowed" toast
       }
       expect(find.textContaining('asks for camera and microphone'), findsOneWidget);
     });
@@ -964,7 +965,7 @@ void main() {
 
       await tester.tap(find.text('Version'));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.textContaining('1.0.0 (demo build)'), findsOneWidget);
+      expect(find.textContaining('1.1.0 (demo build)'), findsOneWidget);
       await _drainToast(tester);
 
       await _scrollTo(tester, find.text('Screen catalog'));

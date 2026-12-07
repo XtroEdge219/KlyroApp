@@ -22,6 +22,9 @@ flutter pub get
 defines=(--dart-define="API_BASE_URL=$API_BASE_URL")
 if [ -n "${GOOGLE_CLIENT_ID:-}" ]; then
   defines+=(--dart-define="GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID")
+else
+  echo "::warning:: GOOGLE_CLIENT_ID is not set - the app will say 'Google sign-in isn't available yet'." >&2
+  echo "           Add it under Project Settings > Environment Variables (Production) and redeploy." >&2
 fi
 # The Flutter app is served under /app/; the marketing site (landing/) lives at the root.
 flutter build web --release --no-tree-shake-icons --base-href /app/ "${defines[@]}"

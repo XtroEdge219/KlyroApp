@@ -132,11 +132,20 @@ class PlatformGoogleAuth implements GoogleAuth {
         case GoogleSignInExceptionCode.providerConfigurationError:
           debugPrint('Google sign-in misconfigured: ${e.description}');
           return 'Google sign-in isn’t set up correctly in this build.';
-        default:
-          break;
+        case GoogleSignInExceptionCode.userMismatch:
+          return 'That Google account doesn’t match the one signed in. Try again.';
+        case GoogleSignInExceptionCode.unknownError:
+          debugPrint('Google sign-in failed: $e');
+          // Android reports "no credential" both when the phone has no Google
+          // account and when the build's package + SHA-1 isn't registered.
+          if ((e.description ?? '').contains('No credential')) {
+            return 'No Google account was available on this device. Add one in '
+                'Settings and try again, or use your email and password.';
+          }
+          return 'Google sign-in didn’t finish. Try again, or use your email and password.';
       }
-      debugPrint('Google sign-in failed: $e');
     }
+    debugPrint('Google sign-in failed: $e');
     return 'Couldn’t reach Google. Check your connection and try again.';
   }
 }

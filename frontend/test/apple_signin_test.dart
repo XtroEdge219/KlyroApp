@@ -137,7 +137,7 @@ void main() {
     final server = _Server();
     final state = await _pump(tester, server, (d) => SignInScreen(data: d));
 
-    await tester.tap(find.text('Sign in with Apple'));
+    await tester.tap(find.byKey(const ValueKey('Sign in with Apple')));
     await _settle(tester);
 
     expect(apple.asked, 1);
@@ -159,7 +159,7 @@ void main() {
     final server = _Server(needsRole: true);
     final state = await _pump(tester, server, (d) => SignInScreen(data: d));
 
-    await tester.tap(find.text('Sign in with Apple'));
+    await tester.tap(find.byKey(const ValueKey('Sign in with Apple')));
     await _settle(tester);
 
     expect(find.text('Create your StudyBuddy account'), findsOneWidget);
@@ -179,7 +179,7 @@ void main() {
     final server = _Server();
     final state = await _pump(tester, server, (d) => SignInScreen(data: d));
 
-    await tester.tap(find.text('Sign in with Apple'));
+    await tester.tap(find.byKey(const ValueKey('Sign in with Apple')));
     await _settle(tester);
 
     expect(apple.asked, 1);
@@ -194,7 +194,7 @@ void main() {
     final server = _Server();
     final state = await _pump(tester, server, (d) => SignInScreen(data: d));
 
-    await tester.tap(find.text('Sign in with Apple'));
+    await tester.tap(find.byKey(const ValueKey('Sign in with Apple')));
     await _settle(tester);
 
     expect(find.text('Couldn’t sign in with Apple'), findsOneWidget);
@@ -209,7 +209,7 @@ void main() {
     final server = _Server();
     await _pump(tester, server, (d) => SignInScreen(data: d));
 
-    await tester.tap(find.text('Sign in with Apple'));
+    await tester.tap(find.byKey(const ValueKey('Sign in with Apple')));
     await _settle(tester);
 
     expect(find.text('Sign in with Apple isn’t available here'), findsOneWidget);

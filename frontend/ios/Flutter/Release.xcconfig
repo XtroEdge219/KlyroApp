@@ -1,1 +1,4 @@
 #include "Generated.xcconfig"
+// Placeholder so the URL scheme in Info.plist is valid; the real value comes from Google.xcconfig.
+GOOGLE_REVERSED_CLIENT_ID = com.googleusercontent.apps.not-configured
+#include? "Google.xcconfig"

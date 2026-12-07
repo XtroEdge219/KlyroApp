@@ -23,7 +23,7 @@ void main() {
       await settle(tester, 100);
       expect(tester.takeException(), isNull);
       expect(find.text('Permissions'), findsWidgets);
-      expect(find.text('Allow & Continue'), findsOneWidget);
+      expect(find.text('Continue'), findsOneWidget);
     });
   }
 }

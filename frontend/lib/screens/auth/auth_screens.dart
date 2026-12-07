@@ -33,11 +33,10 @@ Future<void> _showApiError(
 
 Route<void> _route(Widget page) => AppPageRoute<void>(builder: (_) => page);
 
-/// Page chrome shared by every authorization screen: glass backdrop, an
-/// icon tile, a large title, and a frosted form card with room for footer
+/// Page chrome shared by every authorization screen: glass backdrop, a
+/// large title, and a frosted form card with room for footer
 /// links underneath. Scrolls when the keyboard is up.
 class AuthScaffold extends StatelessWidget {
-  final IconData icon;
   final String title;
   final String subtitle;
   final List<Widget> form;
@@ -46,7 +45,6 @@ class AuthScaffold extends StatelessWidget {
 
   const AuthScaffold({
     super.key,
-    required this.icon,
     required this.title,
     required this.subtitle,
     required this.form,
@@ -88,8 +86,6 @@ class AuthScaffold extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _AuthIconTile(icon: icon),
-                    const SizedBox(height: AppSpacing.lg),
                     Text(
                       title,
                       style: AppTypography.largeTitle.copyWith(
@@ -131,35 +127,6 @@ class AuthScaffold extends StatelessWidget {
   }
 }
 
-class _AuthIconTile extends StatelessWidget {
-  final IconData icon;
-  const _AuthIconTile({required this.icon});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 56,
-      height: 56,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(18),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF2CC067), AppColors.primaryDark],
-        ),
-        border: Border.all(color: const Color(0x66FFFFFF)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x4016A34A),
-            blurRadius: 18,
-            offset: Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Icon(icon, size: 28, color: Colors.white),
-    );
-  }
-}
 
 /// Centred, tappable text link used under the form card.
 class _AuthLink extends StatelessWidget {
@@ -256,7 +223,7 @@ class _OrDivider extends StatelessWidget {
 
 // ───────────────────────── Social sign-in (Apple / Google) ─────────────────────────
 
-/// Official-style "Sign in with Apple" and "Sign in with Google" buttons.
+/// Icon-only Apple and Google buttons, side by side in one row.
 /// [verb] is "Sign in" or "Sign up".
 ///
 /// Google is real when the app talks to the server ([AuthBackend.isRemote]): the
@@ -474,26 +441,22 @@ class _SocialButtonsState extends State<_SocialButtons> {
         _google.isConfigured &&
         _webReady &&
         !_busy;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
       children: [
         _SocialButton(
           label: '${widget.verb} with Apple',
           background: dark ? Colors.white : const Color(0xFF000000),
-          foreground: dark ? Colors.black : Colors.white,
           glyph: _BrandGlyph.apple(color: dark ? Colors.black : Colors.white),
           onTap: _onApple,
         ),
-        const SizedBox(height: AppSpacing.md),
+        const SizedBox(width: AppSpacing.lg),
         if (showGoogleOwnButton)
-          _GoogleRenderedButton(signUp: !widget.signingIn)
+          const _GoogleRenderedButton()
         else
           _SocialButton(
             label: '${widget.verb} with Google',
             background: dark ? const Color(0xFF131314) : Colors.white,
-            foreground: dark
-                ? const Color(0xFFE3E3E3)
-                : const Color(0xFF1F1F1F),
             border: dark ? const Color(0xFF8E918F) : const Color(0xFF747775),
             glyph: _busy
                 ? const SizedBox(
@@ -509,58 +472,45 @@ class _SocialButtonsState extends State<_SocialButtons> {
   }
 }
 
-/// Fully rounded ends for the Apple / Google buttons (half of their 50 px height).
-const double _socialRadius = 25;
+/// Side of the round Apple / Google buttons.
+const double _socialSize = 50;
 
-/// Google's own button (web). Google caps it at 40 px, so it is scaled up
-/// 1.25x to the 50 px row of the other buttons and clipped to the same corners.
+/// Google's own icon button (web). Google draws it 40 px wide, so it is scaled
+/// up 1.25x to the 50 px of the other button and clipped to a circle.
 class _GoogleRenderedButton extends StatelessWidget {
-  static const double _scale = 1.25;
-  final bool signUp;
-  const _GoogleRenderedButton({required this.signUp});
+  static const double _scale = _socialSize / 40;
+  const _GoogleRenderedButton();
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 50,
-      child: LayoutBuilder(
-        builder: (context, c) {
-          final inner = (c.maxWidth / _scale).clamp(200, 400).floorToDouble();
-          return Center(
-            child: SizedBox(
-              width: inner * _scale,
-              height: 50,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(_socialRadius),
-                    child: Center(
-                      child: Transform.scale(
-                        scale: _scale,
-                        child: SizedBox(
-                          width: inner,
-                          height: 40,
-                          child: googleWebButton(width: inner, signUp: signUp),
-                        ),
-                      ),
-                    ),
-                  ),
-                  // Google's square-cornered outline is clipped away; redraw it
-                  // as a pill.
-                  IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(_socialRadius),
-                        border: Border.all(color: const Color(0xFFDADCE0)),
-                      ),
-                    ),
-                  ),
-                ],
+      width: _socialSize,
+      height: _socialSize,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ClipOval(
+            child: Center(
+              child: Transform.scale(
+                scale: _scale,
+                child: SizedBox(
+                  width: 40,
+                  height: 40,
+                  child: googleWebButton(signUp: false),
+                ),
               ),
             ),
-          );
-        },
+          ),
+          // Google's own outline is clipped away; redraw it as a circle.
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: const Color(0xFFDADCE0)),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -569,7 +519,6 @@ class _GoogleRenderedButton extends StatelessWidget {
 class _SocialButton extends StatelessWidget {
   final String label;
   final Color background;
-  final Color foreground;
   final Color? border;
   final Widget glyph;
   final VoidCallback onTap;
@@ -577,7 +526,6 @@ class _SocialButton extends StatelessWidget {
   const _SocialButton({
     required this.label,
     required this.background,
-    required this.foreground,
     required this.glyph,
     required this.onTap,
     this.border,
@@ -586,6 +534,7 @@ class _SocialButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Semantics(
+      key: ValueKey(label),
       button: true,
       label: label,
       excludeSemantics: true,
@@ -593,11 +542,12 @@ class _SocialButton extends StatelessWidget {
         onTap: onTap,
         pressedOpacity: 0.8,
         child: Container(
-          height: 50,
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+          width: _socialSize,
+          height: _socialSize,
+          alignment: Alignment.center,
           decoration: BoxDecoration(
             color: background,
-            borderRadius: BorderRadius.circular(_socialRadius),
+            shape: BoxShape.circle,
             border: border == null ? null : Border.all(color: border!),
             boxShadow: const [
               BoxShadow(
@@ -607,24 +557,7 @@ class _SocialButton extends StatelessWidget {
               ),
             ],
           ),
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Align(alignment: Alignment.centerLeft, child: glyph),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 30),
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.button.copyWith(
-                    color: foreground,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
+          child: glyph,
         ),
       ),
     );
@@ -953,7 +886,6 @@ class _SignInScreenState extends State<SignInScreen> {
     }
 
     return AuthScaffold(
-      icon: CupertinoIcons.lock_shield_fill,
       title: 'Welcome back',
       subtitle: 'Sign in to pick up your notes, lessons and progress.',
       form: [
@@ -1172,7 +1104,6 @@ class _SignUpScreenState extends State<SignUpScreen> {
     );
 
     return AuthScaffold(
-      icon: CupertinoIcons.person_crop_circle_badge_plus,
       title: widget.data.role == UserRole.teacher
           ? 'Set up your classroom'
           : 'Create your account',
@@ -1401,7 +1332,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   @override
   Widget build(BuildContext context) {
     return AuthScaffold(
-      icon: CupertinoIcons.lock_rotation,
       title: 'Forgot password?',
       subtitle: 'Enter the email you signed up with and we’ll send a 6-digit code to reset it.',
       form: [
@@ -1576,7 +1506,6 @@ class _VerifyCodeScreenState extends State<VerifyCodeScreen> {
   Widget build(BuildContext context) {
     final signUp = widget.purpose == VerifyPurpose.signUp;
     return AuthScaffold(
-      icon: CupertinoIcons.mail_solid,
       title: 'Check your email',
       subtitle:
           'We sent a 6-digit ${signUp ? 'verification' : 'reset'} code to $_maskedEmail.',
@@ -1858,7 +1787,6 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
   Widget build(BuildContext context) {
     void refresh(String _) => setState(() {});
     return AuthScaffold(
-      icon: CupertinoIcons.shield_lefthalf_fill,
       title: 'Set a new password',
       subtitle: 'Choose something you haven’t used before.',
       form: [

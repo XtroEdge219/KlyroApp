@@ -93,6 +93,23 @@ Setup (Google Cloud Console → APIs & Services → Credentials):
 
 Without `GOOGLE_CLIENT_ID` the button tells the user Google sign-in isn't available in this build; email sign-in keeps working.
 
+**It needs to be set in three places** (missing any one gives "isn't available yet" or `google_not_configured`):
+
+| Where | What |
+| --- | --- |
+| Backend (Vercel project `klyro-app`, Production env) | `GOOGLE_CLIENT_IDS=<web id>[,<ios id>]`, then redeploy |
+| Web build (Vercel project `klyro-web`, env) | `GOOGLE_CLIENT_ID=<web id>` (read by `frontend/vercel-build.sh`; the project is not git-connected, so deploy it) |
+| Android / iOS build | `--dart-define-from-file=env/prod.json` (copy `frontend/env/example.json`; git-ignored) |
+
+- Web: add **every** origin the app is served from (the Vercel `klyro-web` URL, any custom domain, `http://localhost:8099`) as an *Authorized JavaScript origin*. No redirect URI is needed (ID-token flow).
+- Android: the OAuth client is matched by package + **SHA-1**. Register the SHA-1 of every key you sign with. Debug key on this machine:
+  `9E:02:81:7E:55:31:EB:B9:C7:68:AF:93:9A:C7:89:B8:EF:5E:18:1E`. Release builds use the debug key until `android/key.properties`
+  exists (storeFile / storePassword / keyAlias / keyPassword); once you sign with your own key (or Play App Signing), add that SHA-1 as well.
+  The web client id is passed as `serverClientId`, so the server accepts the token.
+- iOS: copy `ios/Flutter/Google.xcconfig.example` to `Google.xcconfig` and set `GOOGLE_REVERSED_CLIENT_ID` (the iOS client id reversed). `Info.plist`
+  registers it as the URL scheme Google returns to. Also pass `GOOGLE_IOS_CLIENT_ID` in the dart-define file.
+- OAuth consent screen in *Testing* mode only lets listed test users sign in; publish it for everyone else.
+
 ## Sign in with Apple
 
 `POST /api/auth/apple {identityToken, nonce, name?, role?}` — the app (iOS / macOS only) gets an Apple **identity token** (RS256 JWT) and the

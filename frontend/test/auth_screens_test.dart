@@ -53,8 +53,8 @@ void main() {
       await pumpAuth(tester, (d) => SignInScreen(data: d), size: size);
       expect(find.text('Welcome back'), findsOneWidget);
       expect(find.text('Forgot password?'), findsOneWidget);
-      expect(find.text('Sign in with Apple'), findsOneWidget);
-      expect(find.text('Sign in with Google'), findsOneWidget);
+      expect(find.byKey(const ValueKey('Sign in with Apple')), findsOneWidget);
+      expect(find.byKey(const ValueKey('Sign in with Google')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -256,7 +256,7 @@ void main() {
     expect(state.signedIn, isTrue);
     expect(state.user!.email, 'amir@x.edu');
     expect(find.text('Your studies'), findsNothing);
-    expect(patched?['affiliation'], 'Undergraduate / College');
+    expect(patched?['affiliation'], 'Undergraduate');
     expect(patched?['subjects'], ['Physics', 'Mathematics']);
     expect(calls, contains('GET /api/bootstrap'));
     await tester.pumpWidget(const SizedBox());

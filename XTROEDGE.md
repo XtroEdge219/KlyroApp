@@ -159,10 +159,20 @@ Server-verified ID token flow; details + Cloud Console setup in `backend/README.
 - Google-only accounts: `UserProfile.hasPassword == false` → Security page hides "Change password" (they add one via Forgot password) and
   account deletion asks for the account email (`confirmEmail`) instead of a password.
 - Tests: `test/google_signin_test.dart`, passwordless case in `test/account_access_test.dart`, `backend/test/google.test.js`. Real Google login needs real client ids (not testable offline).
+- 2026-12-07 finding: the live backend answers `503 google_not_configured` and the shipped web/APK builds have no `GOOGLE_CLIENT_ID`; `backend/.env` has
+  `GOOGLE_CLIENT_IDS` empty. That (not code) is why the button says "isn't available yet". Setup table for all three places + Android SHA-1 + iOS
+  `Google.xcconfig` (URL scheme in `Info.plist`) is in `backend/README.md`. Mobile builds read ids from `--dart-define-from-file=env/prod.json` (`env/example.json`).
+  Android release uses `android/key.properties` when present, else the debug key (debug SHA-1 listed in the README).
 - Tooling: `C:\flutter\bin\cache\lockfile` may be unwritable here; `H:\flutter_sdk` works with the same snapshot command (`FLUTTER_ROOT=H:/flutter_sdk`).
 - Dev setup done (2026-12-02): Cloud project "My First Project", Web client "StudyBuddy Web" (origins `http://localhost:8099` + `http://localhost`); its id is in
   `backend/.env` `GOOGLE_CLIENT_IDS` and passed as `--dart-define=GOOGLE_CLIENT_ID` when building `frontend/build/web` (served on :8099). Consent screen is in
-  Testing mode, so only listed test users can sign in. iOS/Android clients are not created yet.
+  Testing mode, so only listed test users can sign in.
+- Setup status (2026-12-07): Android client (package + debug SHA-1) and iOS client now exist in the same Cloud project (number 585891037947).
+  `GOOGLE_CLIENT_IDS` (Web client id) is set on the Vercel `klyro-app` project (Production) and in `backend/.env`; live `/api/auth/google` no longer
+  returns `google_not_configured`. `klyro-web` was rebuilt with `GOOGLE_CLIENT_ID` and deployed from `frontend/site/` (gitignored staging dir; `vercel link --project klyro-web`,
+  `vercel deploy --prod`, root `vercel.json` without the build/output fields). Ids for mobile builds are in the gitignored `frontend/env/prod.json` and `ios/Flutter/Google.xcconfig`.
+  Still to do: add the production web origin `https://klyro-web-liart.vercel.app` to the Web client (unverified), a **release** SHA-1 once a keystore exists, and
+  publish the consent screen (or add test users). Not yet tested on a real phone sign-in end to end.
 
 ## Student subjects (select / add / rename / remove)
 A subject is just a name stored on `UserProfile.subjects` (synced via `PATCH /api/me`; backend `cleanSubjects` trims, collapses spaces, drops
@@ -324,3 +334,18 @@ set `MSYS_NO_PATHCONV=1` or the base href gets mangled), copy the output to `sit
 then `vercel link --project klyro-web` + `vercel deploy --prod` from `site/`. A stale deploy served an old build for hours.
 Machines without a GPU (VMs, remote desktops: WebGL renderer "Basic Render Driver"/SwiftShader) take seconds per frame, so taps look dead.
 `web/index.html` sets `window.__softwareRendering`; `RenderBudget.watch()` (via `software_rendering*.dart`) then starts in lite mode (no blur, instant pages).
+
+## Permissions (camera / notifications)
+Switches ask the system the moment they are turned on, and stay off when refused (alert explains; "Open Settings" on phones).
+`lib/core/services/permissions/device_permissions.dart` (`DevicePermissions.instance`, swappable; `FakeDevicePermissions` is installed for every test
+in `test/flutter_test_config.dart`): camera = `permission_handler` on iOS/Android, `getUserMedia` on web (`browser_permissions_web.dart`);
+notifications = `ReminderService.requestPermission` on phones, `Notification.requestPermission` on web (web has no reminder delivery yet).
+UI helper `lib/screens/shared/permission_prompts.dart` (`askForPermission`), used by onboarding `PermissionsScreen` (switches default OFF now) and Profile › Privacy.
+Needs `CAMERA` in `AndroidManifest.xml` and `PERMISSION_CAMERA=1` in `ios/Podfile` (hand-written; if the Podfile is ever regenerated, re-add the macro).
+Microphone switch is still just a flag (no voice feature uses it yet).
+
+## Brand logo
+Source art: dark emerald rounded tile with a glowing brain + book. Assets: `frontend/assets/brand/logo.png` (512, rounded) and `logo_square.png` (1024, full-bleed);
+`AppLogoWidget` (`common_widgets.dart`) draws `logo.png`. Launcher: Android `mipmap-*/ic_launcher.png` + adaptive `drawable-nodpi/ic_launcher_foreground.png` on `#0E2E1E`,
+iOS `AppIcon-1024.png`, web `favicon.png` + `icons/*` (boot screen uses `Icon-192.png`). Non-Flutter surfaces: `frontend/landing/logo.png`, `backend/public/logo.png`
+(home page), `backend/public/admin/{logo,favicon}.png`. Regenerate all from one source when the art changes.

@@ -1,10 +1,12 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:studybuddy/core/data/study_targets.dart';
+import 'package:studybuddy/core/services/permissions/device_permissions.dart';
 import 'package:studybuddy/models/models.dart';
 import 'package:studybuddy/screens/onboarding/onboarding_screens.dart';
 
 import 'auth_screens_test.dart' show pumpAuth, settle;
+import 'fake_permissions.dart';
 
 /// Scrolls [text] to the middle of the viewport (clear of the navigation bar
 /// and the bottom bar). The list builds lazily, so it may not exist yet.
@@ -68,8 +70,8 @@ void main() {
         await settle(tester, 100);
       }
 
-      await tap('High school (AP / IB)');
-      expect(data.level, 'High school (AP / IB)');
+      await tap('High school');
+      expect(data.level, 'High school');
       await tap('Daily revision', reveal: true);
       expect(data.goal, 'Daily revision');
 
@@ -120,9 +122,12 @@ void main() {
   for (final size in const [Size(390, 844), Size(320, 568)]) {
     final w = size.width.toInt();
 
-    testWidgets('permissions: toggles drive the button, skip clears at $w', (
+    testWidgets('permissions: switches ask the system, skip clears at $w', (
       tester,
     ) async {
+      final system = FakeDevicePermissions();
+      DevicePermissions.instance = system;
+      addTearDown(() => DevicePermissions.instance = FakeDevicePermissions());
       final data = OnboardingData();
       await pumpAuth(
         tester,
@@ -131,7 +136,11 @@ void main() {
         data: data,
       );
       expect(find.text('3 of 3'), findsOneWidget);
-      expect(find.text('Allow & Continue'), findsOneWidget);
+      // Nothing is on (or asked) until the user turns it on.
+      expect(data.camera, isFalse);
+      expect(data.notifications, isFalse);
+      expect(system.asked, isEmpty);
+      expect(find.text('Continue'), findsOneWidget);
       expect(find.textContaining('Used only when you scan or study'),
           findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -140,10 +149,18 @@ void main() {
       await settle(tester, 100);
       await tester.tap(find.text('Notifications'));
       await settle(tester, 100);
+      expect(system.asked, [
+        DevicePermission.camera,
+        DevicePermission.notifications,
+      ]);
+      expect(data.camera, isTrue);
+      expect(data.notifications, isTrue);
+
+      // Switching off needs no prompt.
+      await tester.tap(find.text('Camera'));
+      await settle(tester, 100);
       expect(data.camera, isFalse);
-      expect(data.notifications, isFalse);
-      expect(find.text('Allow & Continue'), findsNothing);
-      expect(find.text('Continue'), findsOneWidget);
+      expect(system.asked.length, 2);
 
       await tester.tap(find.text('Camera'));
       await settle(tester, 100);
@@ -151,8 +168,38 @@ void main() {
       await tester.tap(find.text('Skip for now'));
       await settle(tester);
       expect(data.camera, isFalse);
+      expect(data.notifications, isFalse);
       expect(find.text('Create your account'), findsWidgets);
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('permissions: a refusal keeps the switch off and explains', (
+    tester,
+  ) async {
+    final system = FakeDevicePermissions(allow: false);
+    DevicePermissions.instance = system;
+    addTearDown(() => DevicePermissions.instance = FakeDevicePermissions());
+    final data = OnboardingData();
+    await pumpAuth(tester, (d) => PermissionsScreen(data: d), data: data);
+
+    await tester.tap(find.text('Camera'));
+    await settle(tester, 100);
+    expect(data.camera, isFalse);
+    expect(find.text('Camera is off'), findsOneWidget);
+
+    await tester.tap(find.text('Open Settings'));
+    await settle(tester, 100);
+    expect(system.settingsOpened, 1);
+    expect(data.camera, isFalse);
+
+    await tester.tap(find.text('Notifications'));
+    await settle(tester, 100);
+    expect(data.notifications, isFalse);
+    expect(find.text('Notifications is off'), findsOneWidget);
+    await tester.tap(find.text('Not now'));
+    await settle(tester, 100);
+    expect(system.settingsOpened, 1);
+    expect(tester.takeException(), isNull);
+  });
 }

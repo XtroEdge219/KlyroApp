@@ -8,7 +8,7 @@ import '../../core/data/study_targets.dart';
 import '../../core/data/subject_catalog.dart';
 import '../../core/services/api/api_client.dart';
 import '../../core/services/classroom/assignments.dart';
-import '../../core/services/reminders/reminder_permission.dart';
+import '../../core/services/permissions/device_permissions.dart';
 import '../../core/services/reminders/reminder_service.dart';
 import '../../core/services/srs.dart';
 import '../../core/state/app_state.dart';
@@ -22,6 +22,7 @@ import '../catalog/screen_catalog_page.dart';
 import '../shared/account_access_screens.dart';
 import 'ai_quiz/ai_settings_sheet.dart';
 import '../shared/legal.dart';
+import '../shared/permission_prompts.dart';
 import '../shared/profile_photo.dart';
 import '../shared/reminder_settings.dart';
 import '../shared/subscription_screens.dart';
@@ -2252,6 +2253,19 @@ class ProfileAndSettingsScreen extends StatelessWidget {
     if (ok) state.signOut();
   }
 
+  /// Turning a permission on shows the system prompt first; the switch only
+  /// flips on when it was allowed.
+  Future<void> _setPermission(
+    BuildContext context,
+    DevicePermission permission,
+    bool on,
+    AppSettings Function(AppSettings, bool) apply,
+  ) async {
+    final state = AppScope.read(context);
+    final allowed = on ? await askForPermission(context, permission) : false;
+    state.updateSettings((s) => apply(s, allowed));
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
@@ -2465,7 +2479,12 @@ class ProfileAndSettingsScreen extends StatelessWidget {
               title: 'Camera',
               subtitle: 'For scanning notes',
               value: s.cameraPermission,
-              onChanged: (v) => set((x) => x.copyWith(cameraPermission: v)),
+              onChanged: (v) => _setPermission(
+                context,
+                DevicePermission.camera,
+                v,
+                (x, on) => x.copyWith(cameraPermission: on),
+              ),
             ),
             AppSwitchRow(
               icon: CupertinoIcons.mic_fill,
@@ -2479,9 +2498,12 @@ class ProfileAndSettingsScreen extends StatelessWidget {
               title: 'Notifications',
               subtitle: 'For reminders and results',
               value: s.notificationPermission,
-              onChanged: (v) => v && ReminderService.instance.supported
-                  ? askForReminders(state)
-                  : set((x) => x.copyWith(notificationPermission: v)),
+              onChanged: (v) => _setPermission(
+                context,
+                DevicePermission.notifications,
+                v,
+                (x, on) => x.copyWith(notificationPermission: on),
+              ),
             ),
           ],
         ),
@@ -2493,10 +2515,10 @@ class ProfileAndSettingsScreen extends StatelessWidget {
               icon: CupertinoIcons.info_circle_fill,
               iconColor: AppColors.textSecondary,
               title: 'Version',
-              value: '1.0.0',
+              value: '1.1.0',
               onTap: () => AppToast.show(
                 context,
-                'StudyBuddy 1.0.0 (demo build)',
+                'StudyBuddy 1.1.0 (demo build)',
                 icon: CupertinoIcons.info_circle_fill,
                 iconColor: AppColors.accentGreen,
               ),

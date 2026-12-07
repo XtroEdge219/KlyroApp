@@ -131,7 +131,7 @@ function showShell() {
   const sidebar = h(
     'aside',
     { class: 'sidebar', id: 'sidebar' },
-    h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, icon('cap', 20)), h('span', null, 'StudyBuddy'), h('span', { class: 'brand-tag' }, 'Admin')),
+    h('div', { class: 'brand' }, h('img', { class: 'brand-mark', src: '/admin/logo.png', alt: '', width: '32', height: '32' }), h('span', null, 'StudyBuddy'), h('span', { class: 'brand-tag' }, 'Admin')),
     nav,
     h(
       'div',
@@ -141,7 +141,7 @@ function showShell() {
     ),
   );
   const menu = h('button', { class: 'btn btn-ghost btn-icon menu-btn', type: 'button', 'aria-label': 'Open menu', 'aria-controls': 'sidebar', onclick: () => document.body.classList.toggle('drawer-open') }, icon('menu', 20));
-  const topbar = h('header', { class: 'topbar' }, menu, h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, icon('cap', 18)), h('span', null, 'StudyBuddy Admin')));
+  const topbar = h('header', { class: 'topbar' }, menu, h('div', { class: 'brand' }, h('img', { class: 'brand-mark', src: '/admin/logo.png', alt: '', width: '32', height: '32' }), h('span', null, 'StudyBuddy Admin')));
   const main = h('main', { class: 'content', id: 'main', tabindex: '-1' });
   const scrim = h('div', { class: 'scrim', onclick: closeDrawer });
   nav.addEventListener('click', (e) => e.target.closest('a') && closeDrawer());

@@ -145,7 +145,7 @@ void main() {
     final server = _Server();
     final state = await _pump(tester, server, (d) => SignInScreen(data: d));
 
-    await tester.tap(find.text('Sign in with Google'));
+    await tester.tap(find.byKey(const ValueKey('Sign in with Google')));
     await _settle(tester);
 
     expect(google.asked, 1);
@@ -164,7 +164,7 @@ void main() {
     final server = _Server(needsRole: true);
     final state = await _pump(tester, server, (d) => SignInScreen(data: d));
 
-    await tester.tap(find.text('Sign in with Google'));
+    await tester.tap(find.byKey(const ValueKey('Sign in with Google')));
     await _settle(tester);
 
     expect(find.text('Create your StudyBuddy account'), findsOneWidget);
@@ -185,7 +185,7 @@ void main() {
     final server = _Server(needsRole: true);
     final state = await _pump(tester, server, (d) => SignInScreen(data: d));
 
-    await tester.tap(find.text('Sign in with Google'));
+    await tester.tap(find.byKey(const ValueKey('Sign in with Google')));
     await _settle(tester);
     await tester.tap(find.text('Cancel'));
     await _settle(tester);
@@ -207,8 +207,8 @@ void main() {
       data: data,
     );
 
-    await tester.ensureVisible(find.text('Sign up with Google'));
-    await tester.tap(find.text('Sign up with Google'));
+    await tester.ensureVisible(find.byKey(const ValueKey('Sign up with Google')));
+    await tester.tap(find.byKey(const ValueKey('Sign up with Google')));
     await _settle(tester);
 
     expect(server.bodies.single['role'], 'teacher');
@@ -221,7 +221,7 @@ void main() {
     final server = _Server();
     final state = await _pump(tester, server, (d) => SignInScreen(data: d));
 
-    await tester.tap(find.text('Sign in with Google'));
+    await tester.tap(find.byKey(const ValueKey('Sign in with Google')));
     await _settle(tester);
 
     expect(google.asked, 1);
@@ -229,7 +229,7 @@ void main() {
     expect(state.signedIn, isFalse);
     expect(find.byType(CupertinoAlertDialog), findsNothing);
     // Button is usable again.
-    await tester.tap(find.text('Sign in with Google'));
+    await tester.tap(find.byKey(const ValueKey('Sign in with Google')));
     await _settle(tester);
     expect(google.asked, 2);
   });
@@ -241,7 +241,7 @@ void main() {
     final server = _Server();
     final state = await _pump(tester, server, (d) => SignInScreen(data: d));
 
-    await tester.tap(find.text('Sign in with Google'));
+    await tester.tap(find.byKey(const ValueKey('Sign in with Google')));
     await _settle(tester);
 
     expect(find.text('Couldn’t sign in with Google'), findsOneWidget);
@@ -256,7 +256,7 @@ void main() {
     final server = _Server();
     await _pump(tester, server, (d) => SignInScreen(data: d));
 
-    await tester.tap(find.text('Sign in with Google'));
+    await tester.tap(find.byKey(const ValueKey('Sign in with Google')));
     await _settle(tester);
 
     expect(find.text('Google sign-in isn’t available yet'), findsOneWidget);
@@ -298,7 +298,7 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 100));
 
-    await tester.tap(find.text('Sign in with Google'));
+    await tester.tap(find.byKey(const ValueKey('Sign in with Google')));
     await _settle(tester);
 
     expect(find.text('Google sign-in failed. Try again.'), findsOneWidget);
@@ -323,7 +323,7 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 100));
 
-    await tester.tap(find.text('Sign in with Google'));
+    await tester.tap(find.byKey(const ValueKey('Sign in with Google')));
     await _settle(tester);
 
     expect(find.text('Demo sign-in'), findsOneWidget);
