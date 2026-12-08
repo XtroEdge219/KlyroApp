@@ -43,10 +43,16 @@ class _StudyBuddyAppState extends State<StudyBuddyApp>
     with WidgetsBindingObserver {
   static const _appearanceKey = 'appearance_v1';
   late final AppState _state;
-  late final QuizServices _quizServices = QuizServices(api: widget.api);
+  late final QuizServices _quizServices = QuizServices(
+    api: widget.api,
+    customAllowed: () => _state.showCustomAi,
+  );
   late final ReminderScheduler _reminders = ReminderScheduler(_state);
 
   AppearanceMode _lastMode = AppearanceMode.system;
+
+  static const _autoQuizKey = 'auto_practice_quiz_v1';
+  bool _lastAutoQuiz = const AppSettings().autoPracticeQuiz;
 
   bool _wantsDark() => switch (_state.settings.appearance) {
     AppearanceMode.dark => true,
@@ -72,6 +78,11 @@ class _StudyBuddyAppState extends State<StudyBuddyApp>
     if (mode != _lastMode) {
       _lastMode = mode;
       _saveAppearance(mode);
+    }
+    final autoQuiz = _state.settings.autoPracticeQuiz;
+    if (autoQuiz != _lastAutoQuiz) {
+      _lastAutoQuiz = autoQuiz;
+      _saveAutoQuiz(autoQuiz);
     }
     _applyBrightness();
   }
@@ -107,6 +118,25 @@ class _StudyBuddyAppState extends State<StudyBuddyApp>
     } catch (_) {}
   }
 
+  /// "Auto generate › Practice Quiz" is also kept on the account; this copy
+  /// covers the launch before the account loads and the offline demo.
+  Future<void> _restoreAutoQuiz() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getBool(_autoQuizKey);
+      if (saved == null || !mounted) return;
+      _lastAutoQuiz = saved;
+      _state.restoreDeviceSettings((s) => s.copyWith(autoPracticeQuiz: saved));
+    } catch (_) {}
+  }
+
+  Future<void> _saveAutoQuiz(bool on) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_autoQuizKey, on);
+    } catch (_) {}
+  }
+
   @override
   void initState() {
     super.initState();
@@ -120,6 +150,7 @@ class _StudyBuddyAppState extends State<StudyBuddyApp>
     _reminders.start();
     AppColors.dark = _wantsDark();
     _restoreAppearance();
+    _restoreAutoQuiz();
     _quizServices.aiSettings.load();
     // Dev deep link for web: `/?step=main&role=teacher` skips onboarding.
     final params = Uri.base.queryParameters;

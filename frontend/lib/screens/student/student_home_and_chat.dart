@@ -348,7 +348,6 @@ class StudentHomeScreen extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.xl),
         const AssignedToYouSection(),
-        const _TodayScheduleSection(),
         const AppSectionTitle(
           'My progress',
           padding: EdgeInsets.only(bottom: AppSpacing.md),
@@ -373,6 +372,8 @@ class StudentHomeScreen extends StatelessWidget {
         ),
         const _QuickActions(),
         const SizedBox(height: AppSpacing.xl),
+        // Has its own bottom gap; collapses when nothing is scheduled.
+        const _TodayScheduleSection(),
         AppSectionTitle(
           'Recent activity',
           padding: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -986,38 +987,12 @@ class _TodayScheduleSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Today\'s schedule',
-                style: AppTypography.headline.copyWith(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                ),
-              ),
-              CupertinoButton(
-                padding: EdgeInsets.zero,
-                onPressed: () => pushPage(context, const StudyCalendarScreen()),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Calendar',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                    const SizedBox(width: 2),
-                    Icon(CupertinoIcons.chevron_right, size: 13, color: AppColors.primary),
-                  ],
-                ),
-              ),
-            ],
+          AppSectionTitle(
+            'Today\'s schedule',
+            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+            actionLabel: 'Calendar',
+            onAction: () => pushPage(context, const StudyCalendarScreen()),
           ),
-          const SizedBox(height: AppSpacing.sm),
           if (todayOccurrences.isEmpty)
             GlassSurface(
               padding: const EdgeInsets.all(AppSpacing.standard),
@@ -1053,7 +1028,9 @@ class _TodayScheduleSection extends StatelessWidget {
                         : CupertinoIcons.clock_fill,
                     iconColor: occ.isCompleted ? AppColors.primary : AppColors.primaryDark,
                     title: '${occ.subject} • ${occ.time}',
-                    subtitle: occ.title.isNotEmpty ? occ.title : '${occ.durationMinutes} min study block',
+                    subtitle: occ.session.title.isNotEmpty
+                        ? occ.session.title
+                        : '${occ.durationMinutes} min study block',
                     trailing: occ.isCompleted
                         ? AppPill('Done', tone: AppTone.success)
                         : AppPill('${occ.durationMinutes}m', tone: AppTone.neutral),

@@ -2,7 +2,6 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:studybuddy/core/widgets/ios_widgets.dart';
 import 'package:studybuddy/models/models.dart';
-import 'package:studybuddy/screens/catalog/screen_catalog_page.dart';
 import 'package:studybuddy/screens/teacher/teacher_home_and_classes.dart';
 import 'package:studybuddy/screens/teacher/teacher_lesson_and_assessment.dart';
 import 'package:studybuddy/screens/teacher/teacher_lessons.dart';

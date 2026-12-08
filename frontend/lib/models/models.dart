@@ -1004,7 +1004,7 @@ class StudySession {
         final maxDay = (baseUntil != null && baseUntil.isBefore(to)) ? baseUntil : to;
         while (!cur.isAfter(maxDay)) {
           addOccurrence(cur);
-          cur = cur.add(const Duration(days: 1));
+          cur = DateTime(cur.year, cur.month, cur.day + 1);
         }
         break;
 
@@ -1016,7 +1016,7 @@ class StudySession {
           if (activeDays.contains(cur.weekday)) {
             addOccurrence(cur);
           }
-          cur = cur.add(const Duration(days: 1));
+          cur = DateTime(cur.year, cur.month, cur.day + 1);
         }
         break;
 
@@ -1042,8 +1042,37 @@ class StudySession {
         break;
     }
 
+    // A rescheduled occurrence can land in range while its original day is
+    // outside it, so moved ones are checked on their own.
+    final seen = result.map((o) => o.originalDate).toSet();
+    for (final e in overrides.entries) {
+      if (e.value.date == null || seen.contains(e.key)) continue;
+      final orig = DateTime.tryParse(e.key);
+      if (orig != null && _isOriginalDay(orig, baseStart, baseUntil)) {
+        addOccurrence(orig);
+      }
+    }
+
     result.sort((a, b) => a.startDateTime.compareTo(b.startDateTime));
     return result;
+  }
+
+  /// Whether the series puts an occurrence on [d] (before any reschedule).
+  bool _isOriginalDay(DateTime d, DateTime start, DateTime? until) {
+    if (d.isBefore(start) || (until != null && d.isAfter(until))) return false;
+    switch (repeat) {
+      case RepeatRule.none:
+        return d == start;
+      case RepeatRule.daily:
+        return true;
+      case RepeatRule.weekly:
+        return (weekdays.isNotEmpty ? weekdays : [start.weekday]).contains(
+          d.weekday,
+        );
+      case RepeatRule.monthly:
+        final daysInMonth = DateTime(d.year, d.month + 1, 0).day;
+        return d.day == (start.day <= daysInMonth ? start.day : daysInMonth);
+    }
   }
 
   static String _formatDate(DateTime d) =>

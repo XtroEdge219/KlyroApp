@@ -147,6 +147,7 @@ class AppState extends ChangeNotifier {
     final u = (out['user']! as Map).cast<String, Object?>();
     _user = userFromApi(u);
     _settings = settingsFromApi(u['settings'], _settings);
+    _bootstrapped = true;
 
     _clearUserData();
     _notifications.addAll(parseAll(out['notifications'], notificationFromApi));
@@ -243,6 +244,9 @@ class AppState extends ChangeNotifier {
   AppSettings _settings = const AppSettings();
   AppSettings get settings => _settings;
 
+  /// The account's settings have been loaded from the server this launch.
+  bool _bootstrapped = false;
+
   bool _canUseCustomAi = false;
 
   /// True when the signed-in user is authorized to configure and use a custom AI model.
@@ -254,6 +258,11 @@ class AppState extends ChangeNotifier {
     _canUseCustomAi = value;
     notifyListeners();
   }
+
+  /// Whether the Custom AI settings are shown at all. With a server (the real
+  /// app) only authorized admins see them; the offline demo has no accounts,
+  /// so its on-device settings stay available there.
+  bool get showCustomAi => _api == null || _canUseCustomAi;
 
   bool _trialOfferPending = false;
 
@@ -361,6 +370,14 @@ class AppState extends ChangeNotifier {
     _settings = change(_settings);
     final next = _settings;
     _sync((api) => api.patch('/api/me', {'settings': settingsToApi(next)}));
+    notifyListeners();
+  }
+
+  /// Applies settings saved on this device at launch. Not sent to the server:
+  /// the account's own copy (loaded by bootstrap) is newer and wins.
+  void restoreDeviceSettings(AppSettings Function(AppSettings) change) {
+    if (_bootstrapped) return;
+    _settings = change(_settings);
     notifyListeners();
   }
 

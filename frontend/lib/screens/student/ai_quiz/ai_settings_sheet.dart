@@ -11,7 +11,7 @@ import '../../../core/widgets/ios_widgets.dart';
 /// the app's built-in AI unless they switch this on.
 Future<void> showAiSettingsSheet(BuildContext context) {
   final state = AppScope.read(context);
-  if (state.signedIn && !state.canUseCustomAi) {
+  if (!state.showCustomAi) {
     AppToast.show(context, 'Custom AI is restricted to authorized administrators.');
     return Future.value();
   }
@@ -30,7 +30,7 @@ class CustomAiRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
-    if (state.signedIn && !state.canUseCustomAi) {
+    if (!state.showCustomAi) {
       return const SizedBox.shrink();
     }
 

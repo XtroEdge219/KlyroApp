@@ -16,6 +16,14 @@ extract text (PDF text layer via Syncfusion; images via vision-model OCR) → ge
 - Custom model (BYOK) is opt-in: Profile › Settings › Advanced › "Custom AI model" (`CustomAiRow`, `ai_settings_sheet.dart`;
   `AiSettingsController.useCustom`, key `ai_use_custom`). Gemini / OpenAI / Local presets, any OpenAI-compatible base URL, key stored
   on-device. Offline demo (no account) shows the fields directly. Older saved keys migrate to custom = on. Student settings only.
+- **Custom AI is admin-only** (2026-12-08): server allows it for emails in `CUSTOM_AI_EMAILS` or an active `admins` row with the same email
+  (`backend/src/lib/aiAccess.js`); everyone else gets 403 `forbidden` on `/api/me/custom-ai` (GET/PUT/DELETE, `/test`; key AES-GCM in `user_ai_settings`),
+  and `/api/ai/chat` uses that stored model for admins. `/api/bootstrap` and `/api/me` return `capabilities.customAi` → `AppState.canUseCustomAi`.
+  Client: `AppState.showCustomAi` (= no server, i.e. offline demo, or authorized) hides the Advanced section, `CustomAiRow` and `showAiSettingsSheet`
+  (toast instead), and `QuizServices(customAllowed:)` ignores an old on-device `ai_use_custom` switch so regular accounts always use the built-in AI.
+  The client sheet still saves admins' settings on-device (it does not call `/api/me/custom-ai` yet). Tests: `test/custom_ai_settings_test.dart`
+  ("admin only"), `backend/test/custom-ai.test.js`.
+- The Developer section (screen catalog) is removed from the student and teacher profiles.
 - DI: `QuizServicesScope` (above `CupertinoApp`). Tests inject a fake picker and `pipelineOverride`.
 - Saved quizzes: `AppState.savedQuizzes`, key `saved_quizzes_v1`.
 - Limits: PDF 20 MB, image 10 MB, 5 files; pdf/png/jpg/jpeg/webp (HEIC rejected). 28k chars sent to the model.
@@ -132,8 +140,15 @@ user-safe). Title/subject autofill until the user edits them (`StudyAi.guessSubj
   - Page images are stored per account: `AppState.saveScanPages` → `PUT /api/docs/:id/scans/:page` (table `doc_scans`, `src/lib/docScans.js`, 2 MB, 20 pages).
   - Test hooks: `ScanImageOps.useIsolates = false`, `ScanSessionStore.memory = {}` (set in `test/flutter_test_config.dart`). Tests: scan group in
     `test/library_upload_test.dart`, `test/scan_services_test.dart`, "quiz from scanned text" in `test/ai_quiz_flow_test.dart`, `backend/test/doc-scans.test.js`.
-- **Auto generate** switches (Summary on, Flashcards on, Practice Quiz off): flashcards go straight to the deck; Practice Quiz only for one item
-  with a subject that has a question bank, and makes "Start practice quiz" the main CTA on `ProcessingStatesScreen` (`flashcardsAdded`, `practiceQuiz`).
+- **Auto generate** switches (Summary on, Flashcards on, Practice Quiz off by default): flashcards go straight to the deck.
+  - Practice Quiz is a saved preference, not screen state: `AppSettings.autoPracticeQuiz` → `PATCH /api/me` settings (`BOOL_SETTINGS` in
+    `backend/src/lib/users.js`, so it follows the account across devices and sign-outs) plus a device copy `auto_practice_quiz_v1` (SharedPreferences,
+    `main.dart`). At launch the device copy applies via `AppState.restoreDeviceSettings`, which is skipped once `/api/bootstrap` has loaded the account
+    (server wins); accounts that never saved it keep the device value.
+  - When on (one item at a time, any subject) `ProcessingStatesScreen(practiceQuiz:)` adds a "Generating practice quiz" step and runs
+    `AutoPracticeQuiz.build` (`core/services/library/auto_practice_quiz.dart`): AI from `doc.content` (reserves a generation ticket, released on
+    failure) → offline cloze generator → the subject's question bank → `AutoPracticeQuizException` ("Practice quiz not ready" card; "Try again" only
+    when retrying can help). Success makes "Start practice quiz" the main CTA (`AiQuizPlayScreen(session:)`, or `McqPracticeScreen` for bank questions).
 - Library meter shows an **Upgrade** pill on Free (always) and "See plans" on paid plans when nearly full.
 - Not built: automatic edge detection / perspective fix for scans (crop is manual), folders/tags. Tests: `test/library_upload_test.dart`, `backend/test/subscription.test.js`.
 
@@ -317,6 +332,20 @@ Tests: `test/study_chat_ai_test.dart`, `test/study_chat_attach_test.dart`, `back
   `flutter_local_notifications` (`supported` is false on web/desktop), `reminder_permission.dart` asks the OS. Tests install `fake_reminders.dart` via
   `test/flutter_test_config.dart`. Users who chose notifications during onboarding before this shipped must toggle "Study reminders" once to grant OS permission.
   Real delivery is unverified on a device.
+
+## Study calendar (student)
+`lib/screens/student/study_calendar_screen.dart` (`StudyCalendarScreen(initialMode:, initialDate:)`, `CalendarViewMode` day/week/month/progress). Opened from
+Profile › Study › "Study calendar", the Home "Calendar" quick action and the Home "Today's schedule" section (`_TodayScheduleSection`, hidden with no sessions).
+- Model (`models.dart`): `StudySession` (subject, title, notes, `startDate` 'YYYY-MM-DD', `startTime` 'HH:MM', duration, `RepeatRule` none/daily/weekly/monthly,
+  `weekdays` 1=Mon, `untilDate`, `reminderMinutes` null/0/n, `overrides` keyed by ORIGINAL date). `occurrencesBetween(from, to, now:)` expands them
+  (monthly clamps to month end; moved occurrences appear on their new day even when the original is out of range). Status: set ones (completed/skipped)
+  win, else missed / inProgress / upcoming from the clock. Use calendar arithmetic (`DateTime(y, m, d + n)`), never `Duration(days:)` (DST).
+- AppState: `sessions`, `add/update/deleteSession`, `setOccurrenceStatus`, `rescheduleOccurrence`, `cancelOccurrence`, `occurrencesForRange/Day`. Synced as
+  resource `schedule` → `PUT /api/schedule/:id` (table `study_sessions`, student only; run `npm run migrate`), loaded from `/api/bootstrap`; codec `scheduleToApi/FromApi`.
+- Colours: `SubjectColor.forSubject(name, known)` (`lib/core/theme/subject_colors.dart`, 8 dark-aware colours).
+- Reminders: `planReminders(sessions:)` adds a lead (`reminderMinutes` before) and a start notification per occurrence (ids 3000+, max 20, none while asleep,
+  none for completed/skipped).
+- Tests: `test/study_calendar_test.dart` (recurrence, state, reminders, Day/Week/Month/Progress, 320 pt overflow check), `backend/test/schedule.test.js`.
 
 ## Teacher scan = preview
 `teacher_omr_and_grading.dart`: scanning is labelled **Preview** (deterministic sample results, `exam_sets.dart`). For server accounts it is blocked with an

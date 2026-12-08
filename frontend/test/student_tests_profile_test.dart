@@ -6,7 +6,6 @@ import 'package:studybuddy/core/theme/app_theme.dart';
 import 'package:studybuddy/core/widgets/glass.dart';
 import 'package:studybuddy/core/widgets/ios_widgets.dart';
 import 'package:studybuddy/models/models.dart';
-import 'package:studybuddy/screens/catalog/screen_catalog_page.dart';
 import 'package:studybuddy/screens/student/student_attempt_review.dart';
 import 'package:studybuddy/screens/student/student_tests_and_profile.dart';
 
@@ -965,7 +964,7 @@ void main() {
 
       await tester.tap(find.text('Version'));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.textContaining('1.2.0 (demo build)'), findsOneWidget);
+      expect(find.textContaining('1.3.0 (demo build)'), findsOneWidget);
       await _drainToast(tester);
 
       expect(find.text('Developer'), findsNothing);

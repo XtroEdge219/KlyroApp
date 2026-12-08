@@ -95,7 +95,9 @@ void main() {
     await _reveal(tester, 'Physics');
     await tester.tap(find.text('Physics'));
     await settle(tester, 100);
+    await _reveal(tester, 'Pick at least one subject.');
     expect(find.text('Pick at least one subject.'), findsOneWidget);
+    await _reveal(tester, 'Physics');
     await tester.tap(find.text('Continue'));
     await settle(tester);
     expect(find.text('Permissions'), findsNothing);

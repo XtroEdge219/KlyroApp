@@ -27,7 +27,9 @@ import 'package:studybuddy/core/theme/app_theme.dart';
 import 'package:studybuddy/core/widgets/glass.dart';
 import 'package:studybuddy/core/widgets/ios_widgets.dart';
 import 'package:studybuddy/models/models.dart';
+import 'package:studybuddy/main.dart';
 import 'package:studybuddy/screens/student/student_library_and_upload.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fake_permissions.dart';
 
@@ -749,6 +751,156 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pump(const Duration(seconds: 8));
       expect(find.text('Start practice quiz'), findsOneWidget);
+    });
+
+    bool quizSwitch(WidgetTester tester) =>
+        tester.widgetList<GlassSwitch>(find.byType(GlassSwitch)).last.value;
+
+    testWidgets('turned on, it stays on when the page is opened again', (
+      tester,
+    ) async {
+      final h = await _pump(tester);
+      expect(quizSwitch(tester), isFalse);
+      await tester.tap(find.text('Practice Quiz'));
+      await tester.pump();
+      expect(quizSwitch(tester), isTrue);
+      expect(h.state.settings.autoPracticeQuiz, isTrue);
+
+      // Leave the page and come back: the switch is still on.
+      Navigator.of(tester.element(find.text('Auto generate'))).pop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('open upload'));
+      await tester.pumpAndSettle();
+      expect(quizSwitch(tester), isTrue);
+
+      // Signing out and back in keeps it too.
+      h.state.signOut();
+      h.state.signIn(
+        const UserProfile(
+          name: 'Jane Doe',
+          email: 'jane@oxford.edu',
+          role: UserRole.student,
+        ),
+      );
+      expect(h.state.settings.autoPracticeQuiz, isTrue);
+
+      // Only the student turns it off.
+      await tester.tap(find.text('Practice Quiz'));
+      await tester.pump();
+      expect(h.state.settings.autoPracticeQuiz, isFalse);
+      expect(quizSwitch(tester), isFalse);
+    });
+
+    testWidgets('writes a quiz from the material for a subject with no bank', (
+      tester,
+    ) async {
+      final h = await _pump(tester);
+      h.state.updateSettings((s) => s.copyWith(autoPracticeQuiz: true));
+      await paste(tester);
+      await tester.tap(find.text('Other'));
+      await tester.pump();
+      await tester.enterText(
+        find.widgetWithText(CupertinoTextField, 'Subject name'),
+        'Cell Science',
+      );
+      await tester.pump();
+      await tester.tap(find.text('Add to library'));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 600));
+      // Loading: the extra step is listed while the questions are written.
+      expect(find.text('Generating practice quiz'), findsOneWidget);
+      expect(find.text('Start practice quiz'), findsNothing);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pump(const Duration(seconds: 4));
+      expect(find.textContaining('Practice quiz ready'), findsOneWidget);
+      expect(find.text('Start practice quiz'), findsOneWidget);
+      expect(find.text('Practice quiz not ready'), findsNothing);
+    });
+
+    testWidgets('too little text explains why no quiz was made', (
+      tester,
+    ) async {
+      final h = await _pump(tester);
+      h.state.updateSettings((s) => s.copyWith(autoPracticeQuiz: true));
+      await tester.tap(find.text('Paste text'));
+      await tester.pump();
+      await tester.enterText(
+        find.widgetWithText(CupertinoTextField, 'Paste your notes here'),
+        'Pottery glazes\n\nCeladon is a green glaze.',
+      );
+      await tester.pump();
+      await tester.tap(find.text('Other'));
+      await tester.pump();
+      await tester.enterText(
+        find.widgetWithText(CupertinoTextField, 'Subject name'),
+        'Ceramics',
+      );
+      await tester.pump();
+      await tester.tap(find.text('Add to library'));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pump(const Duration(seconds: 4));
+      expect(h.state.docs.single.title, 'Pottery glazes');
+      expect(find.text('Practice quiz not ready'), findsOneWidget);
+      expect(find.textContaining('enough text'), findsOneWidget);
+      // More text is needed, so retrying would not help.
+      expect(find.text('Try again'), findsNothing);
+      expect(find.text('Start practice quiz'), findsNothing);
+    });
+
+    testWidgets('turned off, no quiz step is shown', (tester) async {
+      await _pump(tester);
+      await paste(tester);
+      await tester.tap(find.text('Add to library'));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('Building study index'), findsOneWidget);
+      expect(find.text('Generating practice quiz'), findsNothing);
+      await tester.pump(const Duration(seconds: 8));
+      expect(find.text('Start practice quiz'), findsNothing);
+      expect(find.textContaining('Practice quiz ready'), findsNothing);
+    });
+
+    test('the setting travels with the account', () {
+      const on = AppSettings(autoPracticeQuiz: true);
+      expect(settingsToApi(on)['autoPracticeQuiz'], isTrue);
+      // The server's copy wins over this device…
+      expect(
+        settingsFromApi({'autoPracticeQuiz': false}, on).autoPracticeQuiz,
+        isFalse,
+      );
+      expect(
+        settingsFromApi({
+          'autoPracticeQuiz': true,
+        }, const AppSettings()).autoPracticeQuiz,
+        isTrue,
+      );
+      // …and an account that never saved it keeps the device's value.
+      expect(settingsFromApi(<String, Object?>{}, on).autoPracticeQuiz, isTrue);
+    });
+
+    test('the device copy is applied at launch, never over the account', () {
+      final s = AppState(seed: false);
+      s.restoreDeviceSettings((x) => x.copyWith(autoPracticeQuiz: true));
+      expect(s.settings.autoPracticeQuiz, isTrue);
+    });
+
+    testWidgets('the app restores it from device storage at start', (
+      tester,
+    ) async {
+      GoogleFonts.config.allowRuntimeFetching = false;
+      SharedPreferences.setMockInitialValues({'auto_practice_quiz_v1': true});
+      await tester.pumpWidget(const StudyBuddyApp());
+      await tester.pump(const Duration(milliseconds: 100));
+      final state = tester.widget<AppScope>(find.byType(AppScope)).notifier!;
+      expect(state.settings.autoPracticeQuiz, isTrue);
+
+      state.updateSettings((s) => s.copyWith(autoPracticeQuiz: false));
+      await tester.pump(const Duration(milliseconds: 100));
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool('auto_practice_quiz_v1'), isFalse);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(const Duration(seconds: 1));
     });
   });
 

@@ -221,7 +221,11 @@ void main() {
         _assignment(due: DateTime.now().add(const Duration(days: 3))).dueSoon(DateTime.now()),
         isFalse,
       );
-      expect(dueLabel(soon, DateTime.now()), 'Due in 2 h');
+      // A fixed clock: on Windows two DateTime.now() calls can be equal.
+      expect(
+        dueLabel(soon, soon.dueAt!.subtract(const Duration(hours: 2, minutes: 59))),
+        'Due in 2 h',
+      );
       expect(dueLabel(_assignment(), DateTime.now()), 'No deadline');
     });
   });

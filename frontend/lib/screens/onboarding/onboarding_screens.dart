@@ -984,15 +984,24 @@ class _PersonalizationScreenState extends State<PersonalizationScreen> {
     'Daily revision': CupertinoIcons.calendar,
     'Deep understanding': CupertinoIcons.lightbulb_fill,
   };
+  /// The subjects most taught in international curricula (Cambridge IGCSE,
+  /// O / A Level, IB, AP).
   static const _subjects = [
-    'Physics',
     'Mathematics',
-    'Computer Science',
+    'Physics',
     'Chemistry',
     'Biology',
+    'Computer Science',
+    'English Language',
+    'English Literature',
     'Economics',
+    'Business Studies',
+    'Accounting',
+    'Geography',
     'History',
-    'Literature',
+    'Psychology',
+    'Sociology',
+    'Art & Design',
   ];
 
   late final TextEditingController _institution = TextEditingController(
@@ -1065,7 +1074,7 @@ class _PersonalizationScreenState extends State<PersonalizationScreen> {
         if (_isTeacher) ...[
           AppTextField(
             label: 'School or institution',
-            placeholder: 'Northfield Academy',
+            placeholder: 'Enter your school or college name',
             controller: _institution,
             textCapitalization: TextCapitalization.words,
             textInputAction: TextInputAction.next,
@@ -1073,7 +1082,7 @@ class _PersonalizationScreenState extends State<PersonalizationScreen> {
           const SizedBox(height: AppSpacing.standard),
           AppTextField(
             label: 'Department',
-            placeholder: 'Physics Dept',
+            placeholder: 'Enter your department (e.g. Science)',
             controller: _department,
             textCapitalization: TextCapitalization.words,
             textInputAction: TextInputAction.done,

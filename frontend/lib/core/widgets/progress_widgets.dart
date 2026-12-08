@@ -96,6 +96,7 @@ class ProgressRing extends StatelessWidget {
   final String label;
   final Color color;
   final double size;
+  final double strokeWidth;
 
   const ProgressRing({
     super.key,
@@ -103,6 +104,7 @@ class ProgressRing extends StatelessWidget {
     required this.label,
     required this.color,
     this.size = 64,
+    this.strokeWidth = 7.0,
   });
 
   @override
@@ -115,7 +117,7 @@ class ProgressRing extends StatelessWidget {
         duration: const Duration(milliseconds: 800),
         curve: Curves.easeOutCubic,
         builder: (context, t, _) => CustomPaint(
-          painter: _RingPainter(t, color, AppColors.inkSoft),
+          painter: _RingPainter(t, color, AppColors.inkSoft, strokeWidth),
           child: Center(
             child: Text(
               label,
@@ -132,13 +134,12 @@ class _RingPainter extends CustomPainter {
   final double t;
   final Color color;
   final Color track;
-  _RingPainter(this.t, this.color, this.track);
+  final double stroke;
+  _RingPainter(this.t, this.color, this.track, [this.stroke = 7.0]);
 
   @override
   void paint(Canvas canvas, Size size) {
-    const stroke = 7.0;
-    final rect = Offset.zero & size;
-    final arc = rect.deflate(stroke / 2);
+    final arc = (Offset.zero & size).deflate(stroke / 2);
     canvas.drawArc(
       arc,
       0,

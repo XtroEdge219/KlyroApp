@@ -2468,7 +2468,7 @@ class ProfileAndSettingsScreen extends StatelessWidget {
           ],
         ),
 
-        if (state.canUseCustomAi)
+        if (state.showCustomAi)
           AppSection(
             header: 'Advanced',
             footer: 'Scanning, quizzes and the solver use StudyBuddy\'s built-in AI by default.',
@@ -2528,10 +2528,10 @@ class ProfileAndSettingsScreen extends StatelessWidget {
               icon: CupertinoIcons.info_circle_fill,
               iconColor: AppColors.textSecondary,
               title: 'Version',
-              value: '1.2.0',
+              value: '1.3.0',
               onTap: () => AppToast.show(
                 context,
-                'StudyBuddy 1.2.0 (demo build)',
+                'StudyBuddy 1.3.0 (demo build)',
                 icon: CupertinoIcons.info_circle_fill,
                 iconColor: AppColors.accentGreen,
               ),

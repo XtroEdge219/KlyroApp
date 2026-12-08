@@ -17,6 +17,9 @@ const _empty = AiSettings(baseUrl: '', apiKey: '', model: '');
 Future<QuizServices> _pump(
   WidgetTester tester, {
   required bool signedIn,
+  bool serverAccount = false,
+  bool admin = false,
+  Widget? home,
 }) async {
   GoogleFonts.config.allowRuntimeFetching = false;
   SharedPreferences.setMockInitialValues({});
@@ -33,19 +36,27 @@ Future<QuizServices> _pump(
     );
     await api.setSession('access', 'refresh');
   }
+  // Server mode: AppState knows the API, so only admins see Custom AI.
+  final state = AppState(seed: false, api: serverAccount ? api : null)
+    ..canUseCustomAi = admin;
   final services = QuizServices(
     api: api,
     aiSettings: AiSettingsController(initial: _empty),
+    customAllowed: () => state.showCustomAi,
   );
   await tester.pumpWidget(
     AppScope(
-      state: AppState(seed: false),
+      state: state,
       child: QuizServicesScope(
         services: services,
         child: CupertinoApp(
           debugShowCheckedModeBanner: false,
           theme: appCupertinoTheme,
-          home: const CupertinoPageScaffold(child: SafeArea(child: CustomAiRow())),
+          home:
+              home ??
+              const CupertinoPageScaffold(
+                child: SafeArea(child: CustomAiRow()),
+              ),
         ),
       ),
     ),
@@ -103,5 +114,63 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Use my own AI model'), findsNothing);
     expect(find.byType(CupertinoTextField), findsWidgets);
+  });
+
+  group('admin only', () {
+    testWidgets('a regular server account never sees Custom AI', (
+      tester,
+    ) async {
+      await _pump(tester, signedIn: true, serverAccount: true);
+      expect(find.text('Custom AI model'), findsNothing);
+    });
+
+    testWidgets('an authorized admin sees and opens it', (tester) async {
+      await _pump(tester, signedIn: true, serverAccount: true, admin: true);
+      expect(find.text('Custom AI model'), findsOneWidget);
+      await tester.tap(find.text('Custom AI model'));
+      await tester.pumpAndSettle();
+      expect(find.text('Use my own AI model'), findsOneWidget);
+    });
+
+    testWidgets('opening the sheet directly is refused for regular accounts', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        signedIn: true,
+        serverAccount: true,
+        home: CupertinoPageScaffold(
+          child: Builder(
+            builder: (context) => Center(
+              child: CupertinoButton(
+                onPressed: () => showAiSettingsSheet(context),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pump();
+      expect(find.text('Use my own AI model'), findsNothing);
+      expect(find.textContaining('authorized administrators'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('an old on-device switch is ignored without authorization', (
+      tester,
+    ) async {
+      final services = await _pump(tester, signedIn: true, serverAccount: true);
+      await services.aiSettings.update(
+        const AiSettings(
+          baseUrl: 'https://example.test/v1',
+          apiKey: 'k',
+          model: 'm',
+        ),
+        useCustom: true,
+      );
+      expect(services.aiSettings.useCustom, isTrue);
+      expect(services.usesBuiltIn, isTrue);
+    });
   });
 }

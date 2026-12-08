@@ -59,6 +59,10 @@ class QuizServices {
   /// Replaces the real pipeline (used by tests).
   final QuizPipeline Function()? pipelineOverride;
 
+  /// Whether this account may use a custom model. Server accounts only may when
+  /// an admin authorized them; otherwise an old on-device switch is ignored.
+  final bool Function() customAllowed;
+
   QuizServices({
     AiSettingsController? aiSettings,
     this.api,
@@ -66,12 +70,17 @@ class QuizServices {
     this.camera = const PlatformScanCamera(),
     http.Client Function()? httpClient,
     this.pipelineOverride,
-  }) : aiSettings = aiSettings ?? AiSettingsController(),
+    bool Function()? customAllowed,
+  }) : customAllowed = customAllowed ?? _always,
+       aiSettings = aiSettings ?? AiSettingsController(),
        httpClient = httpClient ?? http.Client.new;
 
   /// True when AI goes through the app's own server: signed in, and the user
   /// has not switched to their own model (Settings › Advanced).
-  bool get usesBuiltIn => hasAccount && !aiSettings.useCustom;
+  bool get usesBuiltIn =>
+      hasAccount && !(aiSettings.useCustom && customAllowed());
+
+  static bool _always() => true;
 
   /// Signed in to a StudyBuddy server, which provides the built-in AI.
   bool get hasAccount => api != null && api!.hasSession;

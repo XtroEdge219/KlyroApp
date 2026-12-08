@@ -1,7 +1,7 @@
 import 'dart:math' as math;
+
 import 'package:flutter/cupertino.dart';
 
-import '../../core/navigation/tab_scaffolds.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/subject_colors.dart';
@@ -42,9 +42,7 @@ class _StudyCalendarScreenState extends State<StudyCalendarScreen> {
       backgroundColor: AppColors.background,
       child: Stack(
         children: [
-          const Positioned.fill(
-            child: AppBackdrop(child: SizedBox.expand()),
-          ),
+          const Positioned.fill(child: AppBackdrop(child: SizedBox.expand())),
           SafeArea(
             bottom: false,
             child: Column(
@@ -87,11 +85,15 @@ class _StudyCalendarScreenState extends State<StudyCalendarScreen> {
               children: [
                 Text(
                   'Study Calendar',
-                  style: AppTypography.title2.copyWith(fontWeight: FontWeight.bold),
+                  style: AppTypography.title2.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
                 Text(
                   'Schedule & track sessions',
-                  style: AppTypography.caption.copyWith(color: AppColors.textSecondary),
+                  style: AppTypography.caption.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
                 ),
               ],
             ),
@@ -115,7 +117,11 @@ class _StudyCalendarScreenState extends State<StudyCalendarScreen> {
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(CupertinoIcons.plus, size: 16, color: CupertinoColors.white),
+                  Icon(
+                    CupertinoIcons.plus,
+                    size: 16,
+                    color: CupertinoColors.white,
+                  ),
                   SizedBox(width: 4),
                   Text(
                     'Schedule',
@@ -145,10 +151,22 @@ class _StudyCalendarScreenState extends State<StudyCalendarScreen> {
         padding: const EdgeInsets.all(3),
         child: Row(
           children: [
-            _viewTab(CalendarViewMode.day, 'Day', CupertinoIcons.calendar_today),
-            _viewTab(CalendarViewMode.week, 'Week', CupertinoIcons.square_grid_2x2),
+            _viewTab(
+              CalendarViewMode.day,
+              'Day',
+              CupertinoIcons.calendar_today,
+            ),
+            _viewTab(
+              CalendarViewMode.week,
+              'Week',
+              CupertinoIcons.square_grid_2x2,
+            ),
             _viewTab(CalendarViewMode.month, 'Month', CupertinoIcons.calendar),
-            _viewTab(CalendarViewMode.progress, 'Progress', CupertinoIcons.chart_bar_alt_fill),
+            _viewTab(
+              CalendarViewMode.progress,
+              'Progress',
+              CupertinoIcons.chart_bar_alt_fill,
+            ),
           ],
         ),
       ),
@@ -177,24 +195,42 @@ class _StudyCalendarScreenState extends State<StudyCalendarScreen> {
                   ]
                 : null,
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 14,
-                color: selected ? AppColors.primary : AppColors.textSecondary,
-              ),
-              const SizedBox(width: 5),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  color: selected ? AppColors.textPrimary : AppColors.textSecondary,
+          // Scales down instead of overflowing on narrow phones / large text.
+          child: Semantics(
+            button: true,
+            selected: selected,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      icon,
+                      size: 14,
+                      color: selected
+                          ? AppColors.primary
+                          : AppColors.textSecondary,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      label,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        color: selected
+                            ? AppColors.textPrimary
+                            : AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -214,8 +250,9 @@ class _StudyCalendarScreenState extends State<StudyCalendarScreen> {
         break;
       case CalendarViewMode.week:
         final start = _weekStart(_selectedDate);
-        final end = start.add(const Duration(days: 6));
-        label = '${_monthName(start.month)} ${start.day} – ${_monthName(end.month)} ${end.day}, ${end.year}';
+        final end = DateTime(start.year, start.month, start.day + 6);
+        label =
+            '${_monthName(start.month)} ${start.day} – ${_monthName(end.month)} ${end.day}, ${end.year}';
         break;
       case CalendarViewMode.month:
         label = '${_fullMonthName(_selectedDate.month)} ${_selectedDate.year}';
@@ -276,11 +313,16 @@ class _StudyCalendarScreenState extends State<StudyCalendarScreen> {
             GestureDetector(
               onTap: () => setState(() => _selectedDate = DateTime.now()),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
                 decoration: BoxDecoration(
                   color: AppColors.primary.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(AppRadius.full),
-                  border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
+                  border: Border.all(
+                    color: AppColors.primary.withValues(alpha: 0.3),
+                  ),
                 ),
                 child: Text(
                   'Today',
@@ -301,11 +343,20 @@ class _StudyCalendarScreenState extends State<StudyCalendarScreen> {
   void _navigateDate(int delta) {
     setState(() {
       switch (_viewMode) {
+        // Calendar arithmetic, not Duration, so DST changes can't skip a day.
         case CalendarViewMode.day:
-          _selectedDate = _selectedDate.add(Duration(days: delta));
+          _selectedDate = DateTime(
+            _selectedDate.year,
+            _selectedDate.month,
+            _selectedDate.day + delta,
+          );
           break;
         case CalendarViewMode.week:
-          _selectedDate = _selectedDate.add(Duration(days: delta * 7));
+          _selectedDate = DateTime(
+            _selectedDate.year,
+            _selectedDate.month,
+            _selectedDate.day + delta * 7,
+          );
           break;
         case CalendarViewMode.month:
           var m = _selectedDate.month + delta;
@@ -335,7 +386,8 @@ class _StudyCalendarScreenState extends State<StudyCalendarScreen> {
           date: _selectedDate,
           state: state,
           onTapOccurrence: (occ) => _openOccurrenceSheet(context, occ),
-          onTapEmptySlot: (date, hour) => _openSessionEditor(context, date: date, hour: hour),
+          onTapEmptySlot: (date, hour) =>
+              _openSessionEditor(context, date: date, hour: hour),
         );
       case CalendarViewMode.week:
         return _WeekView(
@@ -354,10 +406,7 @@ class _StudyCalendarScreenState extends State<StudyCalendarScreen> {
           onAddSession: () => _openSessionEditor(context, date: _selectedDate),
         );
       case CalendarViewMode.progress:
-        return _CalendarProgressView(
-          state: state,
-          date: _selectedDate,
-        );
+        return _CalendarProgressView(state: state, date: _selectedDate);
     }
   }
 
@@ -385,7 +434,7 @@ class _StudyCalendarScreenState extends State<StudyCalendarScreen> {
   // ───────────── Date Helpers ─────────────
 
   static DateTime _weekStart(DateTime d) {
-    return DateTime(d.year, d.month, d.day).subtract(Duration(days: d.weekday - 1));
+    return DateTime(d.year, d.month, d.day - (d.weekday - 1));
   }
 
   static bool _isSameDay(DateTime a, DateTime b) {
@@ -393,7 +442,21 @@ class _StudyCalendarScreenState extends State<StudyCalendarScreen> {
   }
 
   static String _monthName(int m) {
-    const names = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const names = [
+      '',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
     return names[m];
   }
 
@@ -411,13 +474,22 @@ class _StudyCalendarScreenState extends State<StudyCalendarScreen> {
       'September',
       'October',
       'November',
-      'December'
+      'December',
     ];
     return names[m];
   }
 
   static String _formatDayTitle(DateTime d) {
-    const days = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    const days = [
+      '',
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+      'Sunday',
+    ];
     return '${days[d.weekday]}, ${_monthName(d.month)} ${d.day}';
   }
 }
@@ -480,12 +552,18 @@ class _DayView extends StatelessWidget {
                 color: AppColors.primary.withValues(alpha: 0.12),
                 shape: BoxShape.circle,
               ),
-              child: Icon(CupertinoIcons.calendar_badge_plus, size: 28, color: AppColors.primary),
+              child: Icon(
+                CupertinoIcons.calendar_badge_plus,
+                size: 28,
+                color: AppColors.primary,
+              ),
             ),
             const SizedBox(height: AppSpacing.md),
             Text(
               'No study sessions scheduled',
-              style: AppTypography.headline.copyWith(fontWeight: FontWeight.w600),
+              style: AppTypography.headline.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
             ),
             const SizedBox(height: 4),
             Text(
@@ -505,7 +583,10 @@ class _DayView extends StatelessWidget {
     );
   }
 
-  Widget _buildHourlySlots(BuildContext context, List<SessionOccurrence> occurrences) {
+  Widget _buildHourlySlots(
+    BuildContext context,
+    List<SessionOccurrence> occurrences,
+  ) {
     // 08:00 to 21:00 time blocks
     const startHour = 8;
     const endHour = 21;
@@ -549,17 +630,24 @@ class _DayView extends StatelessWidget {
       return occHour == hour;
     }).toList();
 
-    return InkWell(
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: () {
         if (matching.isEmpty) {
           onTapEmptySlot(date, hour);
         }
       },
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.standard, vertical: 10),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.standard,
+          vertical: 10,
+        ),
         decoration: BoxDecoration(
           border: Border(
-            bottom: BorderSide(color: AppColors.divider.withValues(alpha: 0.5), width: 0.5),
+            bottom: BorderSide(
+              color: AppColors.divider.withValues(alpha: 0.5),
+              width: 0.5,
+            ),
           ),
         ),
         child: Row(
@@ -635,13 +723,22 @@ class _WeekView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final weekStart = _StudyCalendarScreenState._weekStart(date);
-    final weekEnd = weekStart.add(const Duration(days: 6, hours: 23, minutes: 59));
+    final weekEnd = DateTime(
+      weekStart.year,
+      weekStart.month,
+      weekStart.day + 6,
+      23,
+      59,
+    );
     final weekOccurrences = state.occurrencesForRange(weekStart, weekEnd);
     final selectedOccurrences = state.occurrencesForDay(date);
 
     // Weekly metrics
     final completedCount = weekOccurrences.where((o) => o.isCompleted).length;
-    final totalWeekMinutes = weekOccurrences.fold<int>(0, (s, o) => s + o.durationMinutes);
+    final totalWeekMinutes = weekOccurrences.fold<int>(
+      0,
+      (s, o) => s + o.durationMinutes,
+    );
     final completedMinutes = weekOccurrences
         .where((o) => o.isCompleted)
         .fold<int>(0, (s, o) => s + o.durationMinutes);
@@ -666,11 +763,15 @@ class _WeekView extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              '${_StudyCalendarScreenState._monthName(date.month)} ${date.day} Agenda',
-              style: AppTypography.headline.copyWith(
-                fontWeight: FontWeight.bold,
-                fontSize: 16,
+            Expanded(
+              child: Text(
+                '${_StudyCalendarScreenState._monthName(date.month)} ${date.day} Agenda',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.headline.copyWith(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                ),
               ),
             ),
             CupertinoButton(
@@ -728,10 +829,19 @@ class _WeekView extends StatelessWidget {
           for (var i = 0; i < 7; i++) ...[
             Builder(
               builder: (context) {
-                final day = weekStart.add(Duration(days: i));
-                final isSelected = _StudyCalendarScreenState._isSameDay(day, date);
+                final day = DateTime(
+                  weekStart.year,
+                  weekStart.month,
+                  weekStart.day + i,
+                );
+                final isSelected = _StudyCalendarScreenState._isSameDay(
+                  day,
+                  date,
+                );
                 final isToday = _StudyCalendarScreenState._isSameDay(day, now);
-                final dayOccurrences = weekOccurrences.where((o) => o.isSameDay(day)).toList();
+                final dayOccurrences = weekOccurrences
+                    .where((o) => o.isSameDay(day))
+                    .toList();
 
                 return Expanded(
                   child: GestureDetector(
@@ -744,11 +854,13 @@ class _WeekView extends StatelessWidget {
                         color: isSelected
                             ? AppColors.primary
                             : isToday
-                                ? AppColors.primary.withValues(alpha: 0.12)
-                                : Colors.transparent,
+                            ? AppColors.primary.withValues(alpha: 0.12)
+                            : CupertinoColors.transparent,
                         borderRadius: BorderRadius.circular(AppRadius.input),
                         border: isToday && !isSelected
-                            ? Border.all(color: AppColors.primary.withValues(alpha: 0.4))
+                            ? Border.all(
+                                color: AppColors.primary.withValues(alpha: 0.4),
+                              )
                             : null,
                       ),
                       child: Column(
@@ -775,8 +887,8 @@ class _WeekView extends StatelessWidget {
                               color: isSelected
                                   ? CupertinoColors.white
                                   : isToday
-                                      ? AppColors.primary
-                                      : AppColors.textPrimary,
+                                  ? AppColors.primary
+                                  : AppColors.textPrimary,
                             ),
                           ),
                           const SizedBox(height: 5),
@@ -794,7 +906,10 @@ class _WeekView extends StatelessWidget {
     );
   }
 
-  Widget _buildDayDots(List<SessionOccurrence> dayOccurrences, bool isSelected) {
+  Widget _buildDayDots(
+    List<SessionOccurrence> dayOccurrences,
+    bool isSelected,
+  ) {
     if (dayOccurrences.isEmpty) {
       return const SizedBox(height: 6);
     }
@@ -811,7 +926,10 @@ class _WeekView extends StatelessWidget {
               decoration: BoxDecoration(
                 color: isSelected
                     ? CupertinoColors.white.withValues(alpha: 0.85)
-                    : SubjectColor.forSubject(occ.subject, state.studySubjects).primary,
+                    : SubjectColor.forSubject(
+                        occ.subject,
+                        state.studySubjects,
+                      ).primary,
                 shape: BoxShape.circle,
               ),
             ),
@@ -837,7 +955,6 @@ class _WeekView extends StatelessWidget {
           ProgressRing(
             progress: pct,
             size: 54,
-            strokeWidth: 5.5,
             color: AppColors.primary,
             label: '${(pct * 100).round()}%',
           ),
@@ -880,7 +997,11 @@ class _WeekView extends StatelessWidget {
                 shape: BoxShape.circle,
                 border: Border.all(color: AppColors.border),
               ),
-              child: Icon(CupertinoIcons.moon_stars, size: 20, color: AppColors.textSecondary),
+              child: Icon(
+                CupertinoIcons.moon_stars,
+                size: 20,
+                color: AppColors.textSecondary,
+              ),
             ),
             const SizedBox(width: AppSpacing.md),
             Expanded(
@@ -928,8 +1049,16 @@ class _MonthView extends StatelessWidget {
     final lastOfMonth = DateTime(date.year, date.month + 1, 0);
 
     // Range including days outside month to fill grid
-    final gridStart = firstOfMonth.subtract(Duration(days: firstOfMonth.weekday - 1));
-    final gridEnd = lastOfMonth.add(Duration(days: 7 - lastOfMonth.weekday));
+    final gridStart = DateTime(
+      firstOfMonth.year,
+      firstOfMonth.month,
+      1 - (firstOfMonth.weekday - 1),
+    );
+    final gridEnd = DateTime(
+      lastOfMonth.year,
+      lastOfMonth.month,
+      lastOfMonth.day + (7 - lastOfMonth.weekday),
+    );
 
     final monthOccurrences = state.occurrencesForRange(gridStart, gridEnd);
     final selectedOccurrences = state.occurrencesForDay(date);
@@ -947,11 +1076,15 @@ class _MonthView extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              '${_StudyCalendarScreenState._monthName(date.month)} ${date.day} Agenda',
-              style: AppTypography.headline.copyWith(
-                fontWeight: FontWeight.bold,
-                fontSize: 16,
+            Expanded(
+              child: Text(
+                '${_StudyCalendarScreenState._monthName(date.month)} ${date.day} Agenda',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.headline.copyWith(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                ),
               ),
             ),
             CupertinoButton(
@@ -1030,7 +1163,7 @@ class _MonthView extends StatelessWidget {
             ],
           ),
           const SizedBox(height: AppSpacing.sm),
-          Divider(color: AppColors.divider, height: 1),
+          Container(height: 1, color: AppColors.divider),
           const SizedBox(height: AppSpacing.sm),
           GridView.builder(
             shrinkWrap: true,
@@ -1044,13 +1177,24 @@ class _MonthView extends StatelessWidget {
             ),
             itemBuilder: (context, idx) {
               final dayOffset = idx - leadingBlanks;
-              final cellDate = DateTime(firstOfMonth.year, firstOfMonth.month, 1 + dayOffset);
+              final cellDate = DateTime(
+                firstOfMonth.year,
+                firstOfMonth.month,
+                1 + dayOffset,
+              );
               final isCurrentMonth = cellDate.month == date.month;
-              final isSelected = _StudyCalendarScreenState._isSameDay(cellDate, date);
-              final isToday = _StudyCalendarScreenState._isSameDay(cellDate, now);
+              final isSelected = _StudyCalendarScreenState._isSameDay(
+                cellDate,
+                date,
+              );
+              final isToday = _StudyCalendarScreenState._isSameDay(
+                cellDate,
+                now,
+              );
 
-              final dayOccurrences =
-                  monthOccurrences.where((o) => o.isSameDay(cellDate)).toList();
+              final dayOccurrences = monthOccurrences
+                  .where((o) => o.isSameDay(cellDate))
+                  .toList();
 
               return GestureDetector(
                 behavior: HitTestBehavior.opaque,
@@ -1061,11 +1205,13 @@ class _MonthView extends StatelessWidget {
                     color: isSelected
                         ? AppColors.primary
                         : isToday
-                            ? AppColors.primary.withValues(alpha: 0.12)
-                            : Colors.transparent,
+                        ? AppColors.primary.withValues(alpha: 0.12)
+                        : CupertinoColors.transparent,
                     borderRadius: BorderRadius.circular(AppRadius.input),
                     border: isToday && !isSelected
-                        ? Border.all(color: AppColors.primary.withValues(alpha: 0.4))
+                        ? Border.all(
+                            color: AppColors.primary.withValues(alpha: 0.4),
+                          )
                         : null,
                   ),
                   child: Column(
@@ -1081,8 +1227,10 @@ class _MonthView extends StatelessWidget {
                           color: isSelected
                               ? CupertinoColors.white
                               : isCurrentMonth
-                                  ? (isToday ? AppColors.primary : AppColors.textPrimary)
-                                  : AppColors.textSecondary.withValues(alpha: 0.4),
+                              ? (isToday
+                                    ? AppColors.primary
+                                    : AppColors.textPrimary)
+                              : AppColors.textSecondary.withValues(alpha: 0.4),
                         ),
                       ),
                       const SizedBox(height: 3),
@@ -1094,7 +1242,9 @@ class _MonthView extends StatelessWidget {
                               Container(
                                 width: 4.5,
                                 height: 4.5,
-                                margin: const EdgeInsets.symmetric(horizontal: 0.8),
+                                margin: const EdgeInsets.symmetric(
+                                  horizontal: 0.8,
+                                ),
                                 decoration: BoxDecoration(
                                   color: isSelected
                                       ? CupertinoColors.white
@@ -1140,15 +1290,16 @@ class _CalendarProgressView extends StatelessWidget {
   final AppState state;
   final DateTime date;
 
-  const _CalendarProgressView({
-    required this.state,
-    required this.date,
-  });
+  const _CalendarProgressView({required this.state, required this.date});
 
   @override
   Widget build(BuildContext context) {
     // 30-day window
-    final rangeStart = DateTime(date.year, date.month, date.day).subtract(const Duration(days: 30));
+    final rangeStart = DateTime(
+      date.year,
+      date.month,
+      date.day,
+    ).subtract(const Duration(days: 30));
     final rangeEnd = DateTime(date.year, date.month, date.day, 23, 59, 59);
 
     final occurrences = state.occurrencesForRange(rangeStart, rangeEnd);
@@ -1156,17 +1307,23 @@ class _CalendarProgressView extends StatelessWidget {
     final skipped = occurrences.where((o) => o.isSkipped).toList();
     final missed = occurrences.where((o) => o.isMissed).toList();
 
-    final totalMinutes = completed.fold<int>(0, (s, o) => s + o.durationMinutes);
+    final totalMinutes = completed.fold<int>(
+      0,
+      (s, o) => s + o.durationMinutes,
+    );
     final totalHours = (totalMinutes / 60).toStringAsFixed(1);
-    final completionRate =
-        occurrences.isNotEmpty ? (completed.length / occurrences.length) : 0.0;
+    final completionRate = occurrences.isNotEmpty
+        ? (completed.length / occurrences.length)
+        : 0.0;
 
     // Subject breakdown
     final subjectMinutes = <String, int>{};
     final subjectCompletedCount = <String, int>{};
     for (final occ in completed) {
-      subjectMinutes[occ.subject] = (subjectMinutes[occ.subject] ?? 0) + occ.durationMinutes;
-      subjectCompletedCount[occ.subject] = (subjectCompletedCount[occ.subject] ?? 0) + 1;
+      subjectMinutes[occ.subject] =
+          (subjectMinutes[occ.subject] ?? 0) + occ.durationMinutes;
+      subjectCompletedCount[occ.subject] =
+          (subjectCompletedCount[occ.subject] ?? 0) + 1;
     }
 
     return ListView(
@@ -1187,7 +1344,6 @@ class _CalendarProgressView extends StatelessWidget {
                   ProgressRing(
                     progress: completionRate,
                     size: 72,
-                    strokeWidth: 7,
                     color: AppColors.primary,
                     label: '${(completionRate * 100).round()}%',
                   ),
@@ -1198,16 +1354,23 @@ class _CalendarProgressView extends StatelessWidget {
                       children: [
                         Text(
                           '30-Day Completion Rate',
-                          style: AppTypography.headline.copyWith(fontWeight: FontWeight.bold),
+                          style: AppTypography.headline.copyWith(
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                         const SizedBox(height: 4),
                         Text(
                           '${completed.length} completed • ${skipped.length} skipped • ${missed.length} missed',
-                          style: AppTypography.bodySecondary.copyWith(fontSize: 12),
+                          style: AppTypography.bodySecondary.copyWith(
+                            fontSize: 12,
+                          ),
                         ),
                         const SizedBox(height: 6),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
                           decoration: BoxDecoration(
                             color: AppColors.primary.withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(AppRadius.full),
@@ -1227,15 +1390,27 @@ class _CalendarProgressView extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: AppSpacing.lg),
-              Divider(color: AppColors.divider, height: 1),
+              Container(height: 1, color: AppColors.divider),
               const SizedBox(height: AppSpacing.md),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: [
                   _statItem('Scheduled', '${occurrences.length}'),
-                  _statItem('Completed', '${completed.length}', color: AppColors.primary),
-                  _statItem('Skipped', '${skipped.length}', color: AppColors.textSecondary),
-                  _statItem('Missed', '${missed.length}', color: AppColors.error),
+                  _statItem(
+                    'Completed',
+                    '${completed.length}',
+                    color: AppColors.primary,
+                  ),
+                  _statItem(
+                    'Skipped',
+                    '${skipped.length}',
+                    color: AppColors.textSecondary,
+                  ),
+                  _statItem(
+                    'Missed',
+                    '${missed.length}',
+                    color: AppColors.error,
+                  ),
                 ],
               ),
             ],
@@ -1268,7 +1443,10 @@ class _CalendarProgressView extends StatelessWidget {
                 final subj = entry.key;
                 final mins = entry.value;
                 final count = subjectCompletedCount[subj] ?? 0;
-                final color = SubjectColor.forSubject(subj, state.studySubjects);
+                final color = SubjectColor.forSubject(
+                  subj,
+                  state.studySubjects,
+                );
                 final ratio = totalMinutes > 0 ? (mins / totalMinutes) : 0.0;
 
                 return Padding(
@@ -1326,7 +1504,9 @@ class _CalendarProgressView extends StatelessWidget {
                         const SizedBox(height: 6),
                         Text(
                           '$count completed session${count == 1 ? '' : 's'} (${(ratio * 100).round()}% of total study time)',
-                          style: AppTypography.caption.copyWith(color: AppColors.textSecondary),
+                          style: AppTypography.caption.copyWith(
+                            color: AppColors.textSecondary,
+                          ),
                         ),
                       ],
                     ),
@@ -1340,22 +1520,30 @@ class _CalendarProgressView extends StatelessWidget {
   }
 
   Widget _statItem(String label, String value, {Color? color}) {
-    return Column(
-      children: [
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.bold,
-            color: color ?? AppColors.textPrimary,
+    return Expanded(
+      child: Column(
+        children: [
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
+              color: color ?? AppColors.textPrimary,
+            ),
           ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          style: AppTypography.caption.copyWith(color: AppColors.textSecondary),
-        ),
-      ],
+          const SizedBox(height: 2),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              maxLines: 1,
+              style: AppTypography.caption.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1397,10 +1585,7 @@ class _SessionCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                height: 4,
-                color: color.primary,
-              ),
+              Container(height: 4, color: color.primary),
               Padding(
                 padding: const EdgeInsets.all(AppSpacing.standard),
                 child: Column(
@@ -1409,29 +1594,43 @@ class _SessionCard extends StatelessWidget {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: color.fill,
-                            borderRadius: BorderRadius.circular(AppRadius.full),
-                            border: Border.all(color: color.border),
-                          ),
-                          child: Text(
-                            occurrence.subject,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: color.primary,
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: color.fill,
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.full,
+                                ),
+                                border: Border.all(color: color.border),
+                              ),
+                              child: Text(
+                                occurrence.subject,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: color.primary,
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                        const Spacer(),
+                        const SizedBox(width: AppSpacing.sm),
                         _buildStatusBadge(occurrence.status),
                       ],
                     ),
                     const SizedBox(height: AppSpacing.sm),
                     Text(
                       occurrence.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: AppTypography.headline.copyWith(
                         fontWeight: FontWeight.bold,
                         fontSize: 16,
@@ -1443,36 +1642,61 @@ class _SessionCard extends StatelessWidget {
                         occurrence.notes,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTypography.bodySecondary.copyWith(fontSize: 13),
+                        style: AppTypography.bodySecondary.copyWith(
+                          fontSize: 13,
+                        ),
                       ),
                     ],
                     const SizedBox(height: AppSpacing.md),
                     Row(
                       children: [
-                        Icon(CupertinoIcons.clock, size: 14, color: AppColors.textSecondary),
-                        const SizedBox(width: 4),
-                        Text(
-                          '${occurrence.time} • ${occurrence.durationMinutes} min',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: AppColors.textSecondary,
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Icon(
+                                CupertinoIcons.clock,
+                                size: 14,
+                                color: AppColors.textSecondary,
+                              ),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  '${occurrence.time} • ${occurrence.durationMinutes} min',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ),
+                              if (occurrence.session.repeat !=
+                                  RepeatRule.none) ...[
+                                const SizedBox(width: AppSpacing.sm),
+                                Icon(
+                                  CupertinoIcons.repeat,
+                                  size: 13,
+                                  color: AppColors.primary,
+                                ),
+                                const SizedBox(width: 2),
+                                Flexible(
+                                  child: Text(
+                                    occurrence.session.repeat.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                      color: AppColors.primary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
-                        if (occurrence.session.repeat != RepeatRule.none) ...[
-                          const SizedBox(width: AppSpacing.sm),
-                          Icon(CupertinoIcons.repeat, size: 13, color: AppColors.primary),
-                          const SizedBox(width: 2),
-                          Text(
-                            occurrence.session.repeat.name,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                              color: AppColors.primary,
-                            ),
-                          ),
-                        ],
-                        const Spacer(),
+                        const SizedBox(width: AppSpacing.sm),
                         const Icon(CupertinoIcons.ellipsis, size: 16),
                       ],
                     ),
@@ -1608,7 +1832,11 @@ class _TimelineSessionPill extends StatelessWidget {
             ),
           ),
           if (occurrence.isCompleted)
-            Icon(CupertinoIcons.checkmark_circle_fill, size: 16, color: color.primary),
+            Icon(
+              CupertinoIcons.checkmark_circle_fill,
+              size: 16,
+              color: color.primary,
+            ),
         ],
       ),
     );
@@ -1652,7 +1880,11 @@ class _OccurrenceActionSheetState extends State<_OccurrenceActionSheet> {
                   borderRadius: BorderRadius.circular(AppRadius.input),
                   border: Border.all(color: color.border),
                 ),
-                child: Icon(CupertinoIcons.book_fill, size: 22, color: color.primary),
+                child: Icon(
+                  CupertinoIcons.book_fill,
+                  size: 22,
+                  color: color.primary,
+                ),
               ),
               const SizedBox(width: AppSpacing.md),
               Expanded(
@@ -1661,7 +1893,9 @@ class _OccurrenceActionSheetState extends State<_OccurrenceActionSheet> {
                   children: [
                     Text(
                       occ.title,
-                      style: AppTypography.title3.copyWith(fontWeight: FontWeight.bold),
+                      style: AppTypography.title3.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     Text(
                       '${occ.subject} • ${occ.date} at ${occ.time}',
@@ -1703,8 +1937,12 @@ class _OccurrenceActionSheetState extends State<_OccurrenceActionSheet> {
                 icon: CupertinoIcons.checkmark_circle_fill,
                 iconColor: AppColors.primary,
                 title: 'Mark as Completed',
-                subtitle: occ.isCompleted ? 'Currently marked completed' : 'Counts toward study stats',
-                trailing: occ.isCompleted ? const Icon(CupertinoIcons.check_mark, size: 16) : null,
+                subtitle: occ.isCompleted
+                    ? 'Currently marked completed'
+                    : 'Counts toward study stats',
+                trailing: occ.isCompleted
+                    ? const Icon(CupertinoIcons.check_mark, size: 16)
+                    : null,
                 onTap: () {
                   state.setOccurrenceStatus(
                     occ.session.id,
@@ -1712,15 +1950,22 @@ class _OccurrenceActionSheetState extends State<_OccurrenceActionSheet> {
                     OccurrenceStatus.completed,
                   );
                   Navigator.of(context).pop();
-                  AppToast.show(context, 'Marked ${occ.subject} session completed!');
+                  AppToast.show(
+                    context,
+                    'Marked ${occ.subject} session completed!',
+                  );
                 },
               ),
               AppRow(
                 icon: CupertinoIcons.arrow_right_circle_fill,
                 iconColor: AppColors.textSecondary,
                 title: 'Skip This Session',
-                subtitle: occ.isSkipped ? 'Currently skipped' : 'Skip without counting as missed',
-                trailing: occ.isSkipped ? const Icon(CupertinoIcons.check_mark, size: 16) : null,
+                subtitle: occ.isSkipped
+                    ? 'Currently skipped'
+                    : 'Skip without counting as missed',
+                trailing: occ.isSkipped
+                    ? const Icon(CupertinoIcons.check_mark, size: 16)
+                    : null,
                 onTap: () {
                   state.setOccurrenceStatus(
                     occ.session.id,
@@ -1737,7 +1982,9 @@ class _OccurrenceActionSheetState extends State<_OccurrenceActionSheet> {
                   title: 'Reset Status',
                   subtitle: 'Return to upcoming/active state',
                   onTap: () {
-                    final next = Map<String, SessionOverride>.from(occ.session.overrides);
+                    final next = Map<String, SessionOverride>.from(
+                      occ.session.overrides,
+                    );
                     final existing = next[occ.originalDate];
                     if (existing != null) {
                       next[occ.originalDate] = SessionOverride(
@@ -1779,11 +2026,15 @@ class _OccurrenceActionSheetState extends State<_OccurrenceActionSheet> {
                 subtitle: 'Change repeat rule, reminder, duration',
                 chevron: true,
                 onTap: () {
-                  Navigator.of(context).pop();
+                  // This sheet is closing, so open the editor from the
+                  // navigator's own context, which outlives it.
+                  final nav = Navigator.of(context);
+                  nav.pop();
                   showAppSheet<void>(
-                    context,
+                    nav.context,
                     title: 'Edit Session Series',
-                    builder: (_) => _SessionEditorSheet(editingSession: occ.session),
+                    builder: (_) =>
+                        _SessionEditorSheet(editingSession: occ.session),
                   );
                 },
               ),
@@ -1796,7 +2047,8 @@ class _OccurrenceActionSheetState extends State<_OccurrenceActionSheet> {
                     final confirm = await showAppConfirm(
                       context,
                       title: 'Delete occurrence?',
-                      message: 'This will cancel the session on ${occ.date} while keeping future recurring sessions.',
+                      message:
+                          'This will cancel the session on ${occ.date} while keeping future recurring sessions.',
                       confirmLabel: 'Delete',
                       destructive: true,
                     );
@@ -1857,7 +2109,9 @@ class _OccurrenceActionSheetState extends State<_OccurrenceActionSheet> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.standard),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.standard,
+                ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -1866,7 +2120,10 @@ class _OccurrenceActionSheetState extends State<_OccurrenceActionSheet> {
                       onPressed: () => Navigator.of(modalCtx).pop(),
                       child: const Text('Cancel'),
                     ),
-                    const Text('Reschedule', style: TextStyle(fontWeight: FontWeight.bold)),
+                    const Text(
+                      'Reschedule',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
                     CupertinoButton(
                       padding: EdgeInsets.zero,
                       onPressed: () {
@@ -1874,12 +2131,23 @@ class _OccurrenceActionSheetState extends State<_OccurrenceActionSheet> {
                             '${newDate.year.toString().padLeft(4, '0')}-${newDate.month.toString().padLeft(2, '0')}-${newDate.day.toString().padLeft(2, '0')}';
                         final timeStr =
                             '${newHour.toString().padLeft(2, '0')}:${newMinute.toString().padLeft(2, '0')}';
-                        state.rescheduleOccurrence(occ.session.id, occ.originalDate, dateStr, timeStr);
+                        state.rescheduleOccurrence(
+                          occ.session.id,
+                          occ.originalDate,
+                          dateStr,
+                          timeStr,
+                        );
                         Navigator.of(modalCtx).pop();
                         Navigator.of(context).pop();
-                        AppToast.show(context, 'Rescheduled to $dateStr at $timeStr');
+                        AppToast.show(
+                          context,
+                          'Rescheduled to $dateStr at $timeStr',
+                        );
                       },
-                      child: const Text('Done', style: TextStyle(fontWeight: FontWeight.bold)),
+                      child: const Text(
+                        'Done',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
                     ),
                   ],
                 ),
@@ -1887,7 +2155,13 @@ class _OccurrenceActionSheetState extends State<_OccurrenceActionSheet> {
               Expanded(
                 child: CupertinoDatePicker(
                   mode: CupertinoDatePickerMode.dateAndTime,
-                  initialDateTime: DateTime(newDate.year, newDate.month, newDate.day, newHour, newMinute),
+                  initialDateTime: DateTime(
+                    newDate.year,
+                    newDate.month,
+                    newDate.day,
+                    newHour,
+                    newMinute,
+                  ),
                   use24hFormat: true,
                   onDateTimeChanged: (dt) {
                     newDate = dt;
@@ -1949,7 +2223,9 @@ class _SessionEditorSheetState extends State<_SessionEditorSheet> {
       _durationMinutes = edit.durationMinutes;
       _repeat = edit.repeat;
       _weekdays = Set.from(edit.weekdays);
-      _untilDate = edit.untilDate != null ? DateTime.tryParse(edit.untilDate!) : null;
+      _untilDate = edit.untilDate != null
+          ? DateTime.tryParse(edit.untilDate!)
+          : null;
       _reminderMinutes = edit.reminderMinutes;
     } else {
       _titleCtrl = TextEditingController();
@@ -2018,7 +2294,10 @@ class _SessionEditorSheetState extends State<_SessionEditorSheet> {
                     return GestureDetector(
                       onTap: () => setState(() => _subject = subj),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 7,
+                        ),
                         decoration: BoxDecoration(
                           color: isSel ? color.primary : color.fill,
                           borderRadius: BorderRadius.circular(AppRadius.full),
@@ -2028,8 +2307,12 @@ class _SessionEditorSheetState extends State<_SessionEditorSheet> {
                           subj,
                           style: TextStyle(
                             fontSize: 13,
-                            fontWeight: isSel ? FontWeight.bold : FontWeight.w500,
-                            color: isSel ? CupertinoColors.white : color.primary,
+                            fontWeight: isSel
+                                ? FontWeight.bold
+                                : FontWeight.w500,
+                            color: isSel
+                                ? CupertinoColors.white
+                                : color.primary,
                           ),
                         ),
                       ),
@@ -2039,13 +2322,16 @@ class _SessionEditorSheetState extends State<_SessionEditorSheet> {
               ],
               GestureDetector(
                 onTap: () async {
-                  final added = await promptAddSubject(context, state);
+                  final added = await promptAddSubject(context);
                   if (added != null && mounted) {
                     setState(() => _subject = added);
                   }
                 },
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
                   decoration: BoxDecoration(
                     color: AppColors.surface,
                     borderRadius: BorderRadius.circular(AppRadius.full),
@@ -2054,7 +2340,11 @@ class _SessionEditorSheetState extends State<_SessionEditorSheet> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(CupertinoIcons.plus, size: 13, color: AppColors.textSecondary),
+                      Icon(
+                        CupertinoIcons.plus,
+                        size: 13,
+                        color: AppColors.textSecondary,
+                      ),
                       const SizedBox(width: 4),
                       Text(
                         'New subject',
@@ -2130,19 +2420,28 @@ class _SessionEditorSheetState extends State<_SessionEditorSheet> {
                 GestureDetector(
                   onTap: () => setState(() => _durationMinutes = d),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 7,
+                    ),
                     decoration: BoxDecoration(
-                      color: _durationMinutes == d ? AppColors.primary : AppColors.surface,
+                      color: _durationMinutes == d
+                          ? AppColors.primary
+                          : AppColors.surface,
                       borderRadius: BorderRadius.circular(AppRadius.full),
                       border: Border.all(
-                        color: _durationMinutes == d ? AppColors.primary : AppColors.border,
+                        color: _durationMinutes == d
+                            ? AppColors.primary
+                            : AppColors.border,
                       ),
                     ),
                     child: Text(
                       d == 25 ? '25 min (Pomodoro)' : '$d min',
                       style: TextStyle(
                         fontSize: 12,
-                        fontWeight: _durationMinutes == d ? FontWeight.bold : FontWeight.w500,
+                        fontWeight: _durationMinutes == d
+                            ? FontWeight.bold
+                            : FontWeight.w500,
                         color: _durationMinutes == d
                             ? CupertinoColors.white
                             : AppColors.textPrimary,
@@ -2168,7 +2467,8 @@ class _SessionEditorSheetState extends State<_SessionEditorSheet> {
               AppRow(
                 icon: CupertinoIcons.repeat,
                 title: 'Repeats',
-                value: _repeat.name[0].toUpperCase() + _repeat.name.substring(1),
+                value:
+                    _repeat.name[0].toUpperCase() + _repeat.name.substring(1),
                 chevron: true,
                 onTap: () => _pickRepeat(context),
               ),
@@ -2190,9 +2490,7 @@ class _SessionEditorSheetState extends State<_SessionEditorSheet> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          for (var i = 1; i <= 7; i++) ...[
-                            _weekdayToggle(i),
-                          ],
+                          for (var i = 1; i <= 7; i++) ...[_weekdayToggle(i)],
                         ],
                       ),
                     ],
@@ -2233,7 +2531,9 @@ class _SessionEditorSheetState extends State<_SessionEditorSheet> {
           ),
           const SizedBox(height: AppSpacing.xl),
           AppButton(
-            label: widget.editingSession != null ? 'Save Changes' : 'Schedule Session',
+            label: widget.editingSession != null
+                ? 'Save Changes'
+                : 'Schedule Session',
             onPressed: _save,
           ),
         ],
@@ -2261,9 +2561,7 @@ class _SessionEditorSheetState extends State<_SessionEditorSheet> {
         decoration: BoxDecoration(
           color: sel ? AppColors.primary : AppColors.surface,
           shape: BoxShape.circle,
-          border: Border.all(
-            color: sel ? AppColors.primary : AppColors.border,
-          ),
+          border: Border.all(color: sel ? AppColors.primary : AppColors.border),
         ),
         child: Center(
           child: Text(
@@ -2352,7 +2650,10 @@ class _SessionEditorSheetState extends State<_SessionEditorSheet> {
                     CupertinoButton(
                       padding: EdgeInsets.zero,
                       onPressed: () => Navigator.of(context).pop(),
-                      child: const Text('Done', style: TextStyle(fontWeight: FontWeight.bold)),
+                      child: const Text(
+                        'Done',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
                     ),
                   ],
                 ),
@@ -2360,7 +2661,8 @@ class _SessionEditorSheetState extends State<_SessionEditorSheet> {
               Expanded(
                 child: CupertinoDatePicker(
                   mode: CupertinoDatePickerMode.date,
-                  initialDateTime: _untilDate ?? _startDate.add(const Duration(days: 90)),
+                  initialDateTime:
+                      _untilDate ?? _startDate.add(const Duration(days: 90)),
                   minimumDate: _startDate,
                   onDateTimeChanged: (d) => setState(() => _untilDate = d),
                 ),
@@ -2462,7 +2764,7 @@ class _SessionEditorSheetState extends State<_SessionEditorSheet> {
       AppToast.show(context, 'Study session updated');
     } else {
       final newSession = StudySession(
-        id: 'sch_${DateTime.now().millisecondsSinceEpoch}',
+        id: state.newId('sch_'),
         subject: _subject,
         title: _titleCtrl.text.trim(),
         notes: _notesCtrl.text.trim(),

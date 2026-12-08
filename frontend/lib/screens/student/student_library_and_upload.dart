@@ -4,6 +4,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 
+import 'package:studybuddy/core/services/library/auto_practice_quiz.dart';
 import 'package:studybuddy/core/services/library/material_ingest.dart';
 import 'package:studybuddy/core/services/library/scan_camera.dart';
 import 'package:studybuddy/core/services/library/scan_session.dart';
@@ -25,6 +26,7 @@ import 'package:studybuddy/models/models.dart';
 import 'package:studybuddy/screens/shared/permission_prompts.dart';
 import 'package:studybuddy/screens/shared/subscription_screens.dart';
 import 'package:studybuddy/screens/student/ai_quiz/ai_quiz_from_material_screen.dart';
+import 'package:studybuddy/screens/student/ai_quiz/ai_quiz_play_screen.dart';
 import 'package:studybuddy/screens/student/scan_review_screen.dart';
 import 'package:studybuddy/screens/student/student_home_and_chat.dart';
 import 'package:studybuddy/screens/student/student_solver_and_mcqs.dart';
@@ -759,10 +761,10 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
   /// Pages are read one at a time so a long scan does not flood the AI.
   Future<void> _readQueue = Future.value();
 
-  // What to prepare once the material is added.
+  // What to prepare once the material is added. The practice quiz switch is a
+  // saved account setting (`AppSettings.autoPracticeQuiz`), not screen state.
   bool _autoSummary = true;
   bool _autoCards = true;
-  bool _autoQuiz = false;
 
   String? _subject;
   bool _titleTouched = false;
@@ -876,10 +878,8 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
     }
   }
 
-  /// The practice bank only covers its own subjects, and a quiz is made for
-  /// one item at a time.
-  bool get _quizAvailable =>
-      SubjectCatalog.hasBank(_subjectText) && _drafts().length <= 1;
+  /// A quiz is made for one item at a time (from its text, so any subject).
+  bool get _quizAvailable => _drafts().length <= 1;
 
   String? get _titleError => (_titleTouched && _titleText.length < 3)
       ? 'Enter a title of at least 3 characters.'
@@ -915,8 +915,9 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
     if (drafts.length > state.libraryRoom) {
       return 'Your plan has room for ${StudyFormat.plural(state.libraryRoom, 'more item')}. Remove some files.';
     }
-    if (_showTitle && _titleText.length < 3)
+    if (_showTitle && _titleText.length < 3) {
       return 'Give the material a title.';
+    }
     if (_subjectText.isEmpty) return 'Pick a subject, or enter your own.';
     if (_subjectText.length > SubjectCatalog.maxLength) {
       return 'Keep the subject under ${SubjectCatalog.maxLength} characters.';
@@ -1532,7 +1533,7 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
           builder: (_) => ProcessingStatesScreen(
             docId: added.first.id,
             flashcardsAdded: _autoCards ? cards : null,
-            practiceQuiz: _autoQuiz && _quizAvailable,
+            practiceQuiz: state.settings.autoPracticeQuiz && _quizAvailable,
             scanBytes: scanBytes,
           ),
         ),
@@ -1676,13 +1677,14 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
             AppSwitchRow(
               icon: CupertinoIcons.checkmark_seal,
               title: 'Practice Quiz',
-              subtitle: _quizAvailable || _subjectText.isEmpty
+              subtitle: _quizAvailable
                   ? 'Questions to try as soon as it is added'
-                  : count > 1
-                  ? 'Only when adding one item at a time'
-                  : 'Not available for this subject yet',
-              value: _autoQuiz,
-              onChanged: (v) => setState(() => _autoQuiz = v),
+                  : 'Only when adding one item at a time',
+              value: state.settings.autoPracticeQuiz,
+              // Saved on the device and the account, so it stays on.
+              onChanged: (v) => state.updateSettings(
+                (s) => s.copyWith(autoPracticeQuiz: v),
+              ),
             ),
           ],
         ),
@@ -2274,17 +2276,34 @@ class ProcessingStatesScreen extends StatefulWidget {
 }
 
 class _ProcessingStatesScreenState extends State<ProcessingStatesScreen> {
-  static const _steps = [
+  static const _baseSteps = [
     ('Reading document', 'Scanning pages and text'),
     ('Extracting key topics', 'Finding the main ideas'),
     ('Building study index', 'Preparing citations for chat'),
-    ('Ready', 'Your material is ready to study'),
+  ];
+  static const _quizStep = (
+    'Generating practice quiz',
+    'Writing questions from your material',
+  );
+  static const _readyStep = ('Ready', 'Your material is ready to study');
+
+  List<(String, String)> get _steps => [
+    ..._baseSteps,
+    if (widget.practiceQuiz) _quizStep,
+    _readyStep,
   ];
 
   Timer? _timer;
   double _progress = 0;
 
-  bool get _done => _progress >= 1;
+  // Auto practice quiz (only when `practiceQuiz` is on).
+  bool _quizBusy = false;
+  AutoPracticeQuiz? _quiz;
+  AutoPracticeQuizException? _quizError;
+
+  /// Processing finished and, when asked for, the quiz finished too (made or
+  /// failed). A failed quiz never hides the material that was added.
+  bool get _done => _progress >= 1 && !_quizBusy;
 
   @override
   void initState() {
@@ -2293,6 +2312,46 @@ class _ProcessingStatesScreenState extends State<ProcessingStatesScreen> {
       if (!mounted) return;
       setState(() => _progress = (_progress + 0.03).clamp(0.0, 1.0));
       if (_progress >= 1) t.cancel();
+    });
+    if (widget.practiceQuiz) {
+      _quizBusy = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _makeQuiz());
+    }
+  }
+
+  Future<void> _makeQuiz() async {
+    if (!mounted) return;
+    final state = AppScope.read(context);
+    final doc = state.docById(widget.docId);
+    if (doc == null) {
+      setState(() => _quizBusy = false);
+      return;
+    }
+    setState(() {
+      _quizBusy = true;
+      _quizError = null;
+    });
+    AutoPracticeQuiz? quiz;
+    AutoPracticeQuizException? error;
+    try {
+      quiz = await AutoPracticeQuiz.build(
+        doc: doc,
+        services: QuizServicesScope.read(context),
+        subscription: state.subscription,
+        scanBytes: widget.scanBytes,
+      );
+    } on AutoPracticeQuizException catch (e) {
+      error = e;
+    } catch (_) {
+      error = const AutoPracticeQuizException(
+        'Something went wrong while writing the quiz. Please try again.',
+      );
+    }
+    if (!mounted) return;
+    setState(() {
+      _quizBusy = false;
+      _quiz = quiz;
+      _quizError = error;
     });
   }
 
@@ -2342,6 +2401,20 @@ class _ProcessingStatesScreenState extends State<ProcessingStatesScreen> {
     ),
   );
 
+  /// Opens the auto-generated quiz: questions written from the material play
+  /// in the quiz player (save / retake); bank questions in practice mode.
+  void _startQuiz(LibraryDoc doc, AutoPracticeQuiz quiz) {
+    final session = quiz.session;
+    _leaveTo(
+      session != null
+          ? AiQuizPlayScreen(session: session)
+          : McqPracticeScreen(
+              title: 'Practice: ${doc.title}',
+              questions: quiz.questions,
+            ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
@@ -2362,8 +2435,11 @@ class _ProcessingStatesScreenState extends State<ProcessingStatesScreen> {
     }
 
     final canQuiz = SubjectCatalog.hasBank(doc.subject);
-    final quizFirst = widget.practiceQuiz && canQuiz;
+    final quiz = _quiz;
+    final quizFirst = quiz != null;
+    final quizError = _quizError;
     final aiQuiz =
+        !quizFirst &&
         widget.scanBytes != null &&
         doc.content.trim().length >= QuizPipeline.minChars;
     final cardsDone = widget.flashcardsAdded != null;
@@ -2379,13 +2455,26 @@ class _ProcessingStatesScreenState extends State<ProcessingStatesScreen> {
               ? 'Flashcards already in your deck'
               : '${StudyFormat.plural(widget.flashcardsAdded!, 'flashcard')} added to your deck',
         ),
-      if (quizFirst)
-        (CupertinoIcons.checkmark_seal_fill, 'Practice quiz ready'),
+      if (quiz != null)
+        (
+          CupertinoIcons.checkmark_seal_fill,
+          'Practice quiz ready · ${StudyFormat.plural(quiz.questions.length, 'question')}',
+        ),
     ];
 
+    // With a quiz the processing steps fill the bar, then the quiz step spins
+    // until the questions are written.
+    final quizStep = widget.practiceQuiz ? _baseSteps.length : -1;
     final current = _done
         ? _steps.length - 1
+        : widget.practiceQuiz
+        ? (_progress >= 1 ? quizStep : (_progress * 3).floor().clamp(0, 2))
         : (_progress * 4).floor().clamp(0, 3);
+    _StepState stepState(int i) {
+      if (i == quizStep && _done && quizError != null) return _StepState.failed;
+      if (_done || i < current) return _StepState.done;
+      return i == current ? _StepState.active : _StepState.pending;
+    }
 
     return AppFlowPage(
       title: _done ? 'Ready' : 'Processing',
@@ -2404,11 +2493,11 @@ class _ProcessingStatesScreenState extends State<ProcessingStatesScreen> {
                     icon: CupertinoIcons.sparkles,
                     onPressed: () => _aiQuiz(doc),
                   )
-                else if (quizFirst)
+                else if (quiz != null)
                   AppButton(
                     label: 'Start practice quiz',
                     icon: CupertinoIcons.checkmark_seal_fill,
-                    onPressed: () => _practice(doc),
+                    onPressed: () => _startQuiz(doc, quiz),
                   )
                 else
                   AppButton(
@@ -2464,7 +2553,12 @@ class _ProcessingStatesScreenState extends State<ProcessingStatesScreen> {
                 ),
               ],
             )
-          : const AppButton(label: 'Working on it…', onPressed: null),
+          : AppButton(
+              label: _progress >= 1 && _quizBusy
+                  ? 'Writing your practice quiz…'
+                  : 'Working on it…',
+              onPressed: null,
+            ),
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(AppSpacing.standard),
         child: Column(
@@ -2521,15 +2615,43 @@ class _ProcessingStatesScreenState extends State<ProcessingStatesScreen> {
                 for (var i = 0; i < _steps.length; i++)
                   _StepRow(
                     title: _steps[i].$1,
-                    subtitle: _steps[i].$2,
-                    state: _done || i < current
-                        ? _StepState.done
-                        : i == current
-                        ? _StepState.active
-                        : _StepState.pending,
+                    subtitle: i != quizStep || !_done
+                        ? _steps[i].$2
+                        : quiz != null
+                        ? (quiz.usedAi
+                              ? 'Written by AI from your material'
+                              : quiz.session != null
+                              ? 'Made offline from your text'
+                              : 'Picked from the ${doc.subject} question bank')
+                        : 'The quiz couldn’t be made',
+                    state: stepState(i),
                   ),
               ],
             ),
+            if (_done && quizError != null) ...[
+              const SizedBox(height: AppSpacing.standard),
+              _QuizErrorCard(
+                message: quizError.message,
+                onRetry: quizError.retryable ? _makeQuiz : null,
+              ),
+            ],
+            if (_done && quiz?.notice != null) ...[
+              const SizedBox(height: AppSpacing.standard),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    CupertinoIcons.info_circle_fill,
+                    size: 16,
+                    color: AppColors.info,
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(quiz!.notice!, style: AppTypography.caption),
+                  ),
+                ],
+              ),
+            ],
             if (_done) ...[
               const SizedBox(height: AppSpacing.xl),
               if (generated.length > 1 ||
@@ -2575,7 +2697,66 @@ class _ProcessingStatesScreenState extends State<ProcessingStatesScreen> {
   }
 }
 
-enum _StepState { done, active, pending }
+enum _StepState { done, active, pending, failed }
+
+/// The auto practice quiz could not be made. The material itself was added,
+/// so this only offers another try.
+class _QuizErrorCard extends StatelessWidget {
+  final String message;
+  final VoidCallback? onRetry;
+
+  const _QuizErrorCard({required this.message, this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassSurface(
+      radius: AppRadius.lg,
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                CupertinoIcons.exclamationmark_triangle_fill,
+                size: 20,
+                color: AppColors.error,
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Practice quiz not ready',
+                      style: AppTypography.headline.copyWith(
+                        fontSize: 15,
+                        color: AppColors.errorText,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(message, style: AppTypography.bodySecondary),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (onRetry != null) ...[
+            const SizedBox(height: AppSpacing.md),
+            AppButton(
+              label: 'Try again',
+              icon: CupertinoIcons.arrow_clockwise,
+              style: AppButtonStyle.tinted,
+              height: 44,
+              onPressed: onRetry,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
 
 class _StepRow extends StatelessWidget {
   final String title;
@@ -2605,6 +2786,11 @@ class _StepRow extends StatelessWidget {
         CupertinoIcons.circle,
         size: 24,
         color: AppColors.textMuted,
+      ),
+      _StepState.failed => Icon(
+        CupertinoIcons.exclamationmark_circle_fill,
+        size: 24,
+        color: AppColors.error,
       ),
     };
     return Semantics(

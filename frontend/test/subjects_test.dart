@@ -374,12 +374,9 @@ void main() {
     testWidgets('Profile links to My subjects', (tester) async {
       final s = _fresh(subjects: ['Latin', 'Physics']);
       await pumpApp(tester, const ProfileAndSettingsScreen(), state: s);
-      await tester.scrollUntilVisible(
-        find.text('My subjects'),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
       expect(find.text('My subjects'), findsOneWidget);
+      await tester.ensureVisible(find.text('My subjects'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('My subjects'));
       await tester.pumpAndSettle();
       expect(find.byType(SubjectsScreen), findsOneWidget);
