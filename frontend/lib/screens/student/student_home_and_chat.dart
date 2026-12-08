@@ -1517,7 +1517,7 @@ class _AiStudyChatScreenState extends State<AiStudyChatScreen> {
   // ───────── Attachments (file, photo, camera) ─────────
 
   static const _photoNeedsAi =
-      'Reading photos needs AI. Add your own model in Settings › Advanced.';
+      'Reading photos needs AI, which needs a StudyBuddy account.';
 
   void _toastError(String message) => AppToast.show(
     context,

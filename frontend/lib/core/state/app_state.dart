@@ -166,8 +166,6 @@ class AppState extends ChangeNotifier {
     _assignments.addAll(parseAll(out['assignments'], assignmentFromApi));
     _sessions.addAll(parseAll(out['schedule'], scheduleFromApi));
     _mergeOnlineSubmissions(onlineSubmissionsFromApi(out['examSubmissions']));
-    final caps = out['capabilities'];
-    _canUseCustomAi = caps is Map && caps['customAi'] == true;
     final sub = out['subscription'];
     if (sub is Map) {
       subscription.apply(sub.cast<String, Object?>());
@@ -196,7 +194,6 @@ class AppState extends ChangeNotifier {
     _exams.clear();
     _assignments.clear();
     _sessions.clear();
-    _canUseCustomAi = false;
   }
 
   void _onSessionExpired() {
@@ -246,23 +243,6 @@ class AppState extends ChangeNotifier {
 
   /// The account's settings have been loaded from the server this launch.
   bool _bootstrapped = false;
-
-  bool _canUseCustomAi = false;
-
-  /// True when the signed-in user is authorized to configure and use a custom AI model.
-  /// Enforced server-side for security; regular accounts see false.
-  bool get canUseCustomAi => _canUseCustomAi;
-
-  set canUseCustomAi(bool value) {
-    if (_canUseCustomAi == value) return;
-    _canUseCustomAi = value;
-    notifyListeners();
-  }
-
-  /// Whether the Custom AI settings are shown at all. With a server (the real
-  /// app) only authorized admins see them; the offline demo has no accounts,
-  /// so its on-device settings stay available there.
-  bool get showCustomAi => _api == null || _canUseCustomAi;
 
   bool _trialOfferPending = false;
 

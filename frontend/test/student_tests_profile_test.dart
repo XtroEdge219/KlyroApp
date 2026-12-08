@@ -969,6 +969,9 @@ void main() {
 
       expect(find.text('Developer'), findsNothing);
       expect(find.text('Screen catalog'), findsNothing);
+      // Custom AI is gone for everyone, even in the offline demo.
+      expect(find.text('Advanced'), findsNothing);
+      expect(find.text('Custom AI model'), findsNothing);
     });
 
     testWidgets('switch role and sign out ask first', (tester) async {

@@ -19,7 +19,6 @@ import '../../core/widgets/ios_widgets.dart';
 import '../../core/widgets/question_card.dart';
 import '../../models/models.dart';
 import '../shared/account_access_screens.dart';
-import 'ai_quiz/ai_settings_sheet.dart';
 import '../shared/legal.dart';
 import '../shared/permission_prompts.dart';
 import '../shared/profile_photo.dart';
@@ -2467,13 +2466,6 @@ class ProfileAndSettingsScreen extends StatelessWidget {
             ),
           ],
         ),
-
-        if (state.showCustomAi)
-          AppSection(
-            header: 'Advanced',
-            footer: 'Scanning, quizzes and the solver use StudyBuddy\'s built-in AI by default.',
-            children: const [CustomAiRow()],
-          ),
 
         AppSection(
           header: 'Privacy',

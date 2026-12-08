@@ -314,12 +314,17 @@ void main() {
       await _pump(tester, const SolveProblemInputScreen());
       await tester.tap(_sem('Paste problem from clipboard'));
       await tester.pumpAndSettle();
-      expect(find.text('Nothing to paste. Copy a problem first.'), findsOneWidget);
+      expect(
+        find.text('Nothing to paste. Copy a problem first.'),
+        findsOneWidget,
+      );
       expect(_problemText(tester), isEmpty);
       await _drain(tester);
     });
 
-    testWidgets('Back returns to Home inside the tab shell only', (tester) async {
+    testWidgets('Back returns to Home inside the tab shell only', (
+      tester,
+    ) async {
       final went = <int>[];
       await _pump(
         tester,
@@ -413,7 +418,7 @@ void main() {
       expect(_problemText(tester), isEmpty);
     });
 
-    testWidgets('asks to set up AI instead of opening the picker', (
+    testWidgets('explains AI is unavailable instead of opening the picker', (
       tester,
     ) async {
       final rig = await _pump(
@@ -424,9 +429,10 @@ void main() {
       );
       await tester.tap(_sem('Scan a problem from a photo'));
       await tester.pumpAndSettle();
-      expect(find.text('Set up AI first'), findsOneWidget);
+      expect(find.text('AI isn’t available'), findsOneWidget);
+      expect(find.text('AI settings'), findsNothing);
       expect(rig.picker.opened, 0);
-      await tester.tap(find.text('Cancel'));
+      await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
       expect(_problemText(tester), isEmpty);
     });
@@ -483,17 +489,20 @@ void main() {
       expect(find.text('Solve with AI'), findsNothing);
     });
 
-    testWidgets('without AI the same spot leads to settings', (tester) async {
+    testWidgets('without AI the same spot explains why, with no setup', (
+      tester,
+    ) async {
       await _pump(
         tester,
         const ProblemSolutionScreen(problem: wordProblem),
         ai: _unconfigured,
       );
       expect(find.text('Solve with AI'), findsNothing);
-      expect(find.text('Set up AI'), findsOneWidget);
-      await tester.tap(find.text('Set up AI'));
-      await tester.pumpAndSettle();
-      expect(find.text('Custom AI model'), findsOneWidget);
+      expect(find.text('Set up AI'), findsNothing);
+      expect(
+        find.textContaining('Sign in to a StudyBuddy account'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('a failed request shows why and can be retried', (
@@ -544,7 +553,8 @@ void main() {
 
     test('a long list of steps is capped', () {
       final steps = [
-        for (var i = 0; i < 30; i++) {'explanation': 's$i', 'expression': 'e$i'},
+        for (var i = 0; i < 30; i++)
+          {'explanation': 's$i', 'expression': 'e$i'},
       ];
       final r = AiSolver.parse(
         'p',
@@ -662,7 +672,9 @@ void main() {
       expect(MathSolver.recentProblems, isEmpty);
       expect(find.widgetWithText(AppRow, '2x + 6 = 14'), findsNothing);
       expect(
-        find.text('Problems you solve will show up here so you can reopen them.'),
+        find.text(
+          'Problems you solve will show up here so you can reopen them.',
+        ),
         findsOneWidget,
       );
     });

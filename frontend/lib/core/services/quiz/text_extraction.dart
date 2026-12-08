@@ -152,7 +152,7 @@ class DocumentTextExtractor {
     if (engine == null) {
       throw const QuizException(
         QuizErrorKind.aiNotConfigured,
-        'Reading text from images needs AI. Add an API key in AI settings, or upload a PDF.',
+        'Reading text from images needs AI, which needs a StudyBuddy account. Upload a PDF instead.',
       );
     }
     final text = await engine.recognize(file);

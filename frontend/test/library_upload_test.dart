@@ -541,7 +541,7 @@ void main() {
       await tester.tap(find.text('Scan'));
       await tester.pump();
       expect(find.text('AI scan is ready'), findsNothing);
-      expect(find.textContaining('Settings › Advanced'), findsOneWidget);
+      expect(find.textContaining('Sign in to your account'), findsOneWidget);
 
       await tester.tap(find.text('Scan a page'));
       await tester.pump();

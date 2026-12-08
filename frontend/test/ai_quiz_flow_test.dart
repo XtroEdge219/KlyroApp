@@ -11,7 +11,8 @@ import 'package:studybuddy/core/services/quiz/quiz_services.dart';
 import 'package:studybuddy/core/services/quiz/quiz_source_file.dart';
 import 'package:studybuddy/core/services/quiz/text_extraction.dart';
 import 'package:studybuddy/core/services/subscription/plan_catalog.dart';
-import 'package:studybuddy/core/services/subscription/subscription_backend.dart' show UploadSpec;
+import 'package:studybuddy/core/services/subscription/subscription_backend.dart'
+    show UploadSpec;
 import 'package:studybuddy/core/services/subscription/subscription_controller.dart';
 import 'package:studybuddy/core/state/app_state.dart';
 import 'package:studybuddy/core/theme/app_theme.dart';
@@ -197,7 +198,9 @@ void main() {
         model: 'm',
       ),
     );
-    expect(find.text('Set up AI'), findsOneWidget);
+    expect(find.text('AI is off'), findsOneWidget);
+    // There is no custom-model setup in the app any more.
+    expect(find.bySemanticsLabel('AI settings'), findsNothing);
   });
 
   testWidgets('picking a file lists it and can be removed', (tester) async {
@@ -389,7 +392,7 @@ void main() {
     expect(find.text('Could not build the quiz'), findsOneWidget);
     expect(find.text('The AI service is busy right now.'), findsOneWidget);
     expect(find.text('Try again'), findsOneWidget);
-    expect(find.text('AI settings'), findsWidgets);
+    expect(find.text('AI settings'), findsNothing);
     expect(find.text('Build without AI'), findsOneWidget);
 
     // Provider recovers → Try again produces the quiz.
@@ -486,25 +489,26 @@ void main() {
   });
 
   group('plan gating', () {
-    testWidgets('Free: Hard is locked behind an upgrade prompt, 10 questions max', (
-      tester,
-    ) async {
-      final h = await _pump(tester, plan: PlanId.free);
-      await _tapText(tester, 'Choose PDF or images');
-      expect(find.text('Hard · Starter'), findsOneWidget);
-      expect(find.text('Free plan'), findsOneWidget);
-      expect(find.textContaining('Between 3 and 10'), findsOneWidget);
+    testWidgets(
+      'Free: Hard is locked behind an upgrade prompt, 10 questions max',
+      (tester) async {
+        final h = await _pump(tester, plan: PlanId.free);
+        await _tapText(tester, 'Choose PDF or images');
+        expect(find.text('Hard · Starter'), findsOneWidget);
+        expect(find.text('Free plan'), findsOneWidget);
+        expect(find.textContaining('Between 3 and 10'), findsOneWidget);
 
-      await _tapText(tester, 'Hard · Starter');
-      expect(find.text('Hard questions are on Starter'), findsOneWidget);
-      await _tapDialog(tester, 'Not now');
-      expect(find.text('Hard questions are on Starter'), findsNothing);
+        await _tapText(tester, 'Hard · Starter');
+        expect(find.text('Hard questions are on Starter'), findsOneWidget);
+        await _tapDialog(tester, 'Not now');
+        expect(find.text('Hard questions are on Starter'), findsNothing);
 
-      // Generating still works at the allowed level and asks for Medium.
-      await _tapText(tester, 'Generate 10 questions');
-      expect(h.generator.requests.single.difficulty, isNot(3));
-      expect(h.generator.requests.single.count, 10);
-    });
+        // Generating still works at the allowed level and asks for Medium.
+        await _tapText(tester, 'Generate 10 questions');
+        expect(h.generator.requests.single.difficulty, isNot(3));
+        expect(h.generator.requests.single.count, 10);
+      },
+    );
 
     testWidgets('upgrade copy uses the plan names the admin set', (
       tester,
@@ -524,7 +528,10 @@ void main() {
       expect(find.text('Hard · Starter'), findsNothing);
       await _tapText(tester, 'Hard · Scholar');
       expect(find.text('Hard questions are on Scholar'), findsOneWidget);
-      expect(find.textContaining('part of Scholar and Genius.'), findsOneWidget);
+      expect(
+        find.textContaining('part of Scholar and Genius.'),
+        findsOneWidget,
+      );
       await _tapDialog(tester, 'Not now');
 
       await _tapText(tester, 'Generate 10 questions');
@@ -532,7 +539,10 @@ void main() {
       await _tapDialog(tester, 'Submit');
       await _tapText(tester, 'Generate new questions');
       expect(find.text('New questions are on Scholar'), findsOneWidget);
-      expect(find.textContaining('part of Scholar and Genius.'), findsOneWidget);
+      expect(
+        find.textContaining('part of Scholar and Genius.'),
+        findsOneWidget,
+      );
       await _tapDialog(tester, 'Not now');
     });
 
@@ -561,7 +571,9 @@ void main() {
       await _tapDialog(tester, 'Not now');
     });
 
-    testWidgets('Free: the fourth quiz of the month is refused', (tester) async {
+    testWidgets('Free: the fourth quiz of the month is refused', (
+      tester,
+    ) async {
       final h = await _pump(tester, plan: PlanId.free);
       final sub = h.state.subscription;
       for (var i = 0; i < 3; i++) {

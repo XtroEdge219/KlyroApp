@@ -24,10 +24,7 @@ Future<T?> pushFullScreen<T>(
   Widget page, {
   bool fullscreenDialog = false,
 }) => Navigator.of(context, rootNavigator: true).push<T>(
-  AppPageRoute<T>(
-    builder: (_) => page,
-    fullscreenDialog: fullscreenDialog,
-  ),
+  AppPageRoute<T>(builder: (_) => page, fullscreenDialog: fullscreenDialog),
 );
 
 // ──────────────────────────── Page scaffolds ────────────────────────────
@@ -1320,6 +1317,32 @@ class _AppTextFieldState extends State<AppTextField> {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// Show/hide eye for a password [AppTextField] (`suffix:`).
+class AppPasswordToggle extends StatelessWidget {
+  final bool obscured;
+  final VoidCallback onTap;
+  const AppPasswordToggle({
+    super.key,
+    required this.obscured,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return CupertinoButton(
+      padding: EdgeInsets.zero,
+      minimumSize: const Size(36, 36),
+      onPressed: onTap,
+      child: Icon(
+        obscured ? CupertinoIcons.eye_slash : CupertinoIcons.eye,
+        size: 20,
+        color: AppColors.textMuted,
+        semanticLabel: obscured ? 'Show password' : 'Hide password',
+      ),
     );
   }
 }

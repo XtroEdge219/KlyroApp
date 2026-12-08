@@ -339,6 +339,28 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
     });
 
+    testWidgets('each change-password field has its own show/hide eye', (tester) async {
+      final (s, _) = await _remoteState(UserRole.student);
+      await pumpApp(tester, const SecurityScreen(), state: s);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Change password').first);
+      await tester.pumpAndSettle();
+
+      bool hidden(int i) =>
+          tester.widget<EditableText>(find.byType(EditableText).at(i)).obscureText;
+      expect(find.bySemanticsLabel('Show password'), findsNWidgets(3));
+      expect([hidden(0), hidden(1), hidden(2)], [true, true, true]);
+
+      await tester.tap(find.bySemanticsLabel('Show password').at(1));
+      await tester.pumpAndSettle();
+      expect([hidden(0), hidden(1), hidden(2)], [true, false, true]);
+      expect(find.bySemanticsLabel('Hide password'), findsOneWidget);
+
+      await tester.tap(find.bySemanticsLabel('Hide password'));
+      await tester.pumpAndSettle();
+      expect(hidden(1), isTrue);
+    });
+
     testWidgets('a Google-only account has no password to change and deletes by email', (tester) async {
       final (s, server) = await _remoteState(UserRole.student, hasPassword: false);
       expect(s.user!.hasPassword, isFalse);

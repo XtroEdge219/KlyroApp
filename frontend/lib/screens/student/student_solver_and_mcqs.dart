@@ -21,7 +21,6 @@ import '../../models/models.dart';
 import '../shared/photo_capture.dart';
 import 'ai_quiz/ai_quiz_setup_screen.dart';
 import 'assigned_tests_screens.dart';
-import 'ai_quiz/ai_settings_sheet.dart';
 import 'student_attempt_review.dart';
 import 'student_tests_and_profile.dart';
 import 'subjects_screen.dart';
@@ -191,18 +190,8 @@ class _SolveProblemInputScreenState extends State<SolveProblemInputScreen> {
     iconColor: AppColors.error,
   );
 
-  Future<void> _offerAiSetup(String why) async {
-    final go = await showAppConfirm(
-      context,
-      title: 'Set up AI first',
-      message: why,
-      confirmLabel: 'AI settings',
-    );
-    if (go && mounted) {
-      await showAiSettingsSheet(context);
-      if (mounted) setState(() {});
-    }
-  }
+  Future<void> _aiUnavailable(String why) =>
+      showAppAlert(context, title: 'AI isn’t available', message: why);
 
   Future<void> _paste() async {
     FocusManager.instance.primaryFocus?.unfocus();
@@ -225,8 +214,8 @@ class _SolveProblemInputScreenState extends State<SolveProblemInputScreen> {
     final services = QuizServicesScope.read(context);
     final client = services.buildAiClient();
     if (client == null) {
-      await _offerAiSetup(
-        'Reading a problem from a photo uses AI. Add an API key in AI settings, then scan again.',
+      await _aiUnavailable(
+        'Reading a problem from a photo uses AI, which needs a StudyBuddy account. Type the problem instead.',
       );
       return;
     }
@@ -853,8 +842,11 @@ class _ProblemSolutionScreenState extends State<ProblemSolutionScreen> {
   Future<void> _askAi() async {
     final client = QuizServicesScope.read(context).buildAiClient();
     if (client == null) {
-      await showAiSettingsSheet(context);
-      if (mounted) setState(() {});
+      await showAppAlert(
+        context,
+        title: 'AI isn’t available',
+        message: 'Solving with AI needs a StudyBuddy account.',
+      );
       return;
     }
     setState(() {
@@ -1015,7 +1007,7 @@ class _ProblemSolutionScreenState extends State<ProblemSolutionScreen> {
       Text(
         ready
             ? 'AI can work through word problems and topics the built-in solver does not know.'
-            : 'Set up AI in settings to solve word problems and other topics.',
+            : 'Sign in to a StudyBuddy account to solve word problems and other topics with AI.',
         style: AppTypography.bodySecondary,
       ),
       if (_aiError != null) ...[
@@ -1027,13 +1019,15 @@ class _ProblemSolutionScreenState extends State<ProblemSolutionScreen> {
           ),
         ),
       ],
-      const SizedBox(height: AppSpacing.md),
-      AppButton(
-        label: ready ? 'Solve with AI' : 'Set up AI',
-        icon: CupertinoIcons.sparkles,
-        loading: _aiBusy,
-        onPressed: _aiBusy ? null : _askAi,
-      ),
+      if (ready) ...[
+        const SizedBox(height: AppSpacing.md),
+        AppButton(
+          label: 'Solve with AI',
+          icon: CupertinoIcons.sparkles,
+          loading: _aiBusy,
+          onPressed: _aiBusy ? null : _askAi,
+        ),
+      ],
     ];
   }
 

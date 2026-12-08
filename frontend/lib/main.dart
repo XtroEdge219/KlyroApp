@@ -43,9 +43,10 @@ class _StudyBuddyAppState extends State<StudyBuddyApp>
     with WidgetsBindingObserver {
   static const _appearanceKey = 'appearance_v1';
   late final AppState _state;
+  // AI always goes through the built-in model; the app has no custom-model UI.
   late final QuizServices _quizServices = QuizServices(
     api: widget.api,
-    customAllowed: () => _state.showCustomAi,
+    customAllowed: () => false,
   );
   late final ReminderScheduler _reminders = ReminderScheduler(_state);
 
@@ -151,7 +152,6 @@ class _StudyBuddyAppState extends State<StudyBuddyApp>
     AppColors.dark = _wantsDark();
     _restoreAppearance();
     _restoreAutoQuiz();
-    _quizServices.aiSettings.load();
     // Dev deep link for web: `/?step=main&role=teacher` skips onboarding.
     final params = Uri.base.queryParameters;
     if (api == null) {

@@ -127,7 +127,6 @@ class AuthScaffold extends StatelessWidget {
   }
 }
 
-
 /// Centred, tappable text link used under the form card.
 class _AuthLink extends StatelessWidget {
   final String lead;
@@ -179,27 +178,6 @@ class _FieldIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       Icon(icon, size: 18, color: AppColors.textMuted);
-}
-
-class _EyeButton extends StatelessWidget {
-  final bool obscured;
-  final VoidCallback onTap;
-  const _EyeButton({required this.obscured, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return CupertinoButton(
-      padding: EdgeInsets.zero,
-      minimumSize: const Size(36, 36),
-      onPressed: onTap,
-      child: Icon(
-        obscured ? CupertinoIcons.eye_slash : CupertinoIcons.eye,
-        size: 20,
-        color: AppColors.textMuted,
-        semanticLabel: obscured ? 'Show password' : 'Hide password',
-      ),
-    );
-  }
 }
 
 class _OrDivider extends StatelessWidget {
@@ -927,7 +905,7 @@ class _SignInScreenState extends State<SignInScreen> {
                 errorText: _passwordError,
                 textInputAction: TextInputAction.done,
                 prefix: const _FieldIcon(CupertinoIcons.lock),
-                suffix: _EyeButton(
+                suffix: AppPasswordToggle(
                   obscured: _obscure,
                   onTap: () => setState(() => _obscure = !_obscure),
                 ),
@@ -1148,7 +1126,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                 errorText: _passwordError,
                 textInputAction: TextInputAction.next,
                 prefix: const _FieldIcon(CupertinoIcons.lock),
-                suffix: _EyeButton(
+                suffix: AppPasswordToggle(
                   obscured: _obscure,
                   onTap: () => setState(() => _obscure = !_obscure),
                 ),
@@ -1799,7 +1777,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
           textInputAction: TextInputAction.next,
           autofocus: true,
           prefix: const _FieldIcon(CupertinoIcons.lock),
-          suffix: _EyeButton(
+          suffix: AppPasswordToggle(
             obscured: _obscure,
             onTap: () => setState(() => _obscure = !_obscure),
           ),

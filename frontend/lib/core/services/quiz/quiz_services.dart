@@ -76,7 +76,7 @@ class QuizServices {
        httpClient = httpClient ?? http.Client.new;
 
   /// True when AI goes through the app's own server: signed in, and the user
-  /// has not switched to their own model (Settings › Advanced).
+  /// has not switched to their own model (only possible when [customAllowed]).
   bool get usesBuiltIn =>
       hasAccount && !(aiSettings.useCustom && customAllowed());
 

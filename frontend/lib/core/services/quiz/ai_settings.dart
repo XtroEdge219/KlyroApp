@@ -109,7 +109,7 @@ class AiSettingsController extends ChangeNotifier {
 
   bool _useCustom = false;
 
-  /// True when the user chose their own provider (Settings › Advanced). Off by
+  /// True when an own provider was chosen (older builds; tests). Off by
   /// default: signed-in accounts use the app's built-in AI.
   bool get useCustom => _useCustom;
 

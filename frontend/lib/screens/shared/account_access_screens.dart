@@ -584,6 +584,9 @@ class _ChangePasswordFormState extends State<_ChangePasswordForm> {
   final _next = TextEditingController();
   final _confirm = TextEditingController();
   bool _busy = false;
+  bool _hideCurrent = true;
+  bool _hideNext = true;
+  bool _hideConfirm = true;
   String? _currentError;
   String? _nextError;
   String? _confirmError;
@@ -636,25 +639,37 @@ class _ChangePasswordFormState extends State<_ChangePasswordForm> {
           AppTextField(
             label: 'Current password',
             controller: _current,
-            obscure: true,
+            obscure: _hideCurrent,
             errorText: _currentError,
             textInputAction: TextInputAction.next,
+            suffix: AppPasswordToggle(
+              obscured: _hideCurrent,
+              onTap: () => setState(() => _hideCurrent = !_hideCurrent),
+            ),
           ),
           const SizedBox(height: AppSpacing.md),
           AppTextField(
             label: 'New password',
             controller: _next,
-            obscure: true,
+            obscure: _hideNext,
             errorText: _nextError,
             helperText: 'At least 8 characters',
             textInputAction: TextInputAction.next,
+            suffix: AppPasswordToggle(
+              obscured: _hideNext,
+              onTap: () => setState(() => _hideNext = !_hideNext),
+            ),
           ),
           const SizedBox(height: AppSpacing.md),
           AppTextField(
             label: 'Confirm new password',
             controller: _confirm,
-            obscure: true,
+            obscure: _hideConfirm,
             errorText: _confirmError,
+            suffix: AppPasswordToggle(
+              obscured: _hideConfirm,
+              onTap: () => setState(() => _hideConfirm = !_hideConfirm),
+            ),
             textInputAction: TextInputAction.done,
             onSubmitted: (_) => _save(),
           ),

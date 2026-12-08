@@ -10,7 +10,6 @@ import '../../shared/subscription_screens.dart';
 import 'ai_quiz_generating_screen.dart';
 import 'ai_quiz_library_screen.dart';
 import 'ai_quiz_widgets.dart';
-import 'ai_settings_sheet.dart';
 
 /// Upload PDFs or images, choose how many questions and how hard, then build
 /// a quiz from them.
@@ -137,10 +136,6 @@ class _AiQuizSetupScreenState extends State<AiQuizSetupScreen> {
             model: services.usesBuiltIn
                 ? 'StudyBuddy AI'
                 : services.aiSettings.value.model,
-            // The built-in AI needs nothing from the user.
-            onTap: services.usesBuiltIn
-                ? null
-                : () => showAiSettingsSheet(context),
           ),
         ),
         const SizedBox(height: AppSpacing.standard),
@@ -312,18 +307,13 @@ class _PlanCard extends StatelessWidget {
 class _AiStatusCard extends StatelessWidget {
   final bool configured;
   final String model;
-  final VoidCallback? onTap;
 
-  const _AiStatusCard({
-    required this.configured,
-    required this.model,
-    required this.onTap,
-  });
+  const _AiStatusCard({required this.configured, required this.model});
 
   @override
   Widget build(BuildContext context) {
-    return AppTap(
-      onTap: onTap,
+    return Semantics(
+      container: true,
       child: QuizGlassCard(
         padding: const EdgeInsets.all(AppSpacing.md),
         child: Row(
@@ -340,12 +330,12 @@ class _AiStatusCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    configured ? 'AI is ready' : 'Set up AI',
+                    configured ? 'AI is ready' : 'AI is off',
                     style: AppTypography.headline,
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    configured ? model : 'Add an API key to read images and write better questions. PDFs still work without it.',
+                    configured ? model : 'Sign in to a StudyBuddy account to read images and write better questions. PDFs still work without it.',
                     style: AppTypography.bodySecondary,
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
@@ -353,15 +343,6 @@ class _AiStatusCard extends StatelessWidget {
                 ],
               ),
             ),
-            if (onTap != null) ...[
-              const SizedBox(width: AppSpacing.sm),
-              Icon(
-                CupertinoIcons.slider_horizontal_3,
-                size: 20,
-                color: AppColors.textSecondary,
-                semanticLabel: 'AI settings',
-              ),
-            ],
           ],
         ),
       ),

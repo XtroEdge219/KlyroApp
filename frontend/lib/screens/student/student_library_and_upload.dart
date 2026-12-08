@@ -1098,7 +1098,7 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
   bool _aiReady(QuizServices services) => services.aiReady;
 
   static const _aiSetupHint =
-      'AI scan isn’t available. Add your own model in Settings › Advanced.';
+      'AI scan isn’t available. Sign in to your account and try again.';
 
   String get _owner => AppScope.read(context).profile.email;
 

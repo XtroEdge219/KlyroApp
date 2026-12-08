@@ -119,8 +119,7 @@ class _AiQuizFromMaterialScreenState extends State<AiQuizFromMaterialScreen> {
         if (_enoughText && !aiOk) ...[
           const SizedBox(height: AppSpacing.md),
           Text(
-            'AI isn’t available right now. Sign in to your account, or add '
-            'your own model in Settings › Advanced.',
+            'AI isn’t available right now. Sign in to your account and try again.',
             style: AppTypography.bodySecondary,
           ),
         ],

@@ -17,17 +17,14 @@ extract text (PDF text layer via Syncfusion; images via vision-model OCR) → ge
   chat-completions: `callProvider` (`backend/src/lib/aiProvider.js`) sends xtroedge.com hosts to `/messages` (`x-api-key`) and converts
   the reply back to a chat-completions body. Never send `temperature` there (400 "deprecated"). Text, JSON and vision verified live.
   Test: `backend/test/ai-provider.test.js` (no DB; `node --test test/ai-provider.test.js`).
-- Custom model (BYOK) is opt-in: Profile › Settings › Advanced › "Custom AI model" (`CustomAiRow`, `ai_settings_sheet.dart`;
-  `AiSettingsController.useCustom`, key `ai_use_custom`). Gemini / OpenAI / Local presets, any OpenAI-compatible base URL, key stored
-  on-device. Offline demo (no account) shows the fields directly. Older saved keys migrate to custom = on. Student settings only.
-- **Custom AI is admin-only** (2026-12-08): server allows it for emails in `CUSTOM_AI_EMAILS` or an active `admins` row with the same email
-  (`backend/src/lib/aiAccess.js`); everyone else gets 403 `forbidden` on `/api/me/custom-ai` (GET/PUT/DELETE, `/test`; key AES-GCM in `user_ai_settings`),
-  and `/api/ai/chat` uses that stored model for admins. `/api/bootstrap` and `/api/me` return `capabilities.customAi` → `AppState.canUseCustomAi`.
-  Client: `AppState.showCustomAi` (= no server, i.e. offline demo, or authorized) hides the Advanced section, `CustomAiRow` and `showAiSettingsSheet`
-  (toast instead), and `QuizServices(customAllowed:)` ignores an old on-device `ai_use_custom` switch so regular accounts always use the built-in AI.
-  The client sheet still saves admins' settings on-device (it does not call `/api/me/custom-ai` yet). Tests: `test/custom_ai_settings_test.dart`
-  ("admin only"), `backend/test/custom-ai.test.js`.
-- The Developer section (screen catalog) is removed from the student and teacher profiles.
+- **No custom AI in the app** (removed 2026-12-08, user's decision): no Settings › Advanced section, no "Custom AI model" row/sheet
+  (`ai_settings_sheet.dart`, `CustomAiRow`, `showAiSettingsSheet`, `AppState.showCustomAi/canUseCustomAi` and their test are deleted), no
+  "AI settings" / "Set up AI" buttons. `main.dart` passes `QuizServices(customAllowed: () => false)` and no longer calls `aiSettings.load()`, so
+  old on-device keys are ignored. Without an account (offline demo) AI is simply off: copy says "Sign in to a StudyBuddy account…" and PDFs
+  use the offline generator. `AiSettingsController`/`AiSettings` remain only as the service-level hook tests use to inject a fake AI.
+  Server side is unchanged: `/api/me/custom-ai` is admin-only (`CUSTOM_AI_EMAILS` or an active `admins` row, `backend/src/lib/aiAccess.js`;
+  `backend/test/custom-ai.test.js`) and `/api/ai/chat` uses an admin's stored model; `capabilities.customAi` is still sent but the app ignores it.
+- Screen catalog: the Developer section is gone from the profiles and `lib/screens/catalog/screen_catalog_page.dart` is deleted.
 - DI: `QuizServicesScope` (above `CupertinoApp`). Tests inject a fake picker and `pipelineOverride`.
 - Saved quizzes: `AppState.savedQuizzes`, key `saved_quizzes_v1`.
 - Limits: PDF 20 MB, image 10 MB, 5 files; pdf/png/jpg/jpeg/webp (HEIC rejected). 28k chars sent to the model.
@@ -63,8 +60,10 @@ Next.js 16 (App Router route handlers, plain JavaScript) + Neon Postgres API, mi
 - Dev mode (no SMTP): register/forgot responses carry `devCode`; the verify screen shows it.
 - 2026-12-08 "Please wait 9s before requesting another code" on sign-up: the live Vercel backend has **no SMTP_*** set, so every
   register made a code, then 503'd on sending; the retry hit the 30 s cooldown. Fixed in code (`assertMailAvailable` before saving,
-  failed sends `discardOtp`, register/forgot `reuseRecent` → `alreadySent`; test `backend/test/otp-delivery.test.js`, no DB), but email
-  sign-up only works once SMTP_HOST/PORT/USER/PASS + MAIL_FROM are set on the Vercel `klyro-app` project and it is redeployed.
+  failed sends `discardOtp`, register/forgot `reuseRecent` → `alreadySent`; test `backend/test/otp-delivery.test.js`, no DB).
+  SMTP is now Gmail (App Password "StudyBuddy" on the account's Gmail, `smtp.gmail.com:587`), set in `backend/.env` and on Vercel `klyro-app`
+  Production (sensitive vars); redeployed and verified live (register → 201 + email, repeat → `alreadySent`). Gmail limit ≈ 500 mails/day;
+  `MAIL_FROM` must be that same Gmail. Env var changes on Vercel only apply after a redeploy (`vercel redeploy <prod url> --target production`).
 - A `Stack` in `main.dart` builder must be `StackFit.expand` (all-positioned stacks collapse to 0 height).
 
 ## Authorization (server accounts)
@@ -132,9 +131,9 @@ user-safe). Title/subject autofill until the user edits them (`StudyAi.guessSubj
   answer from it (`StudyAi.bestPassages`, page citations). Older docs without content fall back to the topic-based answers.
 - Limits: `maxLibraryDocs` 10/100/300 (plans.json ↔ plan_catalog.dart; server `assertCanAddDoc` returns 402 `plan_limit`); files per add
   = plan `maxFiles` capped by `AppState.libraryRoom`. Duplicate check: `AppState.findDuplicateDoc` (title or identical text) → "Add anyway".
-- Link fetch fails on Flutter web (CORS) — shows an honest message; works on mobile. Image OCR needs the AI key (AI settings).
+- Link fetch fails on Flutter web (CORS) — shows an honest message; works on mobile. Image OCR needs the built-in AI (a signed-in account).
 - 4th source **Scan**: `ScanCamera` (`core/services/library/scan_camera.dart`, `image_picker`; `QuizServices.camera`, swappable in tests)
-  takes up to 10 pages, each read by vision OCR (uses the built-in AI; shows "AI scan is ready", never opens a setup popup — when no AI is available it toasts a pointer to Settings › Advanced), merged into ONE item by `MaterialIngestor.fromScans`.
+  takes up to 10 pages, each read by vision OCR (uses the built-in AI; shows "AI scan is ready", never opens a setup popup — when no AI is available it toasts "Sign in to your account and try again"), merged into ONE item by `MaterialIngestor.fromScans`.
   iOS needs `NSCameraUsageDescription` / `NSPhotoLibraryUsageDescription` (set in `ios/Runner/Info.plist`). Web falls back to a photo chooser.
   - "Back to Home after taking a photo" bug = Android killing the app while the camera is in front (process death), so it restarted at Home. Fix:
     `ScanSessionStore` (`scan_session.dart`) writes a capture marker before the camera opens and a draft of confirmed pages; `ScanCamera.recoverLost`
@@ -168,7 +167,7 @@ user-safe). Title/subject autofill until the user edits them (`StudyAi.guessSubj
   a labelled "Scan photo" pill, history (empty state card "No solved problems yet" with the `HistoryArt` notebook illustration, `lib/core/widgets/history_art.dart`;
   `AppEmptyState` takes `art:` instead of `icon:`). A white ← Back (`GlassBackButton(icon:, color:)`) returns to Home via `TabNav` and only shows inside the tab shell.
   Scan action sheet: "Take photo", "Choose from photos", "Choose file" via `captureEditedPhoto` (`lib/screens/shared/photo_capture.dart`) → straightens and crops in `ScanReviewScreen` → downscaled with `shrinkForAi` (keeps JPEGs under the 4.5 MB Vercel limit) → `AiSolver.transcribe`
-  (vision model via `QuizServices.buildAiClient()`; null when AI is not configured → "Set up AI first" prompt). PDFs are refused.
+  (vision model via `QuizServices.buildAiClient()`; null when there is no AI, i.e. no account → "AI isn’t available" alert; "Solve with AI" is then hidden). PDFs are refused.
 - History: `MathSolver.recentProblems`, persisted under `solver_history_v1` (max 20, `loadHistory/forget/clearHistory`).
 - Unsupported problems get "Solve with AI" (`AiSolver.solve` → JSON → `SolveResult(byAi: true)`). AI results are labelled, cannot be
   auto-checked (no "Check my answer", no "Practice similar") and are not added to history. Key is on-device like the quiz AI.
@@ -380,7 +379,6 @@ blockers are done (sections above). Remaining, from reading the code:
 - Revoke Apple tokens on account deletion (App Store guideline) — needs the .p8 secret.
 - Verify on real devices: local notifications (Android gradle changes, iOS permission), StoreKit sandbox, Apple/Google sign-in.
 - `/api/ai/chat` per-minute limiter is in-memory (resets on restart, not shared across instances); the daily quota is in Postgres.
-- The user's own AI key (custom model) is kept in `shared_preferences` (the sheet says "Stored on this device only"); proxy or secure-storage it for production.
 - Real crash reporting dashboard/alerting (Sentry/Crashlytics) instead of just the `client_errors` table.
 - Big files: `app_state.dart` and screen files of 1.7–2.7k lines (`student_tests_and_profile.dart` holds mock test + flashcards + profile + history). Split by feature.
 - Accessibility: Semantics added to the shared tap wrapper and the flashcard flip; still audit tap targets (≥44 px), focus order, 200% text scaling, reduced motion per screen.

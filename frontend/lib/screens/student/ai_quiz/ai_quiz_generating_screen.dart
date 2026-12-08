@@ -16,7 +16,6 @@ import '../../../core/widgets/app_loader.dart';
 import '../../shared/subscription_screens.dart';
 import 'ai_quiz_play_screen.dart';
 import 'ai_quiz_widgets.dart';
-import 'ai_settings_sheet.dart';
 
 /// What to build a quiz from: freshly picked files, or text kept from an
 /// earlier run (regenerating).
@@ -249,16 +248,6 @@ class _AiQuizGeneratingScreenState extends State<AiQuizGeneratingScreen> {
         e.kind == QuizErrorKind.generationFailed;
   }
 
-  bool get _needsAiSettings {
-    final e = _error;
-    // The built-in AI has nothing for the user to configure.
-    if (QuizServicesScope.read(context).usesBuiltIn) return false;
-    return e != null &&
-        (e.kind == QuizErrorKind.aiNotConfigured ||
-            e.kind == QuizErrorKind.aiFailed ||
-            e.kind == QuizErrorKind.ocrFailed);
-  }
-
   @override
   Widget build(BuildContext context) {
     return PopScope(
@@ -395,20 +384,6 @@ class _AiQuizGeneratingScreenState extends State<AiQuizGeneratingScreen> {
               label: 'Try again',
               icon: CupertinoIcons.arrow_clockwise,
               onPressed: () => _run(offline: _offlineAttempt),
-            ),
-            const SizedBox(height: AppSpacing.md),
-          ],
-          if (_needsAiSettings) ...[
-            AppButton(
-              label: 'AI settings',
-              icon: CupertinoIcons.slider_horizontal_3,
-              style: e.retryable
-                  ? AppButtonStyle.outline
-                  : AppButtonStyle.filled,
-              onPressed: () async {
-                await showAiSettingsSheet(context);
-                if (mounted) _run();
-              },
             ),
             const SizedBox(height: AppSpacing.md),
           ],
