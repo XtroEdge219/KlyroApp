@@ -91,7 +91,7 @@ class _AiQuizPlayScreenState extends State<AiQuizPlayScreen> {
     setState(() => _hintLoading = i);
     final hint = await QuizHints.forQuestion(
       _qs[i],
-      ai: QuizServices.read(context).buildAiClient(),
+      ai: QuizServicesScope.read(context).buildAiClient(),
     );
     if (!mounted) return;
     setState(() {
@@ -192,12 +192,21 @@ class _AiQuizPlayScreenState extends State<AiQuizPlayScreen> {
         if (!didPop) _confirmExit();
       },
       child: AppFlowPage(
-        titleWidget: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('Question ${_index + 1} of $total'),
-            _ElapsedClock(clock: _clock),
-          ],
+        // Two lines in a 44 pt bar: tight line heights, and scale down
+        // rather than overflow at large text sizes.
+        titleWidget: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Question ${_index + 1} of $total',
+                style: const TextStyle(fontSize: 16, height: 1.2),
+              ),
+              const SizedBox(height: 1),
+              _ElapsedClock(clock: _clock),
+            ],
+          ),
         ),
         showBackButton: false,
         leading: AppNavIconButton(
@@ -324,28 +333,44 @@ class _AiQuizPlayScreenState extends State<AiQuizPlayScreen> {
                       ),
                       const SizedBox(height: AppSpacing.md),
                     ],
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Wrap(
-                            spacing: AppSpacing.xs,
-                            runSpacing: AppSpacing.xs,
+                    LayoutBuilder(
+                      builder: (context, box) {
+                        final pills = Wrap(
+                          spacing: AppSpacing.xs,
+                          runSpacing: AppSpacing.xs,
+                          children: [
+                            AppPill(q.topic, tone: AppTone.success),
+                            AppPill(
+                              difficultyName(q.difficulty),
+                              tone: difficultyTone(q.difficulty),
+                            ),
+                          ],
+                        );
+                        if (hint != null) return pills;
+                        final button = _HintButton(
+                          loading: _hintLoading == _index,
+                          onTap: _hintLoading == null ? _askHint : null,
+                        );
+                        // Small phones: the button goes under the pills so
+                        // the topic keeps its full width.
+                        if (box.maxWidth < 340) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              AppPill(q.topic, tone: AppTone.success),
-                              AppPill(
-                                difficultyName(q.difficulty),
-                                tone: difficultyTone(q.difficulty),
-                              ),
+                              pills,
+                              const SizedBox(height: AppSpacing.xs),
+                              button,
                             ],
-                          ),
-                        ),
-                        if (hint == null)
-                          _HintButton(
-                            loading: _hintLoading == _index,
-                            onTap: _hintLoading == null ? _askHint : null,
-                          ),
-                      ],
+                          );
+                        }
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: pills),
+                            button,
+                          ],
+                        );
+                      },
                     ),
                     const SizedBox(height: AppSpacing.md),
                     Text(q.text, style: AppTypography.title3),
@@ -425,6 +450,7 @@ class _ElapsedClockState extends State<_ElapsedClock> {
             text,
             style: AppTypography.caption.copyWith(
               color: AppColors.textSecondary,
+              height: 1.2,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
@@ -582,7 +608,7 @@ class _QuestionDot extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 3),
             // Status under the number: amber = marked for review, green = answered.
             Container(
               width: 5,

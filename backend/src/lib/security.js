@@ -159,15 +159,22 @@ const codeHash = (userId, purpose, code) =>
 
 const RESEND_COOLDOWN_SECONDS = 30;
 
-/** Creates a fresh 6-digit code, replacing older ones. Returns the plain code. */
-export async function createOtp(userId, purpose) {
+/**
+ * Creates a fresh 6-digit code, replacing older ones. Returns the plain code.
+ * Within the resend cooldown it throws 429, or with [reuseRecent] returns null when the code
+ * sent moments ago is still usable (a second tap on "Create account" shouldn't fail).
+ */
+export async function createOtp(userId, purpose, { reuseRecent = false } = {}) {
   const { rows } = await query(
-    `SELECT extract(epoch FROM now() - max(created_at)) AS age
-       FROM otp_codes WHERE user_id = $1 AND purpose = $2`,
-    [userId, purpose],
+    `SELECT extract(epoch FROM now() - created_at) AS age,
+            expires_at > now() AND attempts < $3 AS usable
+       FROM otp_codes WHERE user_id = $1 AND purpose = $2
+      ORDER BY created_at DESC LIMIT 1`,
+    [userId, purpose, config.otpMaxAttempts],
   );
   const age = rows[0]?.age;
   if (age !== null && age !== undefined && Number(age) < RESEND_COOLDOWN_SECONDS) {
+    if (reuseRecent && rows[0].usable) return null;
     const wait = Math.ceil(RESEND_COOLDOWN_SECONDS - Number(age));
     throw new HttpError(429, `Please wait ${wait}s before requesting another code.`, 'too_many_requests');
   }
@@ -180,6 +187,10 @@ export async function createOtp(userId, purpose) {
   );
   return code;
 }
+
+/** Drops a code that could not be delivered, so it doesn't hold up the next request. */
+export const discardOtp = (userId, purpose) =>
+  query('DELETE FROM otp_codes WHERE user_id = $1 AND purpose = $2', [userId, purpose]);
 
 /** Returns true when [code] matches; burns an attempt otherwise. */
 export async function checkOtp(userId, purpose, code) {

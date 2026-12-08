@@ -44,7 +44,8 @@ class QuizHints {
     if (wrong.isEmpty) {
       return const QuizHint('Read each option carefully against the question.');
     }
-    final pick = wrong[q.id.hashCode.abs() % wrong.length];
+    final seed = q.id.codeUnits.fold<int>(0, (a, c) => a + c);
+    final pick = wrong[seed % wrong.length];
     final letter = pick < _letters.length ? _letters[pick] : '${pick + 1}';
     return QuizHint('It isn’t $letter: “${q.options[pick]}”.', ruledOut: pick);
   }

@@ -20,6 +20,17 @@ export const mailConfigured = Boolean(transport);
  */
 export const exposeDevCodes = !config.isProd && !transport;
 
+/** Throws 503 when codes can't reach anyone (production without SMTP). Call before saving anything. */
+export function assertMailAvailable() {
+  if (!transport && config.isProd) {
+    throw new HttpError(
+      503,
+      'We can’t send verification emails right now. Continue with Google or Apple, or try again later.',
+      'mail_unavailable',
+    );
+  }
+}
+
 export async function sendCodeEmail(to, { code, purpose }) {
   const verify = purpose === 'verify_email';
   const subject = verify ? 'Verify your StudyBuddy email' : 'Reset your StudyBuddy password';
@@ -28,14 +39,17 @@ export async function sendCodeEmail(to, { code, purpose }) {
     : 'Use this code to reset your password';
   const text = `${intro}:\n\n    ${code}\n\nIt expires in ${config.otpTtlMinutes} minutes. If you didn't ask for this, you can ignore this email.`;
 
+  assertMailAvailable();
   if (!transport) {
-    if (config.isProd) {
-      throw new HttpError(503, 'Email delivery is not configured.', 'mail_unavailable');
-    }
     console.log(`[mail] (SMTP not configured) ${subject} → ${to}: ${code}`);
     return;
   }
-  await transport.sendMail({ from: config.mailFrom, to, subject, text });
+  try {
+    await transport.sendMail({ from: config.mailFrom, to, subject, text });
+  } catch (e) {
+    console.error('[mail] sending the code failed:', e?.message ?? e);
+    throw new HttpError(502, 'We couldn’t send the email just now. Try again in a minute.', 'mail_failed');
+  }
 }
 
 /** Invitation from an admin. The recipient signs up in the app with this address. Returns true when sent. */

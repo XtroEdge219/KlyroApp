@@ -20,7 +20,7 @@ npm test                 # integration tests against TEST_DATABASE_URL (refuses 
 | `DATABASE_URL` | Postgres connection string (Neon pooled URL works). |
 | `JWT_SECRET` | 32+ random chars; signs access tokens. |
 | `CORS_ORIGINS` | Comma-separated web origins, or `*`. Lock this down in production. |
-| `SMTP_*`, `MAIL_FROM` | Optional. Without SMTP, codes are logged and returned as `devCode` (never in production — production without SMTP answers 503). |
+| `SMTP_*`, `MAIL_FROM` | Optional. Without SMTP, codes are logged and returned as `devCode` (never in production — production without SMTP answers 503 `mail_unavailable` before saving anything; a failed send discards the code, 502 `mail_failed`). Register/forgot repeated within the 30 s resend cooldown keep the code already sent (`alreadySent: true`) instead of 429. |
 | `NODE_ENV` | `production` disables `devCode` and requires SMTP. |
 
 `.env` is gitignored. Never commit it.

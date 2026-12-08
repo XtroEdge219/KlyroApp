@@ -1,6 +1,7 @@
 import { authLimit, deliverCode } from '@/lib/authFlow.js';
 import { query } from '@/lib/db.js';
 import { cleanEmail, cleanPassword, cleanText, HttpError } from '@/lib/http.js';
+import { assertMailAvailable } from '@/lib/mailer.js';
 import { json, route } from '@/lib/route.js';
 import { hashPassword } from '@/lib/security.js';
 import { cleanRole, findByEmail } from '@/lib/users.js';
@@ -18,6 +19,7 @@ export const POST = route({ auth: false, limits: [authLimit] }, async ({ body })
   if (existing?.email_verified) {
     throw new HttpError(409, 'An account with this email already exists. Sign in instead.', 'email_taken');
   }
+  assertMailAvailable();
 
   const passwordHash = await hashPassword(password);
   let user;
@@ -36,6 +38,7 @@ export const POST = route({ auth: false, limits: [authLimit] }, async ({ body })
     );
     user = rows[0];
   }
-  const extra = await deliverCode(user, 'verify_email');
+  // A repeated tap (or coming back from the code screen) keeps the code that was just sent.
+  const extra = await deliverCode(user, 'verify_email', { reuseRecent: true });
   return json({ email, ...extra }, 201);
 });

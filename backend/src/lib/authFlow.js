@@ -1,8 +1,8 @@
 import { config } from './config.js';
 import { query } from './db.js';
 import { cleanText, HttpError, suspended, unauthorized } from './http.js';
-import { exposeDevCodes, sendCodeEmail } from './mailer.js';
-import { createOtp, issueSession } from './security.js';
+import { assertMailAvailable, exposeDevCodes, sendCodeEmail } from './mailer.js';
+import { createOtp, discardOtp, issueSession } from './security.js';
 import { cleanRole, findByAppleSub, findByEmail, findByGoogleSub, publicUser } from './users.js';
 
 // Logic shared by the /api/auth routes: code delivery, session creation, social sign-in.
@@ -18,10 +18,21 @@ export const authLimit = {
   message: 'Too many attempts. Try again in a few minutes.',
 };
 
-/** Creates and emails a code; returns `{ devCode }` only when running locally without SMTP. */
-export async function deliverCode(user, purpose) {
-  const code = await createOtp(user.id, purpose);
-  await sendCodeEmail(user.email, { code, purpose });
+/**
+ * Creates and emails a code; returns `{ devCode }` only when running locally without SMTP.
+ * With [reuseRecent], a code sent within the cooldown is kept instead (`{ alreadySent: true }`).
+ * A code that fails to send is discarded, so retrying isn't blocked by the cooldown.
+ */
+export async function deliverCode(user, purpose, { reuseRecent = false } = {}) {
+  assertMailAvailable();
+  const code = await createOtp(user.id, purpose, { reuseRecent });
+  if (code === null) return { alreadySent: true };
+  try {
+    await sendCodeEmail(user.email, { code, purpose });
+  } catch (e) {
+    await discardOtp(user.id, purpose).catch(() => {});
+    throw e;
+  }
   return exposeDevCodes ? { devCode: code } : {};
 }
 

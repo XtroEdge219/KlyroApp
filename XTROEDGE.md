@@ -61,6 +61,10 @@ Next.js 16 (App Router route handlers, plain JavaScript) + Neon Postgres API, mi
 - `AppState` mutations mirror to the server through an ordered fire-and-forget queue (`_sync`, retries, `syncError` → red banner).
   Client generates ids (`newId`); server upserts with `PUT /api/<resource>/:id`. Sign-in loads `/api/bootstrap`.
 - Dev mode (no SMTP): register/forgot responses carry `devCode`; the verify screen shows it.
+- 2026-12-08 "Please wait 9s before requesting another code" on sign-up: the live Vercel backend has **no SMTP_*** set, so every
+  register made a code, then 503'd on sending; the retry hit the 30 s cooldown. Fixed in code (`assertMailAvailable` before saving,
+  failed sends `discardOtp`, register/forgot `reuseRecent` → `alreadySent`; test `backend/test/otp-delivery.test.js`, no DB), but email
+  sign-up only works once SMTP_HOST/PORT/USER/PASS + MAIL_FROM are set on the Vercel `klyro-app` project and it is redeployed.
 - A `Stack` in `main.dart` builder must be `StackFit.expand` (all-positioned stacks collapse to 0 height).
 
 ## Authorization (server accounts)
