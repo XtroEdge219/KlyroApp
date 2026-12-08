@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:studybuddy/core/navigation/tab_scaffolds.dart';
 import 'package:studybuddy/core/services/speech_service.dart';
 import 'package:studybuddy/core/state/app_state.dart';
 import 'package:studybuddy/core/theme/app_theme.dart';
@@ -106,6 +107,34 @@ Future<void> _scrollTo(WidgetTester tester, Finder f) async {
 
 void main() {
   _marksTests();
+
+  testWidgets('Mock test and Instructions cover the tab bar', (tester) async {
+    await pumpApp(tester, const StudentMainTabScaffold());
+    await tester.pumpAndSettle();
+    expect(find.byType(GlassTabBar), findsOneWidget);
+
+    final action = find.text('Take a test');
+    await tester.ensureVisible(action);
+    await tester.pumpAndSettle();
+    await tester.tap(action);
+    await _settle(tester);
+    expect(find.byType(CreateTestScreen), findsOneWidget);
+    expect(find.byType(GlassTabBar), findsNothing);
+
+    await tester.tap(find.text('Continue'));
+    await _settle(tester);
+    expect(find.byType(TestInstructionsScreen), findsOneWidget);
+    expect(find.byType(GlassTabBar), findsNothing);
+
+    // Back out of both: the tabs return.
+    await tester.tap(find.text('Go Back'));
+    await _settle(tester);
+    Navigator.of(tester.element(find.byType(CreateTestScreen))).pop();
+    await _settle(tester);
+    expect(find.byType(CreateTestScreen), findsNothing);
+    expect(find.byType(GlassTabBar), findsOneWidget);
+  });
+
   group('Instructions', () {
     const config = TestConfig(
       subject: 'Biology',
@@ -964,7 +993,7 @@ void main() {
 
       await tester.tap(find.text('Version'));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.textContaining('1.4.0 (demo build)'), findsOneWidget);
+      expect(find.textContaining('1.4.2 (demo build)'), findsOneWidget);
       await _drainToast(tester);
 
       expect(find.text('Developer'), findsNothing);

@@ -20,6 +20,8 @@ class AiVisionOcrEngine implements OcrEngine {
       'Transcribe all the text in this image exactly as written, in reading '
       'order. Keep headings, lists, formulas and table rows on separate lines. '
       'Do not describe the image, do not summarise and do not add commentary. '
+      'If it is a screenshot, skip the phone or app interface around the '
+      'content (status bar, clock, battery, buttons, tab bars). '
       'If the image contains no readable text, reply with exactly: NO_TEXT';
 
   @override

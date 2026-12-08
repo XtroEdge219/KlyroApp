@@ -6,6 +6,7 @@ import 'package:studybuddy/core/navigation/tab_scaffolds.dart';
 import 'package:studybuddy/core/state/app_state.dart';
 import 'package:studybuddy/main.dart';
 import 'package:studybuddy/models/models.dart';
+import 'package:studybuddy/screens/onboarding/onboarding_screens.dart';
 
 import 'test_helpers.dart';
 
@@ -20,10 +21,46 @@ void main() {
 
     await tester.pumpWidget(const StudyBuddyApp());
     expect(find.text('StudyBuddy'), findsWidgets);
+    expect(find.byType(SplashScreen), findsOneWidget);
 
-    await tester.pump(const Duration(seconds: 5));
+    // Logo and name only, for the full five seconds.
+    await tester.pump(const Duration(milliseconds: 4800));
+    expect(find.byType(SplashScreen), findsOneWidget);
+    expect(find.text('Get started'), findsNothing);
+
     await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(SplashScreen), findsNothing);
     expect(find.text('Get started'), findsOneWidget);
+  });
+
+  testWidgets('signing out goes to the welcome page without the splash', (
+    tester,
+  ) async {
+    GoogleFonts.config.allowRuntimeFetching = false;
+    tester.view.physicalSize = const Size(390, 844) * 3;
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const StudyBuddyApp());
+    await tester.pump(const Duration(seconds: 6));
+    final state = tester.widget<AppScope>(find.byType(AppScope)).notifier!;
+    state.signIn(
+      const UserProfile(
+        name: 'Jane Doe',
+        email: 'jane@x.edu',
+        role: UserRole.student,
+      ),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Get started'), findsNothing);
+
+    state.signOut();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(SplashScreen), findsNothing);
+    expect(find.text('Get started'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
   });
 
   testWidgets('student shell shows five tabs and switches between them', (

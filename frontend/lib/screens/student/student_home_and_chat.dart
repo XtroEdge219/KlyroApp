@@ -731,7 +731,7 @@ class _QuickActions extends StatelessWidget {
       _ActionSpec(
         'Take a test',
         CupertinoIcons.doc_text_fill,
-        () => pushPage(context, const CreateTestScreen()),
+        () => pushFullScreen(context, const CreateTestScreen()),
       ),
     ];
     Widget row(List<_ActionSpec> r) => IntrinsicHeight(
@@ -2494,18 +2494,20 @@ class _Composer extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        _icon(CupertinoIcons.paperclip, 'Attach a file', onAttach),
-        _icon(CupertinoIcons.camera, 'Scan with camera', onCamera),
-        const SizedBox(width: 2),
+        // While dictating the field gets the whole row, so the words being
+        // heard have room instead of wrapping in a narrow box.
+        if (!listening) ...[
+          _icon(CupertinoIcons.paperclip, 'Attach a file', onAttach),
+          _icon(CupertinoIcons.camera, 'Scan with camera', onCamera),
+          const SizedBox(width: 2),
+        ],
         Expanded(
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: CupertinoTextField(
               controller: controller,
               focusNode: focusNode,
-              placeholder: listening
-                  ? 'Listening… speak now'
-                  : 'Ask a question',
+              placeholder: listening ? 'Listening…' : 'Ask a question',
               minLines: 1,
               maxLines: 5,
               keyboardType: TextInputType.multiline,
@@ -2513,10 +2515,18 @@ class _Composer extends StatelessWidget {
               style: AppTypography.body.copyWith(fontSize: 16),
               placeholderStyle: AppTypography.body.copyWith(
                 fontSize: 16,
-                color: AppColors.textMuted,
+                color: listening
+                    ? AppColors.error
+                    : AppColors.textSecondary.withValues(alpha: 0.85),
               ),
               cursorColor: AppColors.primary,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              prefix: listening
+                  ? const Padding(
+                      padding: EdgeInsets.only(left: 14),
+                      child: _RecDot(),
+                    )
+                  : null,
+              padding: EdgeInsets.fromLTRB(listening ? 8 : 14, 10, 14, 10),
               suffix: Semantics(
                 container: true,
                 button: true,
@@ -2610,6 +2620,30 @@ class _Composer extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// Small red dot that says "recording" inside the composer.
+class _RecDot extends StatelessWidget {
+  const _RecDot();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 9,
+      height: 9,
+      decoration: BoxDecoration(
+        color: AppColors.error,
+        shape: BoxShape.circle,
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.error.withValues(alpha: 0.35),
+            blurRadius: 0,
+            spreadRadius: 3,
+          ),
+        ],
+      ),
     );
   }
 }

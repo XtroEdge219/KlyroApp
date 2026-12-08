@@ -1447,7 +1447,7 @@ class _GenerateMcqsSetupScreenState extends State<GenerateMcqsSetupScreen> {
               title: 'Mock test',
               subtitle: 'Timed, exam-style paper',
               chevron: true,
-              onTap: () => pushPage(context, const CreateTestScreen()),
+              onTap: () => pushFullScreen(context, const CreateTestScreen()),
             ),
             AppRow(
               icon: CupertinoIcons.square_stack_3d_up,

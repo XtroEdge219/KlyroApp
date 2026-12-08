@@ -298,6 +298,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(voice.started, 1);
       expect(find.bySemanticsLabel('Stop voice input'), findsOneWidget);
+      // The field takes the whole row and shows a short one-line prompt.
+      expect(find.text('Listening…'), findsOneWidget);
+      expect(find.bySemanticsLabel('Attach a file'), findsNothing);
+      expect(find.bySemanticsLabel('Scan with camera'), findsNothing);
 
       voice.say('what is a');
       await tester.pump();
@@ -309,6 +313,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(voice.stopped, 1);
       expect(find.bySemanticsLabel('Voice input'), findsOneWidget);
+      expect(find.bySemanticsLabel('Attach a file'), findsOneWidget);
       expect(_field(tester), 'what is a photon');
     });
 

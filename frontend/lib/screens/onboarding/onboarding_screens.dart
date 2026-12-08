@@ -191,7 +191,11 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
 
 // ───────────────────────── Splash ─────────────────────────
 
+/// Launch screen: the logo and the name only, for [duration], then [onDone].
 class SplashScreen extends StatefulWidget {
+  /// How long the splash stays up, counted from its first painted frame.
+  static const duration = Duration(seconds: 5);
+
   final void Function(BuildContext context)? onDone;
   const SplashScreen({super.key, this.onDone});
 
@@ -236,10 +240,23 @@ class _SplashScreenState extends State<SplashScreen>
     // fired, so the logo was never seen and the welcome page appeared at once.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _timer = Timer(Duration(milliseconds: kIsWeb ? 1400 : 1600), () {
+      _timer = Timer(SplashScreen.duration, () {
         if (mounted) widget.onDone?.call(context);
       });
     });
+  }
+
+  bool _logoRequested = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Start decoding the logo at once, so the tile never shows up empty
+    // (only its shadow) while the asset is still loading.
+    if (!_logoRequested) {
+      _logoRequested = true;
+      precacheImage(const AssetImage(AppLogoWidget.asset), context);
+    }
   }
 
   @override

@@ -2520,10 +2520,10 @@ class ProfileAndSettingsScreen extends StatelessWidget {
               icon: CupertinoIcons.info_circle_fill,
               iconColor: AppColors.textSecondary,
               title: 'Version',
-              value: '1.4.0',
+              value: '1.4.2',
               onTap: () => AppToast.show(
                 context,
-                'StudyBuddy 1.4.0 (demo build)',
+                'StudyBuddy 1.4.2 (demo build)',
                 icon: CupertinoIcons.info_circle_fill,
                 iconColor: AppColors.accentGreen,
               ),
@@ -2764,7 +2764,7 @@ class _AttemptHistoryScreenState extends State<AttemptHistoryScreen> {
                 ? 'Take a timed mock test and your results will appear here.'
                 : 'Finish a practice set and it will appear here.',
             actionLabel: 'Take a mock test',
-            onAction: () => pushPage(context, const CreateTestScreen()),
+            onAction: () => pushFullScreen(context, const CreateTestScreen()),
           )
         else ...[
           if (showPractice && practice.isNotEmpty)

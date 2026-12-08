@@ -114,7 +114,8 @@ Future<void> openAssignment(BuildContext context, Assignment a) async {
     );
     return;
   }
-  await pushPage<void>(
+  // Over the tab bar, like the mock test: an exam flow has no tabs.
+  await pushFullScreen<void>(
     context,
     TestInstructionsScreen(config: TestConfig.assigned(paper)),
   );

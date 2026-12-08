@@ -389,6 +389,8 @@ class _PressableOpacityState extends State<_PressableOpacity> {
 /// Official StudyBuddy logo: the brain-and-book mark on its dark emerald tile
 /// (`assets/brand/logo.png`, 512 px, already rounded), with a soft green glow.
 class AppLogoWidget extends StatelessWidget {
+  static const asset = 'assets/brand/logo.png';
+
   final double size;
 
   const AppLogoWidget({super.key, this.size = 80});
@@ -416,7 +418,7 @@ class AppLogoWidget extends StatelessWidget {
           ],
         ),
         child: Image.asset(
-          'assets/brand/logo.png',
+          asset,
           width: size,
           height: size,
           filterQuality: FilterQuality.high,

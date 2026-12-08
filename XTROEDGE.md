@@ -142,6 +142,10 @@ user-safe). Title/subject autofill until the user edits them (`StudyAi.guessSubj
   - Flow: "Scan a page" / "Choose from photos" → camera permission asked first (`askForPermission`) → `ScanReviewScreen` (Retake / "Use this page",
     rotate, crop, brightness/contrast/document; dark/empty warnings) → `ScanImageOps` (`scan_image_ops.dart`, `image` package in an isolate, ≤1800 px JPEG)
     → per-page OCR with spinner, Retry and remove → "Add to library". Cancel/errors only leave a note; `PopScope` asks before discarding pages.
+  - Editor tools (2026-12-08): Rotate (crop turns with it, `ScanRect.turned`) · Crop (corners + edges, "Auto-detect page" from `ScanQuality.page`,
+    Otsu + longest light rows/cols; "Full photo") · Filters (`ScanFilter` original/grayscale/document/B&W; B&W = Bradley adaptive threshold, the
+    preview swaps in the real result after 200 ms) · Adjust · Undo (≤30 steps). Retake/confirm buttons measure their labels and stack when they
+    don't fit (large system text). Test: `test/scan_review_test.dart`.
   - After adding one scan, `ProcessingStatesScreen(scanBytes:)` shows "Make a quiz from this scan" → `AiQuizFromMaterialScreen` → `QuizJob.fromText`
     (counts as a new quiz, not a paid regenerate) → the normal generating / play / results / save screens.
   - Page images are stored per account: `AppState.saveScanPages` → `PUT /api/docs/:id/scans/:page` (table `doc_scans`, `src/lib/docScans.js`, 2 MB, 20 pages).
@@ -188,6 +192,10 @@ Test: `test/app_loader_test.dart`.
 ## Onboarding → account → free-trial flow
 Welcome → Role → Personalization (studies) → Permissions → `SignUpScreen` / `VerifyCodeScreen` (or Google) → `TrialOfferScreen` → Home.
 Questions come first and nothing is created until sign-up; the trial is tied to the account, so reinstalls/new phones never re-offer it.
+- Launch splash: `_RootGate` (`main.dart`, stateful) shows `SplashScreen` (logo + name only, `SplashScreen.duration` = 5 s from its first frame) on every
+  cold start, signed in or not, while a saved session restores behind it; then fades (350 ms) to Welcome / Home (`AppLoadingScreen` only if restoring
+  takes longer). Sign-out goes straight to Welcome (no second splash). `?step=…` dev deep links skip it. On web the HTML boot screen in `index.html`
+  stays until Flutter's first frame, then the 5 s splash runs. Tests: `test/widget_test.dart`, splash tests in `test/auth_screens_test.dart`.
 - `completeSignUp(context, OnboardingData, {account})` (`onboarding_screens.dart`) is the single exit from sign-up: it applies the answers
   (`OnboardingData.applyTo(profile)` for server accounts, pushed with `pushProfile: true`) and calls `signIn(..., newAccount: true)`.
 - `AppState.trialOfferPending` (set by `signIn(newAccount: true)`, cleared by `dismissTrialOffer`, sign-out, session expiry, bootstrap failure).
@@ -351,7 +359,7 @@ Supports attached files/photos (`attached:` list of `LibraryDoc`s): attached tex
   reading speed Slow/Normal/Fast (`SpeechService.rate`, `voice_chat_rate_v1`, restored on close). Header shows `aiName` ("Demo AI" without an account).
   Tests: `test/voice_chat_test.dart` (fake voice + fake speech; the screen animates forever, so tests `pump` in steps instead of `pumpAndSettle`).
 - "Attachments are simulated in this demo" / "Attached scan: … (simulated)" on a phone = an APK built before commit `4632068`. The fix is a fresh build
-  (`build apk --release --dart-define-from-file=env/prod.json`), copied to the gitignored repo-root `StudyBuddy.apk` (rebuilt 2026-12-08 as **1.4.0+5**).
+  (`build apk --release --dart-define-from-file=env/prod.json`), copied to the gitignored repo-root `StudyBuddy.apk` (rebuilt 2026-12-08 as **1.4.2+7**).
   A version bump touches four places: `pubspec.yaml`, `ErrorReporter.appVersion`, the Profile "Version" row/toast in `student_tests_and_profile.dart`,
   and its expectation in `test/student_tests_profile_test.dart`. Check a build with `aapt2 dump badging <apk>` (`C:\Android\Sdk\build-tools\37.0.0`). To check an APK:
   `unzip -p <apk> lib/arm64-v8a/libapp.so | grep -a -c "Attachments are simulated"` must print 0.

@@ -332,6 +332,8 @@ void main() {
     expect(find.byType(CupertinoActivityIndicator), findsNothing);
     expect(find.textContaining('Study smarter'), findsNothing);
     expect(done, 0);
+    await tester.pump(const Duration(seconds: 3));
+    expect(done, 0);
     await tester.pump(const Duration(seconds: 1));
     expect(done, 1);
   });
@@ -345,7 +347,9 @@ void main() {
     // Even if the first frames are slow, the splash stays up for its full time.
     await tester.pump(const Duration(milliseconds: 1000));
     expect(find.text('Get started'), findsNothing);
-    await tester.pump(const Duration(milliseconds: 1000));
+    await tester.pump(const Duration(milliseconds: 3800));
+    expect(find.text('Get started'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('Get started'), findsOneWidget);
   });

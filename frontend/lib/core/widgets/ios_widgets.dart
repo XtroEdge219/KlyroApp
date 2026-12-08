@@ -1231,6 +1231,15 @@ class _AppTextFieldState extends State<AppTextField> {
     final w = widget;
     final label = w.label;
     final hasError = w.errorText != null;
+    final singleLine = w.obscure || w.maxLines == 1;
+    // Single-line fields use a tight, evenly split line box so the text and
+    // placeholder sit on the same centre line as the prefix/suffix icons
+    // (body's 1.45 height pushes Inter's glyphs below centre).
+    final fieldText = AppTypography.body.copyWith(
+      fontSize: 16,
+      height: singleLine ? 1.25 : null,
+      leadingDistribution: TextLeadingDistribution.even,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1273,16 +1282,16 @@ class _AppTextFieldState extends State<AppTextField> {
             inputFormatters: w.inputFormatters,
             onChanged: w.onChanged,
             onSubmitted: w.onSubmitted,
-            style: AppTypography.body.copyWith(fontSize: 16),
+            style: fieldText,
             // textMuted is too faint to read as a hint (2.5:1 on the field).
-            placeholderStyle: AppTypography.body.copyWith(
-              fontSize: 16,
+            placeholderStyle: fieldText.copyWith(
               color: AppColors.textSecondary.withValues(alpha: 0.85),
             ),
             cursorColor: AppColors.primary,
-            padding: const EdgeInsets.symmetric(
+            cursorHeight: singleLine ? 20 : null,
+            padding: EdgeInsets.symmetric(
               horizontal: AppSpacing.md,
-              vertical: 13,
+              vertical: singleLine ? 12 : 13,
             ),
             prefix: w.prefix == null
                 ? null

@@ -246,21 +246,53 @@ class _StudyBuddyAppState extends State<StudyBuddyApp>
   }
 }
 
-/// Shows onboarding until a user is signed in, then the role's tab shell.
-class _RootGate extends StatelessWidget {
+/// Opens on the launch splash (logo + name for [SplashScreen.duration]; a saved
+/// session restores behind it), then shows onboarding until a user is signed
+/// in, then the role's tab shell.
+class _RootGate extends StatefulWidget {
   const _RootGate();
 
   @override
+  State<_RootGate> createState() => _RootGateState();
+}
+
+class _RootGateState extends State<_RootGate> {
+  /// Dev deep link (`/?step=…`); it skips the launch splash.
+  static final String? _step = Uri.base.queryParameters['step'];
+
+  bool _splash = _step == null;
+
+  @override
   Widget build(BuildContext context) {
-    final state = AppScope.of(context);
+    return AnimatedSwitcher(
+      duration: RenderBudget.lite
+          ? Duration.zero
+          : const Duration(milliseconds: 350),
+      layoutBuilder: (current, previous) =>
+          Stack(fit: StackFit.expand, children: [...previous, ?current]),
+      child: _splash
+          ? SplashScreen(
+              key: const ValueKey('launch-splash'),
+              onDone: (_) => setState(() => _splash = false),
+            )
+          : KeyedSubtree(
+              key: const ValueKey('app'),
+              child: _app(AppScope.of(context)),
+            ),
+    );
+  }
+
+  Widget _app(AppState state) {
     final user = state.user;
     if (user == null && state.restoring) {
       return const AppLoadingScreen();
     }
     if (user == null) {
+      // The splash already played at launch; after sign-out go straight to
+      // the welcome page.
       return OnboardingFlow(
         key: const ValueKey('onboarding'),
-        initialStep: Uri.base.queryParameters['step'] ?? 'splash',
+        initialStep: _step ?? 'welcome',
       );
     }
     if (state.trialOfferPending) {

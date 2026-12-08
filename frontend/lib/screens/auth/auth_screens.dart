@@ -885,7 +885,7 @@ class _SignInScreenState extends State<SignInScreen> {
             children: [
               AppTextField(
                 label: 'Email',
-                placeholder: 'name@school.edu',
+                placeholder: 'Enter your email',
                 controller: _email,
                 focusNode: _emailFocus,
                 errorText: _emailError,
@@ -895,7 +895,7 @@ class _SignInScreenState extends State<SignInScreen> {
                 onChanged: refresh,
                 onSubmitted: (_) => _passwordFocus.requestFocus(),
               ),
-              const SizedBox(height: AppSpacing.standard),
+              const SizedBox(height: AppSpacing.md),
               AppTextField(
                 label: 'Password',
                 placeholder: 'Your password',
@@ -932,9 +932,9 @@ class _SignInScreenState extends State<SignInScreen> {
           ),
         ),
         AppButton(label: 'Sign in', loading: _loading, onPressed: _submit),
-        const SizedBox(height: AppSpacing.lg),
+        const SizedBox(height: AppSpacing.standard),
         const _OrDivider('or'),
-        const SizedBox(height: AppSpacing.lg),
+        const SizedBox(height: AppSpacing.standard),
         _SocialButtons(verb: 'Sign in', data: widget.data, signingIn: true),
       ],
       footer: [
@@ -1093,7 +1093,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
             children: [
               AppTextField(
                 label: 'Full name',
-                placeholder: 'Jane Doe',
+                placeholder: 'Enter your full name',
                 controller: _name,
                 focusNode: _nameFocus,
                 errorText: _nameError,
@@ -1103,10 +1103,10 @@ class _SignUpScreenState extends State<SignUpScreen> {
                 onChanged: refresh,
                 onSubmitted: (_) => _emailFocus.requestFocus(),
               ),
-              const SizedBox(height: AppSpacing.standard),
+              const SizedBox(height: AppSpacing.md),
               AppTextField(
                 label: 'Email',
-                placeholder: 'name@school.edu',
+                placeholder: 'Enter your email',
                 controller: _email,
                 focusNode: _emailFocus,
                 errorText: _emailError,
@@ -1116,7 +1116,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                 onChanged: refresh,
                 onSubmitted: (_) => _passwordFocus.requestFocus(),
               ),
-              const SizedBox(height: AppSpacing.standard),
+              const SizedBox(height: AppSpacing.md),
               AppTextField(
                 label: 'Password',
                 placeholder: 'At least 8 characters',
@@ -1133,9 +1133,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
                 onChanged: refresh,
                 onSubmitted: (_) => _confirmFocus.requestFocus(),
               ),
-              const SizedBox(height: AppSpacing.md),
+              const SizedBox(height: AppSpacing.sm),
               _StrengthMeter(password: _password.text),
-              const SizedBox(height: AppSpacing.standard),
+              const SizedBox(height: AppSpacing.md),
               AppTextField(
                 label: 'Confirm password',
                 placeholder: 'Re-enter your password',
@@ -1151,7 +1151,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
             ],
           ),
         ),
-        const SizedBox(height: AppSpacing.standard),
+        const SizedBox(height: AppSpacing.md),
         Semantics(
           checked: _agreed,
           label: 'Agree to the Terms of Service and Privacy Policy',
@@ -1223,15 +1223,15 @@ class _SignUpScreenState extends State<SignUpScreen> {
             style: AppTypography.caption.copyWith(color: AppColors.error),
           ),
         ],
-        const SizedBox(height: AppSpacing.lg),
+        const SizedBox(height: AppSpacing.standard),
         AppButton(
           label: 'Create account',
           loading: _loading,
           onPressed: _submit,
         ),
-        const SizedBox(height: AppSpacing.lg),
+        const SizedBox(height: AppSpacing.standard),
         const _OrDivider('or'),
-        const SizedBox(height: AppSpacing.lg),
+        const SizedBox(height: AppSpacing.standard),
         _SocialButtons(verb: 'Sign up', data: widget.data, signingIn: false),
       ],
       footer: [
@@ -1315,7 +1315,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       form: [
         AppTextField(
           label: 'Email',
-          placeholder: 'name@school.edu',
+          placeholder: 'Enter your email',
           controller: _email,
           errorText: _emailError,
           keyboardType: TextInputType.emailAddress,
