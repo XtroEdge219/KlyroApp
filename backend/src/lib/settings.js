@@ -42,6 +42,7 @@ export const AI_PRESETS = [
   { id: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', hint: 'Key from platform.openai.com.' },
   { id: 'openrouter', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'google/gemini-2.5-flash', hint: 'One key, many models.' },
   { id: 'groq', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile', hint: 'Fast open models. No image support on most models.' },
+  { id: 'xtroedge', label: 'XtroEdge AI', baseUrl: 'https://api-code.xtroedge.com/api/v1', model: 'pro', hint: 'Key (xek_…) from XtroEdge. Supports photos.' },
   { id: 'custom', label: 'Custom (OpenAI-compatible)', baseUrl: '', model: '', hint: 'Any server that speaks the OpenAI chat-completions API.' },
 ];
 

@@ -1,22 +1,85 @@
 // One place that talks to the AI provider (any OpenAI-compatible chat-completions endpoint),
 // used by the app's /api/ai/chat proxy and by the admin panel's "Test connection".
 
+// XtroEdge AI (api-code.xtroedge.com) has no chat-completions route; it speaks the Messages format
+// at `<baseUrl>/messages`. Requests are translated there and the reply is turned back into a
+// chat-completions body, so callers (and the app) never see the difference.
+export const isMessagesApi = (baseUrl) => {
+  try {
+    return new URL(baseUrl).hostname.endsWith('xtroedge.com');
+  } catch {
+    return false;
+  }
+};
+
+/** A chat-completions request body → a Messages request body. */
+export function toMessagesRequest(body) {
+  const system = [];
+  const messages = [];
+  for (const m of body.messages ?? []) {
+    if (m.role === 'system') {
+      system.push(typeof m.content === 'string' ? m.content : m.content.map((p) => p.text ?? '').join('\n'));
+      continue;
+    }
+    const blocks = (typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content).map((p) => {
+      if (p.type !== 'image_url') return { type: 'text', text: p.text ?? '' };
+      const [, mediaType, data] = /^data:(image\/[\w.+-]+);base64,(.*)$/s.exec(p.image_url.url) ?? [];
+      return { type: 'image', source: { type: 'base64', media_type: mediaType === 'image/jpg' ? 'image/jpeg' : mediaType, data } };
+    });
+    // The Messages format wants user/assistant turns to alternate: merge neighbours with the same role.
+    const last = messages.at(-1);
+    if (last?.role === m.role) last.content.push(...blocks);
+    else messages.push({ role: m.role, content: blocks });
+  }
+  if (messages[0]?.role !== 'user') messages.unshift({ role: 'user', content: [{ type: 'text', text: '(start)' }] });
+  // No `temperature`: XtroEdge's current models answer 400 "temperature is deprecated".
+  return {
+    ...(body.model ? { model: body.model } : {}),
+    max_tokens: body.max_tokens ?? 4096,
+    ...(system.length ? { system: system.join('\n\n') } : {}),
+    messages,
+  };
+}
+
+/** A Messages response body → a chat-completions response body (JSON text). */
+export function fromMessagesResponse(text) {
+  let j;
+  try {
+    j = JSON.parse(text);
+  } catch {
+    return text;
+  }
+  const content = (j?.content ?? []).filter((b) => b?.type === 'text').map((b) => b.text).join('');
+  return JSON.stringify({
+    id: j?.id ?? '',
+    object: 'chat.completion',
+    model: j?.model ?? '',
+    choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: j?.stop_reason === 'max_tokens' ? 'length' : 'stop' }],
+    usage: { prompt_tokens: j?.usage?.input_tokens ?? null, completion_tokens: j?.usage?.output_tokens ?? null },
+  });
+}
+
 /**
- * POSTs [body] to `<baseUrl>/chat/completions`. Never throws: a network failure or timeout comes
- * back as `status: 0` with `failure: 'timeout' | 'network'`.
+ * POSTs [body] to `<baseUrl>/chat/completions` (or the Messages route for XtroEdge AI, see above).
+ * Never throws: a network failure or timeout comes back as `status: 0` with
+ * `failure: 'timeout' | 'network'`.
  * @param {{baseUrl: string, apiKey: string, timeoutMs: number}} cfg
  */
 export async function callProvider(cfg, body, timeoutMs = cfg.timeoutMs) {
   const base = cfg.baseUrl.replace(/\/+$/, '');
+  const messagesApi = isMessagesApi(base);
   const started = Date.now();
   try {
-    const res = await fetch(`${base}/chat/completions`, {
+    const res = await fetch(messagesApi ? `${base}/messages` : `${base}/chat/completions`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${cfg.apiKey}` },
-      body: JSON.stringify(body),
+      headers: messagesApi
+        ? { 'content-type': 'application/json', 'x-api-key': cfg.apiKey }
+        : { 'content-type': 'application/json', authorization: `Bearer ${cfg.apiKey}` },
+      body: JSON.stringify(messagesApi ? toMessagesRequest(body) : body),
       signal: AbortSignal.timeout(timeoutMs),
     });
-    const text = await res.text();
+    let text = await res.text();
+    if (messagesApi && res.ok) text = fromMessagesResponse(text);
     return { status: res.status, text, latencyMs: Date.now() - started };
   } catch (e) {
     const timedOut = e?.name === 'TimeoutError' || e?.name === 'AbortError';
@@ -41,7 +104,8 @@ export function providerMessage(text, apiKey = '') {
   try {
     const j = JSON.parse(text);
     const e = Array.isArray(j) ? j[0]?.error : j?.error;
-    msg = typeof e === 'string' ? e : (e?.message ?? j?.message ?? '');
+    const detail = typeof j?.detail === 'string' ? j.detail : '';
+    msg = typeof e === 'string' ? e : (e?.message ?? j?.message ?? detail);
   } catch {
     msg = String(text ?? '');
   }

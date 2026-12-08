@@ -89,12 +89,71 @@ class AiClient {
       _http = null,
       _gateway = api;
 
-  Uri get _endpoint {
+  String get _base {
     var base = settings.baseUrl.trim();
     while (base.endsWith('/')) {
       base = base.substring(0, base.length - 1);
     }
-    return Uri.parse('$base/chat/completions');
+    return base;
+  }
+
+  /// XtroEdge AI has no chat-completions route: it speaks the Messages format
+  /// at `<base>/messages` (same translation as the server's `callProvider`).
+  bool get _messagesApi =>
+      Uri.tryParse(_base)?.host.endsWith('xtroedge.com') ?? false;
+
+  Uri get _endpoint =>
+      Uri.parse(_messagesApi ? '$_base/messages' : '$_base/chat/completions');
+
+  /// [messages] as a Messages request: system text apart, neighbouring turns
+  /// with the same role merged, images as base64 blocks. No `temperature`:
+  /// XtroEdge's current models reject it.
+  static Map<String, Object?> _messagesBody(
+    List<AiMessage> messages,
+    String model,
+  ) {
+    final system = <String>[];
+    final turns = <Map<String, Object?>>[];
+    for (final m in messages) {
+      if (m.role == 'system') {
+        system.add(m.text);
+        continue;
+      }
+      final blocks = <Map<String, Object?>>[
+        if (m.text.isNotEmpty || m.images.isEmpty)
+          {'type': 'text', 'text': m.text},
+        for (final img in m.images)
+          {
+            'type': 'image',
+            'source': {
+              'type': 'base64',
+              'media_type': img.mimeType == 'image/jpg'
+                  ? 'image/jpeg'
+                  : img.mimeType,
+              'data': base64Encode(img.bytes),
+            },
+          },
+      ];
+      if (turns.isNotEmpty && turns.last['role'] == m.role) {
+        (turns.last['content']! as List).addAll(blocks);
+      } else {
+        turns.add({'role': m.role, 'content': blocks});
+      }
+    }
+    if (turns.isEmpty || turns.first['role'] != 'user') {
+      turns.insert(0, {
+        'role': 'user',
+        'content': [
+          {'type': 'text', 'text': '(start)'},
+        ],
+      });
+    }
+    return {
+      if (model.isNotEmpty) 'model': model,
+      'max_tokens': 4096,
+      if (system.isNotEmpty) 'system': system.join('\n\n'),
+      'messages': turns,
+    };
   }
 
   /// Sends [messages] and returns the assistant's text. With [json] the model
@@ -126,12 +185,15 @@ class AiClient {
     required bool json,
     required double temperature,
   }) async {
-    final body = <String, Object?>{
-      'model': settings.model.trim(),
-      'messages': [for (final m in messages) m.toJson()],
-      'temperature': temperature,
-      if (json) 'response_format': {'type': 'json_object'},
-    };
+    final messagesApi = _messagesApi;
+    final body = messagesApi
+        ? _messagesBody(messages, settings.model.trim())
+        : <String, Object?>{
+            'model': settings.model.trim(),
+            'messages': [for (final m in messages) m.toJson()],
+            'temperature': temperature,
+            if (json) 'response_format': {'type': 'json_object'},
+          };
     final http.Response res;
     try {
       res = await _http!
@@ -139,7 +201,9 @@ class AiClient {
             _endpoint,
             headers: {
               'Content-Type': 'application/json',
-              if (settings.hasKey)
+              if (settings.hasKey && messagesApi)
+                'x-api-key': settings.apiKey.trim()
+              else if (settings.hasKey)
                 'Authorization': 'Bearer ${settings.apiKey.trim()}',
             },
             body: jsonEncode(body),
@@ -174,7 +238,8 @@ class AiClient {
     }
 
     try {
-      return _textOf(jsonDecode(utf8.decode(res.bodyBytes)));
+      final decoded = jsonDecode(utf8.decode(res.bodyBytes));
+      return messagesApi ? _textOfMessages(decoded) : _textOf(decoded);
     } on AiException {
       rethrow;
     } catch (_) {
@@ -250,6 +315,24 @@ class AiClient {
     return text;
   }
 
+  /// The assistant's text out of a Messages response body.
+  static String _textOfMessages(Object? decoded) {
+    final blocks = (decoded as Map)['content'] as List?;
+    if (blocks == null) throw const FormatException('no content');
+    final text = blocks
+        .whereType<Map>()
+        .where((b) => b['type'] == 'text')
+        .map((b) => b['text'] ?? '')
+        .join();
+    if (text.trim().isEmpty) {
+      throw const AiException(
+        AiErrorKind.rejected,
+        'The AI returned an empty response. Try again.',
+      );
+    }
+    return text;
+  }
+
   static String _errorDetail(List<int> bodyBytes) {
     try {
       var decoded = jsonDecode(utf8.decode(bodyBytes));
@@ -260,6 +343,7 @@ class AiClient {
           return err['message']! as String;
         if (err is String) return err;
         if (decoded['message'] is String) return decoded['message']! as String;
+        if (decoded['detail'] is String) return decoded['detail']! as String;
       }
     } catch (_) {
       // Not JSON.

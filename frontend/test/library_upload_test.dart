@@ -249,7 +249,7 @@ String _titleField(WidgetTester tester) => tester
       find.byWidgetPredicate(
         (w) =>
             w is CupertinoTextField &&
-            w.placeholder == 'e.g. Physics 101 — Waves & Optics',
+            w.placeholder == 'e.g. Biology Chapter 3 notes',
       ),
     )
     .controller!
@@ -308,7 +308,7 @@ void main() {
         find.byWidgetPredicate(
           (w) =>
               w is CupertinoTextField &&
-              w.placeholder == 'e.g. Physics 101 — Waves & Optics',
+              w.placeholder == 'e.g. Biology Chapter 3 notes',
         ),
         'My own title',
       );

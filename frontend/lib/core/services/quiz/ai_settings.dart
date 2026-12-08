@@ -85,7 +85,13 @@ class AiPreset {
     'llama3.2-vision',
   );
 
-  static const all = [gemini, openai, local];
+  static const xtroedge = AiPreset(
+    'XtroEdge',
+    'https://api-code.xtroedge.com/api/v1',
+    'pro',
+  );
+
+  static const all = [xtroedge, gemini, openai, local];
 }
 
 /// Holds the current [AiSettings] and persists them on the device.

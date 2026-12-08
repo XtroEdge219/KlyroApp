@@ -356,7 +356,7 @@ void main() {
       await tester.enterText(
         find.widgetWithText(
           CupertinoTextField,
-          'e.g. Physics 101 — Waves & Optics',
+          'e.g. Biology Chapter 3 notes',
         ),
         'ab',
       );

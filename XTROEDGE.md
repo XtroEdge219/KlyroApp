@@ -13,6 +13,10 @@ extract text (PDF text layer via Syncfusion; images via vision-model OCR) → ge
 
 - **Built-in AI is the default** for signed-in server accounts: `AiClient.builtIn(api)` posts to `/api/ai/chat` (server holds the key; set
   `AI_API_KEY` in `backend/.env`). `QuizServices.usesBuiltIn` / `aiReady` / `aiAvailable` decide; no popup or setup is shown.
+- Provider (2026-12-08): XtroEdge AI (`AI_BASE_URL=https://api-code.xtroedge.com/api/v1`, `AI_MODEL=pro`, `xek_…` key). It is not
+  chat-completions: `callProvider` (`backend/src/lib/aiProvider.js`) sends xtroedge.com hosts to `/messages` (`x-api-key`) and converts
+  the reply back to a chat-completions body. Never send `temperature` there (400 "deprecated"). Text, JSON and vision verified live.
+  Test: `backend/test/ai-provider.test.js` (no DB; `node --test test/ai-provider.test.js`).
 - Custom model (BYOK) is opt-in: Profile › Settings › Advanced › "Custom AI model" (`CustomAiRow`, `ai_settings_sheet.dart`;
   `AiSettingsController.useCustom`, key `ai_use_custom`). Gemini / OpenAI / Local presets, any OpenAI-compatible base URL, key stored
   on-device. Offline demo (no account) shows the fields directly. Older saved keys migrate to custom = on. Student settings only.

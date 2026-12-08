@@ -24,7 +24,12 @@ export const POST = route({ maxBody: 20 * 1024 * 1024 }, async ({ userId, user, 
     throw new HttpError(403, 'AI features are turned off for your account. Contact support.', 'ai_blocked');
   }
   // The authorized admin may route their own requests to their own model (re-checked every call).
-  const custom = await customProviderFor(userId);
+  // A failed lookup (e.g. `user_ai_settings` not migrated yet) falls back to the built-in model
+  // instead of failing every AI request.
+  const custom = await customProviderFor(userId).catch((err) => {
+    console.error('[ai] custom model lookup failed', err);
+    return null;
+  });
   if (!custom && !cfg.ready) {
     throw new HttpError(503, (!cfg.enabled && cfg.offMessage) || 'Built-in AI isn’t available right now.', 'ai_unavailable');
   }

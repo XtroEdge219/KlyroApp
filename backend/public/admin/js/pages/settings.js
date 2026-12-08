@@ -14,6 +14,7 @@ const TIPS = {
   openai: 'gpt-4o-mini and gpt-4o read images; most other models do not.',
   openrouter: 'Use the exact model id from openrouter.ai/models.',
   groq: 'Most Groq models are text-only, so scanning photos will fail.',
+  xtroedge: 'Model: ultra, pro or swift (newest of that tier), or an exact id such as xtroedge-pro-5-5. Max creativity is ignored: these models set their own.',
   custom: 'Any server that speaks the OpenAI chat-completions API.',
 };
 
@@ -295,7 +296,7 @@ function form(s, reload, actions) {
       field({ id: 'ai-preset', label: 'Provider', control: withIcon('cloud', presetSel) }),
       field({ id: 'ai-model', label: 'Model', source: src.model, control: model, hint: 'The exact model id the provider expects.' }),
       h('div', { class: 'field-wide' }, presetHint),
-      field({ id: 'ai-url', label: 'API base URL', source: src.baseUrl, control: withIcon('link', baseUrl), wide: true, hint: 'Must be https. The app calls {base URL}/chat/completions.' }),
+      field({ id: 'ai-url', label: 'API base URL', source: src.baseUrl, control: withIcon('link', baseUrl), wide: true, hint: 'Must be https. The app calls {base URL}/chat/completions ({base URL}/messages for XtroEdge AI).' }),
       field({
         id: 'ai-key',
         label: 'API key',

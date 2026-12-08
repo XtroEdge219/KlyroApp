@@ -900,13 +900,19 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
     final drafts = _drafts();
     if (drafts.isEmpty) {
       return switch (_source) {
-        UploadSource.files => 'Choose a PDF or photo to continue.',
+        UploadSource.files =>
+          _items.any((i) => i.error != null)
+              ? 'None of these files could be read. Remove them and try another file.'
+              : 'Choose a PDF or photo to continue.',
         UploadSource.text => 'Paste at least 20 characters of notes to continue.',
         UploadSource.link =>
           _urlValid
               ? 'Tap “Read page” to fetch the text.'
               : 'Enter a full web address starting with http:// or https://.',
-        UploadSource.scan => 'Scan a page to continue.',
+        UploadSource.scan =>
+          _scans.any((i) => i.error != null)
+              ? 'No page could be read yet. Tap Retry, or remove the page and scan it again.'
+              : 'Scan a page to continue.',
       };
     }
     if (state.libraryRoom == 0) {
@@ -1608,7 +1614,7 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
         if (_showTitle) ...[
           AppTextField(
             label: 'Title',
-            placeholder: 'e.g. Physics 101 — Waves & Optics',
+            placeholder: 'e.g. Biology Chapter 3 notes',
             controller: _title,
             textCapitalization: TextCapitalization.sentences,
             textInputAction: TextInputAction.next,

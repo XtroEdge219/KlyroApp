@@ -329,6 +329,90 @@ void main() {
   });
 
   group('AiClient', () {
+    test('XtroEdge AI goes through the Messages route', () async {
+      late http.Request seen;
+      final c = _client(
+        (req) async {
+          seen = req;
+          return http.Response(
+            jsonEncode({
+              'content': [
+                {'type': 'text', 'text': '{"ok":'},
+                {'type': 'text', 'text': 'true}'},
+              ],
+              'stop_reason': 'end_turn',
+            }),
+            200,
+          );
+        },
+        settings: const AiSettings(
+          baseUrl: 'https://api-code.xtroedge.com/api/v1/',
+          apiKey: 'xek_k',
+          model: 'pro',
+        ),
+      );
+      final out = await c.chat([
+        const AiMessage.system('Reply in JSON.'),
+        AiMessage.user(
+          'Read this',
+          images: [
+            AiImage(Uint8List.fromList([1, 2, 3]), 'image/jpg'),
+          ],
+        ),
+      ], json: true);
+      expect(out, '{"ok":true}');
+      expect(
+        seen.url.toString(),
+        'https://api-code.xtroedge.com/api/v1/messages',
+      );
+      expect(seen.headers['x-api-key'], 'xek_k');
+      expect(seen.headers.containsKey('Authorization'), isFalse);
+      final body = jsonDecode(seen.body) as Map;
+      expect(body['model'], 'pro');
+      expect(body['system'], 'Reply in JSON.');
+      expect(body.containsKey('temperature'), isFalse);
+      expect(body.containsKey('response_format'), isFalse);
+      expect(body['messages'], [
+        {
+          'role': 'user',
+          'content': [
+            {'type': 'text', 'text': 'Read this'},
+            {
+              'type': 'image',
+              'source': {
+                'type': 'base64',
+                'media_type': 'image/jpeg',
+                'data': 'AQID',
+              },
+            },
+          ],
+        },
+      ]);
+    });
+
+    test('XtroEdge errors show the provider detail', () async {
+      final c = _client(
+        (req) async => http.Response('{"detail":"Not authenticated"}', 401),
+        settings: const AiSettings(
+          baseUrl: 'https://api-code.xtroedge.com/api/v1',
+          apiKey: 'xek_bad',
+          model: 'pro',
+        ),
+      );
+      await expectLater(
+        c.chat([const AiMessage.user('hi')]),
+        throwsA(
+          isA<AiException>()
+              .having((e) => e.kind, 'kind', AiErrorKind.auth)
+              .having(
+                (e) => e.message,
+                'message',
+                contains('Not authenticated'),
+              ),
+        ),
+      );
+    });
+
     test('sends model, key and JSON mode; returns the message text', () async {
       late http.Request seen;
       final c = _client((req) async {
