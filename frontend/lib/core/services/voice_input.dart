@@ -18,9 +18,15 @@ abstract class VoiceInput {
   /// Opens the microphone. [onWords] gets the whole transcript so far each time
   /// it changes (`isFinal` once recognition settled); [onDone] runs once when
   /// listening ends on its own (silence, time limit, error) or after [stop].
+  /// [localeId] picks the language (`en_US`, `ur_PK`; null = the device's) and
+  /// [pauseFor] how much silence ends the turn. [onLevel] gets the raw input
+  /// loudness while listening (platform-specific scale; none on the web).
   Future<VoiceStart> start({
     required void Function(String words, bool isFinal) onWords,
     void Function()? onDone,
+    void Function(double level)? onLevel,
+    String? localeId,
+    Duration pauseFor = const Duration(seconds: 4),
   });
 
   /// Stops listening and keeps what was heard so far.
@@ -83,6 +89,9 @@ class PlatformVoiceInput implements VoiceInput {
   Future<VoiceStart> start({
     required void Function(String words, bool isFinal) onWords,
     void Function()? onDone,
+    void Function(double level)? onLevel,
+    String? localeId,
+    Duration pauseFor = const Duration(seconds: 4),
   }) async {
     _lastError = null;
     if (!await _init()) {
@@ -95,12 +104,14 @@ class PlatformVoiceInput implements VoiceInput {
     try {
       await _speech.listen(
         onResult: (r) => onWords(r.recognizedWords, r.finalResult),
+        onSoundLevelChange: onLevel,
         listenOptions: SpeechListenOptions(
           partialResults: true,
           cancelOnError: true,
           listenMode: ListenMode.dictation,
           listenFor: const Duration(minutes: 1),
-          pauseFor: const Duration(seconds: 4),
+          pauseFor: pauseFor,
+          localeId: localeId,
         ),
       );
     } catch (_) {

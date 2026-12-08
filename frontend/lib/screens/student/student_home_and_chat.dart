@@ -29,6 +29,7 @@ import 'package:studybuddy/screens/student/student_library_and_upload.dart';
 import 'package:studybuddy/screens/student/student_solver_and_mcqs.dart';
 import 'package:studybuddy/screens/student/student_tests_and_profile.dart';
 import 'package:studybuddy/screens/student/study_calendar_screen.dart';
+import 'package:studybuddy/screens/student/voice_chat_screen.dart';
 
 // ───────────────────────────── Shared helpers ─────────────────────────────
 
@@ -979,7 +980,9 @@ class _TodayScheduleSection extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
-    final upcoming = todayOccurrences.where((o) => !o.isCompleted && !o.isSkipped).toList();
+    final upcoming = todayOccurrences
+        .where((o) => !o.isCompleted && !o.isSkipped)
+        .toList();
     final completedCount = todayOccurrences.where((o) => o.isCompleted).length;
 
     return Padding(
@@ -998,7 +1001,11 @@ class _TodayScheduleSection extends StatelessWidget {
               padding: const EdgeInsets.all(AppSpacing.standard),
               child: Row(
                 children: [
-                  Icon(CupertinoIcons.calendar_today, size: 20, color: AppColors.textSecondary),
+                  Icon(
+                    CupertinoIcons.calendar_today,
+                    size: 20,
+                    color: AppColors.textSecondary,
+                  ),
                   const SizedBox(width: AppSpacing.md),
                   Expanded(
                     child: Text(
@@ -1008,8 +1015,15 @@ class _TodayScheduleSection extends StatelessWidget {
                   ),
                   CupertinoButton(
                     padding: EdgeInsets.zero,
-                    onPressed: () => pushPage(context, const StudyCalendarScreen()),
-                    child: const Text('Plan', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                    onPressed: () =>
+                        pushPage(context, const StudyCalendarScreen()),
+                    child: const Text(
+                      'Plan',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -1021,19 +1035,27 @@ class _TodayScheduleSection extends StatelessWidget {
                   ? '$completedCount of ${todayOccurrences.length} session${todayOccurrences.length == 1 ? '' : 's'} completed today'
                   : null,
               children: [
-                for (final occ in (upcoming.isNotEmpty ? upcoming.take(2) : todayOccurrences.take(2)))
+                for (final occ
+                    in (upcoming.isNotEmpty
+                        ? upcoming.take(2)
+                        : todayOccurrences.take(2)))
                   AppRow(
                     icon: occ.isCompleted
                         ? CupertinoIcons.checkmark_circle_fill
                         : CupertinoIcons.clock_fill,
-                    iconColor: occ.isCompleted ? AppColors.primary : AppColors.primaryDark,
+                    iconColor: occ.isCompleted
+                        ? AppColors.primary
+                        : AppColors.primaryDark,
                     title: '${occ.subject} • ${occ.time}',
                     subtitle: occ.session.title.isNotEmpty
                         ? occ.session.title
                         : '${occ.durationMinutes} min study block',
                     trailing: occ.isCompleted
                         ? AppPill('Done', tone: AppTone.success)
-                        : AppPill('${occ.durationMinutes}m', tone: AppTone.neutral),
+                        : AppPill(
+                            '${occ.durationMinutes}m',
+                            tone: AppTone.neutral,
+                          ),
                     chevron: true,
                     onTap: () => pushPage(context, const StudyCalendarScreen()),
                   ),
@@ -1060,6 +1082,7 @@ class _AiStudyChatScreenState extends State<AiStudyChatScreen> {
   final TextEditingController _controller = TextEditingController();
   final FocusNode _focus = FocusNode();
   final ScrollController _scroll = ScrollController();
+
   /// Bumped when the chat is cleared or closed so a late answer is dropped.
   int _turn = 0;
   bool _typing = false;
@@ -1137,7 +1160,10 @@ class _AiStudyChatScreenState extends State<AiStudyChatScreen> {
 
   /// Shows the typing indicator, then appends the reply from [build]. A real
   /// model can take a while; offline answers wait a beat so it feels natural.
-  Future<void> _respond(Future<StudyChatResult> Function() build) async {
+  /// Returns the reply, or null when the chat moved on before it arrived.
+  Future<ChatMessage?> _respond(
+    Future<StudyChatResult> Function() build,
+  ) async {
     final turn = ++_turn;
     setState(() => _typing = true);
     _scrollToEnd();
@@ -1153,12 +1179,10 @@ class _AiStudyChatScreenState extends State<AiStudyChatScreen> {
         StudyAiReply('Something went wrong while answering. Please try again.'),
       );
     }
-    if (!mounted || turn != _turn) return;
+    if (!mounted || turn != _turn) return null;
     final r = result.reply;
-    _state.addChatMessage(
-      widget.docId,
-      _msg(false, r.text, source: r.source, citations: r.citations),
-    );
+    final reply = _msg(false, r.text, source: r.source, citations: r.citations);
+    _state.addChatMessage(widget.docId, reply);
     setState(() => _typing = false);
     final err = result.error;
     if (err != null) {
@@ -1169,6 +1193,7 @@ class _AiStudyChatScreenState extends State<AiStudyChatScreen> {
         iconColor: AppColors.warning,
       );
     }
+    return reply;
   }
 
   void _send([String? preset]) {
@@ -1191,21 +1216,57 @@ class _AiStudyChatScreenState extends State<AiStudyChatScreen> {
       setState(() => _pending = null);
     }
     // The file's name rides on the message ("Attached: …" draws as a chip).
-    final shown = file == null ? text : '$chatAttachedPrefix${file.title}\n$text';
+    final shown = file == null
+        ? text
+        : '$chatAttachedPrefix${file.title}\n$text';
+    _ask(shown);
+  }
+
+  /// Posts [question] as the student's message and answers it.
+  Future<ChatMessage?> _ask(String question, {bool voice = false}) {
     final state = _state;
-    state.addChatMessage(widget.docId, _msg(true, shown));
+    state.addChatMessage(widget.docId, _msg(true, question));
     final brain = _brain;
     final history = List<ChatMessage>.of(state.chatFor(widget.docId));
     final attached = List<LibraryDoc>.of(_attached);
-    _respond(
+    return _respond(
       () => brain.answer(
-        question: shown,
+        question: question,
         history: history,
         doc: state.docById(widget.docId),
         allDocs: state.docs,
         attached: attached,
         groundedOnly: state.settings.groundedAnswersOnly,
+        voice: voice,
       ),
+    );
+  }
+
+  /// Voice chat: each spoken question lands in this chat with its typed
+  /// answer; the voice screen reads the answer aloud.
+  Future<void> _openVoiceChat() async {
+    if (_typing) return;
+    _endVoice();
+    _focus.unfocus();
+    final allowed = await askForPermission(
+      context,
+      DevicePermission.microphone,
+      announce: false,
+      afterwards: 'tap voice chat again',
+    );
+    if (!allowed || !mounted) return;
+    final aiOn = QuizServicesScope.read(context).aiAvailable;
+    await pushFullScreen<void>(
+      context,
+      VoiceChatScreen(
+        aiName: aiOn ? 'StudyBuddy AI' : 'Demo AI',
+        suggestions: StudyAi.suggestedPrompts(_doc),
+        ask: (question) async {
+          if (!mounted || _typing) return null;
+          return (await _ask(question, voice: true))?.text;
+        },
+      ),
+      fullscreenDialog: true,
     );
   }
 
@@ -1571,11 +1632,9 @@ class _AiStudyChatScreenState extends State<AiStudyChatScreen> {
   Future<void> _read(PickedQuizFile picked) async {
     final services = QuizServicesScope.read(context);
     final sub = _state.subscription;
-    final batch = await QuizFileValidator.validateBatch(
-      const [],
-      [picked],
-      limits: UploadLimits.fromPlanLimits(sub.plan, sub.limits),
-    );
+    final batch = await QuizFileValidator.validateBatch(const [], [
+      picked,
+    ], limits: UploadLimits.fromPlanLimits(sub.plan, sub.limits));
     if (!mounted) return;
     if (batch.accepted.isEmpty) {
       _toastError(batch.rejected.first.reason);
@@ -1800,6 +1859,12 @@ class _AiStudyChatScreenState extends State<AiStudyChatScreen> {
             onAttach: _attach,
             onCamera: () => _photo(ScanSource.camera),
             onMic: _toggleVoice,
+            // An empty box offers a spoken conversation instead of Send.
+            voiceChat:
+                pending == null &&
+                !_listening &&
+                _controller.text.trim().isEmpty,
+            onVoiceChat: _typing ? null : _openVoiceChat,
           ),
         ],
       ),
@@ -2394,6 +2459,10 @@ class _Composer extends StatelessWidget {
   final VoidCallback onCamera;
   final VoidCallback onMic;
 
+  /// Shows the voice chat button in place of Send.
+  final bool voiceChat;
+  final VoidCallback? onVoiceChat;
+
   const _Composer({
     required this.controller,
     required this.focusNode,
@@ -2403,6 +2472,8 @@ class _Composer extends StatelessWidget {
     required this.onAttach,
     required this.onCamera,
     required this.onMic,
+    this.voiceChat = false,
+    this.onVoiceChat,
   });
 
   Widget _icon(IconData icon, String label, VoidCallback onTap) {
@@ -2432,7 +2503,9 @@ class _Composer extends StatelessWidget {
             child: CupertinoTextField(
               controller: controller,
               focusNode: focusNode,
-              placeholder: listening ? 'Listening… speak now' : 'Ask a question',
+              placeholder: listening
+                  ? 'Listening… speak now'
+                  : 'Ask a question',
               minLines: 1,
               maxLines: 5,
               keyboardType: TextInputType.multiline,
@@ -2479,30 +2552,63 @@ class _Composer extends StatelessWidget {
             ),
           ),
         ),
-        Semantics(
-          button: true,
-          enabled: canSend,
-          label: 'Send message',
-          child: CupertinoButton(
-            padding: EdgeInsets.zero,
-            minimumSize: const Size(44, 44),
-            onPressed: canSend ? onSend : null,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 150),
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: canSend ? AppColors.primary : AppColors.surfaceContainer,
-                shape: BoxShape.circle,
+        if (voiceChat)
+          Semantics(
+            button: true,
+            enabled: onVoiceChat != null,
+            label: 'Start voice chat',
+            excludeSemantics: true,
+            child: CupertinoButton(
+              padding: EdgeInsets.zero,
+              minimumSize: const Size(44, 44),
+              onPressed: onVoiceChat,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: onVoiceChat != null
+                      ? AppColors.textPrimary
+                      : AppColors.surfaceContainer,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  CupertinoIcons.waveform,
+                  size: 18,
+                  color: onVoiceChat != null
+                      ? AppColors.surface
+                      : AppColors.textMuted,
+                ),
               ),
-              child: Icon(
-                CupertinoIcons.arrow_up,
-                size: 18,
-                color: canSend ? CupertinoColors.white : AppColors.textMuted,
+            ),
+          )
+        else
+          Semantics(
+            button: true,
+            enabled: canSend,
+            label: 'Send message',
+            child: CupertinoButton(
+              padding: EdgeInsets.zero,
+              minimumSize: const Size(44, 44),
+              onPressed: canSend ? onSend : null,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: canSend
+                      ? AppColors.primary
+                      : AppColors.surfaceContainer,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  CupertinoIcons.arrow_up,
+                  size: 18,
+                  color: canSend ? CupertinoColors.white : AppColors.textMuted,
+                ),
               ),
             ),
           ),
-        ),
       ],
     );
   }

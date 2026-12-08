@@ -326,6 +326,20 @@ Tests: `test/assignments_test.dart`, `backend/test/assignments.test.js`.
 Supports attached files/photos (`attached:` list of `LibraryDoc`s): attached text is injected first into the prompt within a 9000-char budget and cited by doc name.
 - Composer attachments: `_attach()` action sheet (Choose a file / Choose a photo) and `_photo(ScanSource.camera)`. Photos crop through `ScanReviewScreen` and downscale via `shrinkForAi`. Reading uses `MaterialIngestor.fromFile` (PDF text layer or AI vision OCR). While reading, a `_PendingChip` shows progress and can be dismissed. Sent message prefixes with `Attached: <name>`.
 - Voice input: `VoiceInput.instance` (`lib/core/services/voice_input.dart`, wraps `speech_to_text`), animated red recording button, auto-stops on silence or tap, dictates into the composer field.
+- **Voice chat** (2026-12-08, ChatGPT-style): with an empty composer the Send button becomes a waveform "Start voice chat" button → mic permission →
+  `VoiceChatScreen` (`lib/screens/student/voice_chat_screen.dart`, full-screen). Loop: listen (2.2 s pause ends the turn) → `ask` callback = chat's `_ask(q, voice: true)`
+  (question + typed answer land in the normal chat history) → `SpeechService` reads `speakableText(answer)` (markdown/LaTeX stripped, ~700 chars, then
+  "The rest is written in the chat") → listens again. Main button: send / interrupt / talk; mute (answers only shown, mic waits for a tap); End.
+  English/اردو toggle (`localeId` en_US / ur_PK, prefs `voice_chat_locale_v1`); TTS picks `ur-PK` for Urdu-script text when the device has it.
+  `StudyChatAi.answer(voice: true)` asks for a reply in the student's language, answer first, plain-text maths. Silence → "Paused", never an empty question.
+  Redesign (2026-12-08): `_VoiceOrb` (Ticker-driven wavy mint/teal layers; reacts to mic loudness via `VoiceInput.start(onLevel:)`, static under reduced motion),
+  live caption of heard words, "Show transcript" (bubbles), answer caption with "Play again", suggestion chips (`suggestions:` = `StudyAi.suggestedPrompts`,
+  Urdu list when اردو) that ask without the mic, gear → "Voice settings" sheet: read aloud, "Keep listening" (hands-free, `voice_chat_hands_free_v1`),
+  reading speed Slow/Normal/Fast (`SpeechService.rate`, `voice_chat_rate_v1`, restored on close). Header shows `aiName` ("Demo AI" without an account).
+  Tests: `test/voice_chat_test.dart` (fake voice + fake speech; the screen animates forever, so tests `pump` in steps instead of `pumpAndSettle`).
+- "Attachments are simulated in this demo" / "Attached scan: … (simulated)" on a phone = an APK built before commit `4632068`. The fix is a fresh build
+  (`build apk --release --dart-define-from-file=env/prod.json`), copied to the gitignored repo-root `StudyBuddy.apk` (rebuilt 2026-12-08). To check an APK:
+  `unzip -p <apk> lib/arm64-v8a/libapp.so | grep -a -c "Attachments are simulated"` must print 0.
 Server limits: per-minute limiter plus a **per-plan daily AI quota** (`plans.json` ↔ `plan_catalog.dart`, `assertDailyAllowance` in `src/lib/ai.js`, counts
 `ai_usage_events` kinds chat/quiz; 429 with a readable message). Needs `AI_API_KEY` in `backend/.env` (or the admin AI settings).
 Tests: `test/study_chat_ai_test.dart`, `test/study_chat_attach_test.dart`, `backend/test/ai.test.js`.

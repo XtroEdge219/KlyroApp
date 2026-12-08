@@ -36,6 +36,7 @@ class StudyChatAi {
 
   /// [attached] are files the student attached in this chat (read, not saved
   /// to the library); they are always shown to the model, newest first.
+  /// [voice] asks for a reply that reads well aloud (voice chat).
   Future<StudyChatResult> answer({
     required String question,
     required List<ChatMessage> history,
@@ -43,6 +44,7 @@ class StudyChatAi {
     List<LibraryDoc> allDocs = const [],
     List<LibraryDoc> attached = const [],
     bool groundedOnly = true,
+    bool voice = false,
   }) async {
     final latest = attached.isEmpty ? null : attached.last;
     var offline = StudyAi.reply(
@@ -82,6 +84,7 @@ class StudyChatAi {
             strict: strict,
             scoped: doc != null,
             hasAttachment: latest != null,
+            voice: voice,
           ),
         ),
         ..._historyOf(history, question),
@@ -226,6 +229,7 @@ class StudyChatAi {
     required bool strict,
     required bool scoped,
     bool hasAttachment = false,
+    bool voice = false,
   }) {
     final b = StringBuffer()
       ..writeln(
@@ -240,6 +244,16 @@ class StudyChatAi {
         'about it. If it contains questions or problems, solve them step by '
         'step and give the final answers. If the text looks garbled, say what '
         'you could read and ask for a clearer photo.',
+      );
+    }
+    if (voice) {
+      b.writeln(
+        'The student is talking to you by voice: your reply is read aloud and '
+        'also shown in the chat. Reply in the language and script they used '
+        '(English, Urdu or Roman Urdu). Start with one or two short sentences '
+        'that give the answer, then the steps if it is a problem to solve. '
+        'Write maths in plain words or simple text like 2x + 3 = 7, never '
+        'LaTeX, tables or symbols-only lines.',
       );
     }
     if (ctx.passages.isEmpty) {

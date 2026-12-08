@@ -143,8 +143,8 @@ void main() {
     ) async {
       final state = await pumpApp(tester, const AiStudyChatScreen(docId: 'd1'));
       expect(find.text('Try asking'), findsOneWidget);
-      final send = find.bySemanticsLabel('Send message');
-      expect(send, findsOneWidget);
+      // An empty box offers voice chat; Send appears once there is text.
+      expect(find.bySemanticsLabel('Start voice chat'), findsOneWidget);
 
       await _sendChat(tester, 'Explain superposition');
       expect(find.text('Explain superposition'), findsOneWidget);
