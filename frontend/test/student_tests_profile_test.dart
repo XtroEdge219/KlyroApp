@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:studybuddy/core/navigation/tab_scaffolds.dart';
 import 'package:studybuddy/core/services/speech_service.dart';
@@ -6,6 +7,7 @@ import 'package:studybuddy/core/state/app_state.dart';
 import 'package:studybuddy/core/theme/app_theme.dart';
 import 'package:studybuddy/core/widgets/glass.dart';
 import 'package:studybuddy/core/widgets/ios_widgets.dart';
+import 'package:studybuddy/core/widgets/question_card.dart';
 import 'package:studybuddy/models/models.dart';
 import 'package:studybuddy/screens/student/student_attempt_review.dart';
 import 'package:studybuddy/screens/student/student_home_and_chat.dart';
@@ -999,7 +1001,7 @@ void main() {
 
       await tester.tap(find.text('Version'));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.textContaining('1.4.5 (demo build)'), findsOneWidget);
+      expect(find.textContaining('1.4.6 (demo build)'), findsOneWidget);
       await _drainToast(tester);
 
       expect(find.text('Developer'), findsNothing);
@@ -1153,6 +1155,31 @@ void main() {
         size: _small,
       );
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a long topic pill ends in an ellipsis, never overflows', (
+      tester,
+    ) async {
+      const topic = 'Operating systems, concurrency and memory management';
+      await pumpApp(
+        tester,
+        const CupertinoPageScaffold(
+          child: SafeArea(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: QuestionCard(
+                topic: topic,
+                difficulty: 'Medium',
+                text: 'Which scheduling policy can starve a process?',
+              ),
+            ),
+          ),
+        ),
+        size: _small,
+      );
+      expect(tester.takeException(), isNull);
+      final pill = tester.renderObject<RenderParagraph>(find.text(topic));
+      expect(pill.didExceedMaxLines, isTrue);
     });
 
     testWidgets('test taking, navigator sheet and flag', (tester) async {

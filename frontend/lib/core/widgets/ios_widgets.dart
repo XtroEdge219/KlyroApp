@@ -782,14 +782,20 @@ class AppPill extends StatelessWidget {
             Icon(icon, size: 12, color: fg),
             const SizedBox(width: 4),
           ],
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: fg,
-              letterSpacing: 0.1,
-              height: 1.3,
+          // Long labels (e.g. a topic on a 320 pt phone) end in "…" instead
+          // of overflowing; loose fit keeps the pill hugging short labels.
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: fg,
+                letterSpacing: 0.1,
+                height: 1.3,
+              ),
             ),
           ),
         ],

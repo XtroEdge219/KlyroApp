@@ -275,6 +275,8 @@ the question changes or the screen closes) and `QuestionNavBar` (floating bar: r
 (`TestTakingScreen`) uses both; `McqPracticeScreen` uses the card (keeps Check answer / Next question). A selected option keeps its letter in a green badge.
 Read aloud = `lib/core/services/speech_service.dart` (`SpeechService.instance`, `flutter_tts`; tests swap in a fake, web uses speechSynthesis).
 Tests: `test/student_tests_profile_test.dart` ("Test taking" group).
+`AppPill` text is one line with an ellipsis (loose `Flexible`), so a long bank topic no longer overflows the card on 320 pt phones. The
+"320x568 test taking" test used to fail randomly on such topics; regression test "a long topic pill ends in an ellipsis, never overflows".
 Close buttons on both screens are `GlassBackButton(icon: xmark, label: 'Close …')` (round). Action bars: Instructions uses one glass pill holding
 `_BarPill` Go Back / "10 Qs • 15m" / green Start test; the Practice tab uses `_StartPracticeBar` (green gradient pill, "START PRACTICE" + white
 "10 Qs • Mixed ▶" chip; semantics label stays "Start practice · N questions" — tests find it by label, not text).
@@ -369,7 +371,7 @@ Supports attached files/photos (`attached:` list of `LibraryDoc`s): attached tex
   reading speed Slow/Normal/Fast (`SpeechService.rate`, `voice_chat_rate_v1`, restored on close). Header shows `aiName` ("Demo AI" without an account).
   Tests: `test/voice_chat_test.dart` (fake voice + fake speech; the screen animates forever, so tests `pump` in steps instead of `pumpAndSettle`).
 - "Attachments are simulated in this demo" / "Attached scan: … (simulated)" on a phone = an APK built before commit `4632068`. The fix is a fresh build
-  (`build apk --release --dart-define-from-file=env/prod.json`), copied to the gitignored repo-root `StudyBuddy.apk` (rebuilt 2026-12-08 as **1.4.5+10**).
+  (`build apk --release --dart-define-from-file=env/prod.json`), copied to the gitignored repo-root `StudyBuddy.apk` (rebuilt 2026-12-08 as **1.4.6+11**).
   A version bump touches four places: `pubspec.yaml`, `ErrorReporter.appVersion`, the Profile "Version" row/toast in `student_tests_and_profile.dart`,
   and its expectation in `test/student_tests_profile_test.dart`. Check a build with `aapt2 dump badging <apk>` (`C:\Android\Sdk\build-tools\37.0.0`). To check an APK:
   `unzip -p <apk> lib/arm64-v8a/libapp.so | grep -a -c "Attachments are simulated"` must print 0.
