@@ -6,6 +6,7 @@ import '../../core/state/app_state.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/glass.dart';
 import '../../core/widgets/ios_widgets.dart';
+import '../../core/widgets/topic_icon.dart';
 import '../../models/models.dart';
 import 'teacher_lessons.dart' show CreateLessonPlanScreen;
 
@@ -635,6 +636,8 @@ class _TopicCard extends StatelessWidget {
         children: [
           Row(
             children: [
+              TopicIcon(stat.topic),
+              const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: Text(
                   stat.topic,

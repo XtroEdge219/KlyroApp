@@ -1,8 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 
 import '../../core/navigation/tab_nav.dart';
+import '../../core/services/api/api_client.dart';
+import '../../core/services/classroom/class_roster.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/app_loader.dart';
 import '../../core/widgets/glass.dart';
 import '../../core/widgets/ios_widgets.dart';
 import '../../models/models.dart';
@@ -46,11 +51,19 @@ String _initials(String name) {
   return (parts.first[0] + parts.last[0]).toUpperCase();
 }
 
-/// Average over students that actually have a grade (0 = not graded yet).
-int _classAverage(ClassRoom c) {
-  final graded = c.students.where((s) => s.average > 0).toList();
-  if (graded.isEmpty) return 0;
-  return (graded.fold<int>(0, (a, s) => a + s.average) / graded.length).round();
+/// Average of the papers graded in the class's exams (0 = nothing graded yet).
+int _classAverage(AppState state, ClassRoom c) =>
+    ClassRoster.paperAverage(state.exams, classId: c.id) ?? 0;
+
+String _shortDate(DateTime d) {
+  const months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+  final l = d.toLocal();
+  final now = DateTime.now();
+  return '${l.day} ${months[l.month - 1]}'
+      '${l.year == now.year ? '' : ' ${l.year}'}';
 }
 
 AppTone _bandTone(int avg) {
@@ -59,6 +72,10 @@ AppTone _bandTone(int avg) {
   if (avg >= 65) return AppTone.warning;
   return AppTone.danger;
 }
+
+/// Tone for a real mark; null = nothing graded (a genuine 0% is still red).
+AppTone _markTone(int? percent) =>
+    percent == null ? AppTone.neutral : _bandTone(percent < 1 ? 1 : percent);
 
 Color _bandColor(int avg) {
   if (avg <= 0) return AppColors.textMuted;
@@ -245,14 +262,11 @@ class TeacherHomeScreen extends StatelessWidget {
     final review = state.examsAwaitingReview;
     final unread = state.unreadCount;
 
-    // Average across every graded student in every class.
-    final graded = [
-      for (final c in classes) ...c.students.where((s) => s.average > 0),
-    ];
-    final overallAvg = graded.isEmpty
-        ? null
-        : (graded.fold<int>(0, (a, s) => a + s.average) / graded.length)
-              .round();
+    // Average of every graded paper in the teacher's classes.
+    final classIds = {for (final c in classes) c.id};
+    final overallAvg = ClassRoster.paperAverage(
+      state.exams.where((e) => classIds.contains(e.classId)),
+    );
 
     final ordered = [
       ...classes.where((c) => _meetsToday(c.schedule)),
@@ -669,7 +683,7 @@ class _ClassCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = classRoom;
-    final avg = _classAverage(c);
+    final avg = _classAverage(AppScope.of(context), c);
     return AppTap(
       onTap: onTap,
       child: GlassSurface(
@@ -975,11 +989,37 @@ class _ClassDetailScreenState extends State<ClassDetailScreen> {
   _RosterSort _sort = _RosterSort.name;
   final _search = TextEditingController();
   String _query = '';
+  bool _loadingMembers = false;
+  String? _membersError;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadMembers());
+  }
 
   @override
   void dispose() {
     _search.dispose();
     super.dispose();
+  }
+
+  /// Server accounts: fetches the students who joined with the class code.
+  Future<void> _loadMembers() async {
+    if (!mounted) return;
+    final state = AppScope.read(context);
+    if (!state.isRemote || state.classById(widget.classId) == null) return;
+    setState(() {
+      _loadingMembers = true;
+      _membersError = null;
+    });
+    try {
+      await state.classMembers(widget.classId);
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _membersError = e.message);
+    } finally {
+      if (mounted) setState(() => _loadingMembers = false);
+    }
   }
 
   Future<void> _more(AppState state, ClassRoom c) async {
@@ -1000,6 +1040,7 @@ class _ClassDetailScreenState extends State<ClassDetailScreen> {
       await _addStudent(state, c);
     } else if (access && choice == 1) {
       await pushPage(context, ClassAccessScreen(classId: c.id));
+      unawaited(_loadMembers());
     } else {
       final ok = await _confirmDeleteClass(context, c);
       if (!ok || !mounted) return;
@@ -1030,12 +1071,40 @@ class _ClassDetailScreenState extends State<ClassDetailScreen> {
     }
   }
 
-  void _showStudent(ClassRoom c, ClassStudent s) {
-    final ranked = [...c.students]
-      ..sort((a, b) => b.average.compareTo(a.average));
-    final rank = ranked.indexWhere((e) => e.id == s.id) + 1;
-    final classAvg = _classAverage(c);
-    final diff = s.average - classAvg;
+  Widget _avatar(RosterEntry s, double size) {
+    final m = s.member;
+    if (m == null) return AppAvatar(_initials(s.name), size: size);
+    return MemberAvatar(
+      userId: m.id,
+      name: m.name,
+      initials: _initials(m.name),
+      version: m.avatarUpdatedAt,
+      size: size,
+    );
+  }
+
+  /// One line under a roster name, built only from what is known.
+  String _rosterLine(RosterEntry s, {required bool remote}) {
+    final parts = [
+      s.graded
+          ? '${_plural(s.results.length, 'paper')} graded'
+          : 'No marks yet',
+      if (s.member != null)
+        'joined ${_shortDate(s.member!.joinedAt)}'
+      else if (remote)
+        'paper only',
+    ];
+    return parts.join(' · ');
+  }
+
+  void _showStudent(ClassRoom c, RosterEntry s, List<RosterEntry> all) {
+    final avg = s.average ?? 0;
+    final graded = all.where((e) => e.graded).toList()
+      ..sort((a, b) => b.average!.compareTo(a.average!));
+    final rank = graded.indexWhere((e) => e.id == s.id) + 1;
+    final classAvg = _classAverage(AppScope.read(context), c);
+    final diff = avg - classAvg;
+    final m = s.member;
     showAppSheet<void>(
       context,
       title: 'Student',
@@ -1051,7 +1120,7 @@ class _ClassDetailScreenState extends State<ClassDetailScreen> {
           children: [
             Row(
               children: [
-                AppAvatar(_initials(s.name), size: 56),
+                _avatar(s, 56),
                 const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: Column(
@@ -1059,7 +1128,12 @@ class _ClassDetailScreenState extends State<ClassDetailScreen> {
                     children: [
                       Text(s.name, style: AppTypography.title2),
                       const SizedBox(height: 2),
-                      Text(_classTitle(c), style: AppTypography.bodySecondary),
+                      Text(
+                        m?.email ?? _classTitle(c),
+                        style: AppTypography.bodySecondary,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ],
                   ),
                 ),
@@ -1073,33 +1147,72 @@ class _ClassDetailScreenState extends State<ClassDetailScreen> {
                   icon: CupertinoIcons.chart_bar,
                   title: 'Average grade',
                   trailing: AppPill(
-                    s.average == 0 ? 'Not graded' : '${s.average}%',
-                    tone: _bandTone(s.average),
+                    s.graded ? '$avg%' : 'Not graded',
+                    tone: _markTone(s.average),
                   ),
                 ),
                 AppRow(
-                  icon: CupertinoIcons.calendar,
-                  title: 'Attendance',
-                  value: '${s.attendance}%',
+                  icon: CupertinoIcons.doc_checkmark,
+                  title: 'Papers graded',
+                  value: '${s.results.length}',
                 ),
                 AppRow(
                   icon: CupertinoIcons.star,
                   title: 'Class rank',
-                  value: s.average == 0
-                      ? 'Unranked'
-                      : '$rank of ${c.students.length}',
+                  value: s.graded ? '$rank of ${graded.length}' : 'Unranked',
                 ),
                 AppRow(
                   icon: CupertinoIcons.flag,
                   title: 'Standing',
-                  subtitle: s.average == 0 || classAvg == 0
+                  subtitle: !s.graded || classAvg == 0
                       ? null
                       : diff == 0
                       ? 'Exactly at the class average.'
                       : '${diff.abs()} points ${diff > 0 ? 'above' : 'below'} the class average.',
-                  value: _bandLabel(s.average),
+                  value: _bandLabel(s.graded && avg < 1 ? 1 : avg),
+                ),
+                AppRow(
+                  icon: m == null
+                      ? CupertinoIcons.person_crop_circle_badge_plus
+                      : CupertinoIcons.person_crop_circle_badge_checkmark,
+                  title: m == null ? 'Added by you' : 'Joined with code',
+                  value: m == null ? null : _shortDate(m.joinedAt),
                 ),
               ],
+            ),
+            const SizedBox(height: AppSpacing.xl),
+            AppSection(
+              margin: EdgeInsets.zero,
+              header: 'Results',
+              footer: s.graded
+                  ? null
+                  : 'Marks appear here once a paper of theirs is graded '
+                        'or they finish an assigned test.',
+              children: s.graded
+                  ? [
+                      for (final r in s.results)
+                        AppRow(
+                          icon: r.online
+                              ? CupertinoIcons.device_phone_portrait
+                              : CupertinoIcons.doc_text_viewfinder,
+                          iconColor: AppColors.textSecondary,
+                          title: r.exam.title,
+                          subtitle:
+                              '${_shortDate(r.date)} · '
+                              '${r.online ? 'In the app' : 'Scanned paper'}',
+                          trailing: AppPill(
+                            '${r.percent}%',
+                            tone: _markTone(r.percent),
+                          ),
+                        ),
+                    ]
+                  : [
+                      AppRow(
+                        icon: CupertinoIcons.doc_text,
+                        iconColor: AppColors.textMuted,
+                        title: 'No graded papers yet',
+                      ),
+                    ],
             ),
           ],
         ),
@@ -1126,17 +1239,23 @@ class _ClassDetailScreenState extends State<ClassDetailScreen> {
       );
     }
 
-    final avg = _classAverage(c);
+    final avg = _classAverage(state, c);
     final exams = state.exams.where((e) => e.classId == c.id).toList();
+
+    final remote = state.isRemote;
+    final members = state.cachedMembers(c.id);
+    final everyone = ClassRoster.build(c, exams, members: members);
+    // Joined students are still loading: don't flash an empty class.
+    final waiting = remote && members == null && _membersError == null;
 
     final q = _query.trim().toLowerCase();
     final roster =
-        c.students
+        everyone
             .where((s) => q.isEmpty || s.name.toLowerCase().contains(q))
             .toList()
           ..sort((a, b) {
             if (_sort == _RosterSort.grade) {
-              final byGrade = b.average.compareTo(a.average);
+              final byGrade = (b.average ?? -1).compareTo(a.average ?? -1);
               if (byGrade != 0) return byGrade;
             }
             return a.name.toLowerCase().compareTo(b.name.toLowerCase());
@@ -1176,7 +1295,9 @@ class _ClassDetailScreenState extends State<ClassDetailScreen> {
               ),
               _InfoLine(
                 icon: CupertinoIcons.person_2,
-                text: _plural(c.students.length, 'student'),
+                text: waiting
+                    ? 'Loading students…'
+                    : _plural(everyone.length, 'student'),
               ),
               const SizedBox(height: AppSpacing.md),
               const AppHairline(),
@@ -1267,15 +1388,40 @@ class _ClassDetailScreenState extends State<ClassDetailScreen> {
 
         // Roster
         AppSectionTitle(
-          'Students (${c.students.length})',
+          waiting ? 'Students' : 'Students (${everyone.length})',
           actionLabel: 'Add student',
           onAction: () => _addStudent(state, c),
         ),
-        if (c.students.isEmpty)
+        if (_membersError != null)
+          AppSection(
+            children: [
+              AppRow(
+                icon: CupertinoIcons.wifi_slash,
+                iconColor: AppColors.warning,
+                title: 'Couldn’t load joined students',
+                subtitle: _membersError,
+                trailing: AppNavIconButton(
+                  icon: CupertinoIcons.refresh,
+                  semanticLabel: 'Try again',
+                  onPressed: _loadMembers,
+                ),
+              ),
+            ],
+          ),
+        if (waiting || (_loadingMembers && everyone.isEmpty))
+          const Padding(
+            padding: EdgeInsets.all(AppSpacing.xl),
+            child: AppLoader(label: 'Loading students…'),
+          )
+        else if (everyone.isEmpty)
           AppEmptyState(
             icon: CupertinoIcons.person_add,
             title: 'No students yet',
-            message: 'Add students to track grades and attendance.',
+            message: remote
+                ? 'Share the class code from ⋯ › Class code & students, or add '
+                      'names for scanned papers. Marks show up once papers are graded.'
+                : 'Add students by name. Their marks show up once their papers '
+                      'are graded.',
             actionLabel: 'Add a student',
             onAction: () => _addStudent(state, c),
           )
@@ -1318,15 +1464,15 @@ class _ClassDetailScreenState extends State<ClassDetailScreen> {
                   KeyedSubtree(
                     key: ValueKey('student-${s.id}'),
                     child: AppRow(
-                      leading: AppAvatar(_initials(s.name), size: 40),
+                      leading: _avatar(s, 40),
                       title: s.name,
-                      subtitle: 'Attendance ${s.attendance}%',
+                      subtitle: _rosterLine(s, remote: remote),
                       trailing: AppPill(
-                        s.average == 0 ? 'New' : '${s.average}%',
-                        tone: _bandTone(s.average),
+                        s.average == null ? 'No marks' : '${s.average}%',
+                        tone: _markTone(s.average),
                       ),
                       chevron: true,
-                      onTap: () => _showStudent(c, s),
+                      onTap: () => _showStudent(c, s, everyone),
                     ),
                   ),
               ],
@@ -1384,9 +1530,10 @@ class _AddStudentSheetState extends State<_AddStudentSheet> {
       error = 'This class no longer exists.';
     } else if (name.length < 2) {
       error = 'Enter the student’s full name.';
-    } else if (current.students.any(
-      (s) => s.name.toLowerCase() == name.toLowerCase(),
-    )) {
+    } else if ([
+      ...current.students.map((s) => s.name),
+      ...?widget.state.cachedMembers(current.id)?.map((m) => m.name),
+    ].any((n) => n.toLowerCase() == name.toLowerCase())) {
       error = '$name is already in this class.';
     }
     if (error != null) {

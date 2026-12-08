@@ -508,20 +508,17 @@ class SavedQuiz {
 
 // ───────────────────────── Teacher ─────────────────────────
 
+/// A name the teacher added to a class roster (for scanned papers). Students
+/// who join with the class code are [ClassMember]s; marks for both come from
+/// graded papers (`ClassRoster`).
 class ClassStudent {
   final String id;
   final String name;
 
-  /// Average grade 0–100.
+  /// Stored grade from older app versions; not shown (marks come from papers).
   final int average;
-  final int attendance;
 
-  const ClassStudent({
-    required this.id,
-    required this.name,
-    required this.average,
-    this.attendance = 95,
-  });
+  const ClassStudent({required this.id, required this.name, this.average = 0});
 }
 
 class ClassRoom {
@@ -559,11 +556,6 @@ class ClassRoom {
         students: students ?? this.students,
         joinCode: joinCode ?? this.joinCode,
       );
-
-  int get average => students.isEmpty
-      ? 0
-      : (students.fold<int>(0, (s, e) => s + e.average) / students.length)
-            .round();
 }
 
 /// A class a student has joined with its code.

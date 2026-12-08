@@ -189,6 +189,7 @@ class AppState extends ChangeNotifier {
     _attempts.clear();
     _savedQuizzes.clear();
     _classes.clear();
+    _members.clear();
     _enrollments.clear();
     _lessons.clear();
     _exams.clear();
@@ -965,15 +966,31 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  final Map<String, List<ClassMember>> _members = {};
+
+  /// Last loaded [classMembers] of [classId]; null until they have been fetched.
+  List<ClassMember>? cachedMembers(String classId) => _members[classId];
+
   /// Teacher: student accounts enrolled in [classId].
   Future<List<ClassMember>> classMembers(String classId) async {
     await _queue; // the class must have reached the server first
     final out = await _session.get('/api/classes/$classId/members');
-    return parseAll(out['items'], memberFromApi);
+    final members = parseAll(out['items'], memberFromApi);
+    _members[classId] = members;
+    notifyListeners();
+    return members;
   }
 
   Future<void> removeClassMember(String classId, String studentId) async {
     await _session.delete('/api/classes/$classId/members/$studentId');
+    final cached = _members[classId];
+    if (cached != null) {
+      _members[classId] = [
+        for (final m in cached)
+          if (m.id != studentId) m,
+      ];
+      notifyListeners();
+    }
   }
 
   /// Teacher: replaces the join code. The old one stops working at once.
@@ -1444,15 +1461,10 @@ class AppState extends ChangeNotifier {
       ),
     ]);
 
-    // Teacher classes
-    List<ClassStudent> roster(String prefix, List<(String, int)> rows) => [
-      for (var i = 0; i < rows.length; i++)
-        ClassStudent(
-          id: '$prefix$i',
-          name: rows[i].$1,
-          average: rows[i].$2,
-          attendance: 88 + (i * 3) % 12,
-        ),
+    // Teacher classes. Marks come from graded papers, never from the roster.
+    List<ClassStudent> roster(String prefix, List<String> names) => [
+      for (var i = 0; i < names.length; i++)
+        ClassStudent(id: '$prefix$i', name: names[i]),
     ];
 
     final physicsA = ClassRoom(
@@ -1463,14 +1475,14 @@ class AppState extends ChangeNotifier {
       room: 'Room 204',
       schedule: 'Mon · Wed · Fri  09:00',
       students: roster('s1_', const [
-        ('Jane Doe', 94),
-        ('Alex Smith', 88),
-        ('Claire Vance', 98),
-        ('David Miller', 82),
-        ('Priya Nair', 91),
-        ('Omar Haddad', 76),
-        ('Sofia Rossi', 85),
-        ('Liam Chen', 69),
+        'Jane Doe',
+        'Alex Smith',
+        'Claire Vance',
+        'David Miller',
+        'Priya Nair',
+        'Omar Haddad',
+        'Sofia Rossi',
+        'Liam Chen',
       ]),
     );
     final physicsB = ClassRoom(
@@ -1481,12 +1493,12 @@ class AppState extends ChangeNotifier {
       room: 'Room 206',
       schedule: 'Tue · Thu  11:00',
       students: roster('s2_', const [
-        ('Hannah Brooks', 90),
-        ('Mateo Silva', 79),
-        ('Yuki Tanaka', 93),
-        ('Noah Williams', 72),
-        ('Amara Okafor', 87),
-        ('Ethan Park', 81),
+        'Hannah Brooks',
+        'Mateo Silva',
+        'Yuki Tanaka',
+        'Noah Williams',
+        'Amara Okafor',
+        'Ethan Park',
       ]),
     );
     final adv = ClassRoom(
@@ -1497,10 +1509,10 @@ class AppState extends ChangeNotifier {
       room: 'Lab 2',
       schedule: 'Wed · Fri  14:00',
       students: roster('s3_', const [
-        ('Isabella Moretti', 96),
-        ('Kwame Mensah', 89),
-        ('Zoe Lambert', 92),
-        ('Rahul Verma', 84),
+        'Isabella Moretti',
+        'Kwame Mensah',
+        'Zoe Lambert',
+        'Rahul Verma',
       ]),
     );
     _classes.addAll([physicsA, physicsB, adv]);

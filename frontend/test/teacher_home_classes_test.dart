@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:studybuddy/core/services/classroom/class_roster.dart';
 import 'package:studybuddy/core/widgets/ios_widgets.dart';
 import 'package:studybuddy/models/models.dart';
 import 'package:studybuddy/screens/teacher/teacher_home_and_classes.dart';
@@ -357,44 +358,104 @@ void main() {
       // Exam for this class only.
       expect(find.text('Kinematics Quiz'), findsOneWidget);
       expect(find.text('Midterm 1: Acoustics & Waves'), findsNothing);
+      // Nothing graded in this class: no invented marks or attendance.
+      expect(find.text('No marks'), findsNWidgets(6));
+      expect(find.text('No marks yet'), findsNWidgets(6));
+      expect(find.textContaining('Attendance'), findsNothing);
+      expect(find.text('—'), findsOneWidget); // class average
+    });
+
+    testWidgets('marks come from the graded papers', (tester) async {
+      final state = await pumpApp(
+        tester,
+        const ClassDetailScreen(classId: 'c1'),
+        role: UserRole.teacher,
+        size: const Size(390, 2000),
+      );
+      final roster = ClassRoster.build(state.classById('c1')!, state.exams);
+      expect(roster.every((s) => s.results.length == 1), isTrue);
+      for (final s in roster) {
+        expect(
+          find.descendant(
+            of: find.byKey(ValueKey('student-${s.id}')),
+            matching: find.text('${s.average}%'),
+          ),
+          findsOneWidget,
+          reason: s.name,
+        );
+      }
+      expect(find.text('1 paper graded'), findsNWidgets(8));
+      final avg = ClassRoster.paperAverage(state.exams, classId: 'c1');
+      expect(find.text('$avg%'), findsWidgets);
     });
 
     testWidgets('sorts by name and grade and filters by search', (
       tester,
     ) async {
-      await pumpApp(
+      final state = await pumpApp(
         tester,
-        const ClassDetailScreen(classId: 'c2'),
+        const ClassDetailScreen(classId: 'c1'),
         role: UserRole.teacher,
-        size: const Size(390, 1500),
+        size: const Size(390, 2000),
       );
 
       double y(String name) => tester.getTopLeft(find.text(name)).dy;
 
       // Name order (A-Z).
-      expect(y('Amara Okafor') < y('Ethan Park'), isTrue);
-      expect(y('Ethan Park') < y('Hannah Brooks'), isTrue);
-      expect(y('Hannah Brooks') < y('Yuki Tanaka'), isTrue);
+      expect(y('Alex Smith') < y('Claire Vance'), isTrue);
+      expect(y('Claire Vance') < y('Jane Doe'), isTrue);
+      expect(y('Jane Doe') < y('Sofia Rossi'), isTrue);
 
-      // Grade order (highest first): Yuki 93, Hannah 90, Amara 87.
+      // Grade order: highest real mark first.
+      final byMark = ClassRoster.build(state.classById('c1')!, state.exams)
+        ..sort((a, b) {
+          final c = b.average!.compareTo(a.average!);
+          return c != 0 ? c : a.name.compareTo(b.name);
+        });
       await tester.tap(find.text('Grade'));
       await tester.pumpAndSettle();
-      expect(y('Yuki Tanaka') < y('Hannah Brooks'), isTrue);
-      expect(y('Hannah Brooks') < y('Amara Okafor'), isTrue);
-      expect(y('Amara Okafor') < y('Noah Williams'), isTrue);
+      for (var i = 1; i < byMark.length; i++) {
+        expect(y(byMark[i - 1].name) < y(byMark[i].name), isTrue);
+      }
 
       // Search.
-      await tester.enterText(find.byType(CupertinoTextField), 'yuki');
+      await tester.enterText(find.byType(CupertinoTextField), 'priya');
       await tester.pump();
-      expect(find.text('Yuki Tanaka'), findsOneWidget);
-      expect(find.text('Hannah Brooks'), findsNothing);
+      expect(find.text('Priya Nair'), findsOneWidget);
+      expect(find.text('Jane Doe'), findsNothing);
 
       await tester.enterText(find.byType(CupertinoTextField), 'zzz');
       await tester.pump();
       expect(find.text('No students match “zzz”.'), findsOneWidget);
     });
 
-    testWidgets('student row opens a details sheet', (tester) async {
+    testWidgets('student row opens a details sheet with real results', (
+      tester,
+    ) async {
+      final state = await pumpApp(
+        tester,
+        const ClassDetailScreen(classId: 'c1'),
+        role: UserRole.teacher,
+        size: const Size(390, 2000),
+      );
+      final top = (ClassRoster.build(
+        state.classById('c1')!,
+        state.exams,
+      )..sort((a, b) => b.average!.compareTo(a.average!))).first;
+      await tester.tap(find.text(top.name));
+      await tester.pumpAndSettle();
+      expect(find.text('Class rank'), findsOneWidget);
+      expect(find.text('1 of 8'), findsOneWidget);
+      expect(find.text('Papers graded'), findsOneWidget);
+      expect(find.text('RESULTS'), findsOneWidget);
+      expect(find.text('Midterm 1: Acoustics & Waves'), findsWidgets);
+      expect(find.text('Attendance'), findsNothing);
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      expect(find.text('Class rank'), findsNothing);
+    });
+
+    testWidgets('a student without papers is unranked', (tester) async {
       await pumpApp(
         tester,
         const ClassDetailScreen(classId: 'c2'),
@@ -403,12 +464,9 @@ void main() {
       );
       await tester.tap(find.text('Yuki Tanaka'));
       await tester.pumpAndSettle();
-      expect(find.text('Class rank'), findsOneWidget);
-      expect(find.text('1 of 6'), findsOneWidget);
-      expect(find.text('Excelling'), findsOneWidget);
-      await tester.tap(find.text('Done'));
-      await tester.pumpAndSettle();
-      expect(find.text('Class rank'), findsNothing);
+      expect(find.text('Unranked'), findsOneWidget);
+      expect(find.text('Not graded'), findsOneWidget);
+      expect(find.text('No graded papers yet'), findsOneWidget);
     });
 
     testWidgets('add student validates and updates the roster', (tester) async {

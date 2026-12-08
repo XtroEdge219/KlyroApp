@@ -745,27 +745,27 @@ class _AssessmentGeneratorSetupScreenState
                 ? 'Only ${_plural(unique, 'distinct question')} match these topics, so the extras repeat with shuffled options.'
                 : '${_plural(_count, 'question')} × ${_plural(_marks, 'mark')} = ${_plural(_count * _marks, 'mark')} in total.',
             children: [
-              AppRow(
+              _PaperRow(
                 title: 'Questions',
-                trailing: AppStepper(
+                stepper: AppStepper(
                   value: _count,
                   min: ExamGenerator.minQuestions,
                   max: ExamGenerator.maxQuestions,
                   onChanged: (v) => setState(() => _count = v),
                 ),
               ),
-              AppRow(
+              _PaperRow(
                 title: 'Marks per question',
-                trailing: AppStepper(
+                stepper: AppStepper(
                   value: _marks,
                   min: 1,
                   max: 10,
                   onChanged: (v) => setState(() => _marks = v),
                 ),
               ),
-              AppRow(
+              _PaperRow(
                 title: 'Duration',
-                trailing: AppStepper(
+                stepper: AppStepper(
                   value: _duration,
                   min: 15,
                   max: 180,
@@ -775,12 +775,17 @@ class _AssessmentGeneratorSetupScreenState
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.all(AppSpacing.md),
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.standard,
+                  AppSpacing.sm,
+                  AppSpacing.standard,
+                  AppSpacing.md,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('Difficulty', style: AppTypography.bodySecondary),
-                    const SizedBox(height: AppSpacing.sm),
+                    const SizedBox(height: 6),
                     AppSegmented<int>(
                       options: const {
                         1: 'Easy',
@@ -803,6 +808,44 @@ class _AssessmentGeneratorSetupScreenState
             helperText: 'Printed at the top of every exam paper and OMR sheet.',
             textCapitalization: TextCapitalization.words,
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Compact title + stepper row for the Paper section: the stepper's 44pt
+/// buttons already give the height, so the row adds only a little padding.
+class _PaperRow extends StatelessWidget {
+  final String title;
+  final Widget stepper;
+
+  const _PaperRow({required this.title, required this.stepper});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(
+        left: AppSpacing.standard,
+        // The +/- circles are 32pt inside 44pt targets: 10 + 6 lines the
+        // visible edge up with the Difficulty control below.
+        right: 10,
+        top: 2,
+        bottom: 2,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              style: AppTypography.body.copyWith(
+                fontSize: 16,
+                color: AppColors.textPrimary,
+              ),
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          stepper,
         ],
       ),
     );

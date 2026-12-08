@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:studybuddy/core/services/exam_generator.dart';
 import 'package:studybuddy/core/state/app_state.dart';
+import 'package:studybuddy/core/widgets/glass.dart';
 import 'package:studybuddy/core/widgets/ios_widgets.dart';
 import 'package:studybuddy/models/models.dart';
 import 'package:studybuddy/screens/teacher/teacher_lesson_and_assessment.dart';
@@ -228,6 +229,22 @@ void main() {
       expect(exam.classId, 'c1');
       expect(find.text('Edit exam'), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('the topics card is as wide as the other cards', (
+      tester,
+    ) async {
+      await _pumpTeacher(
+        tester,
+        const AssessmentGeneratorSetupScreen(classId: 'c1'),
+      );
+      Rect card(Finder inside) => tester.getRect(
+        find.ancestor(of: inside, matching: find.byType(GlassSurface)).first,
+      );
+      final topics = card(find.byType(Wrap).first);
+      final cls = card(find.text('Subject'));
+      expect(topics.left, cls.left);
+      expect(topics.width, cls.width);
     });
 
     testWidgets('fits 320x568', (tester) async {

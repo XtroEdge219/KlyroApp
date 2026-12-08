@@ -380,7 +380,11 @@ class AppSection extends StatelessWidget {
                 ],
               ),
             ),
-          GlassSurface(child: Column(children: items)),
+          // Full width even when the content is narrower (e.g. a chip Wrap).
+          SizedBox(
+            width: double.infinity,
+            child: GlassSurface(child: Column(children: items)),
+          ),
           if (footer != null)
             Padding(
               padding: const EdgeInsets.only(
@@ -1270,9 +1274,10 @@ class _AppTextFieldState extends State<AppTextField> {
             onChanged: w.onChanged,
             onSubmitted: w.onSubmitted,
             style: AppTypography.body.copyWith(fontSize: 16),
+            // textMuted is too faint to read as a hint (2.5:1 on the field).
             placeholderStyle: AppTypography.body.copyWith(
               fontSize: 16,
-              color: AppColors.textMuted,
+              color: AppColors.textSecondary.withValues(alpha: 0.85),
             ),
             cursorColor: AppColors.primary,
             padding: const EdgeInsets.symmetric(

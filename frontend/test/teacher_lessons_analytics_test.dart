@@ -233,6 +233,22 @@ void main() {
   });
 
   group('Create and generated lesson', () {
+    testWidgets('the topic hint follows the chosen subject', (tester) async {
+      await pumpApp(
+        tester,
+        const CreateLessonPlanScreen(),
+        role: UserRole.teacher,
+      );
+      expect(find.text('e.g. Standing waves on a string'), findsOneWidget);
+      await tester.tap(find.text('Mathematics'));
+      await tester.pump();
+      expect(find.text('e.g. Solving quadratic equations'), findsOneWidget);
+      expect(find.text('e.g. Standing waves on a string'), findsNothing);
+      await tester.tap(find.text('Other'));
+      await tester.pump();
+      expect(find.text('What will this lesson cover?'), findsOneWidget);
+    });
+
     testWidgets('validates, generates, saves and shows the plan', (
       tester,
     ) async {

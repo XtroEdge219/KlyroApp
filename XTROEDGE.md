@@ -174,6 +174,11 @@ user-safe). Title/subject autofill until the user edits them (`StudyAi.guessSubj
 - Solution page: "One at a time" mode reveals steps and the answer on demand.
 - Tests: `test/solver_features_test.dart`, `test/student_solver_mcq_test.dart`.
 
+## Topic icons
+`lib/core/widgets/topic_icon.dart`: `TopicIcon(topic)` = tinted tile with a vector line icon (CustomPainter on a 24-unit grid, Lucide-style; no SVG package,
+no emoji). `TopicGlyph.of(name)` matches keywords in order (specific first: "Thermodynamics" → heat, not gear); unknown → book. Used by the teacher
+Reports "Topic mastery" cards (`_TopicCard` in `teacher_analytics.dart`). `test/topic_icon_test.dart` fails if a question-bank topic falls back to the book.
+
 ## Loaders
 `lib/core/widgets/app_loader.dart`: `AppSpinner` (brand-green arc, `size`/`color`; pulses instead of rotating with reduced motion),
 `AppLoader` (centred spinner + optional caption, for lists/cards), `AppLoadingScreen` (full screen, used by `_RootGate` while a session
@@ -320,6 +325,14 @@ Students see "Assigned to you" (`lib/screens/student/assigned_tests_screens.dart
 `assignment_closed` once it has passed. Client side: `lib/core/services/classroom/assignments.dart`, `AppState.refreshAssignments`.
 Tests: `test/assignments_test.dart`, `backend/test/assignments.test.js`.
 
+## Class roster (teacher class page, real data)
+`ClassDetailScreen` lists `ClassRoster.build(class, exams, members:)` (`lib/core/services/classroom/class_roster.dart`): students who joined with the code
+(`AppState.classMembers` → `GET /api/classes/:id/members`, cached in `cachedMembers(classId)`, cleared on sign-out; server mode only, loader + retry row)
+plus names the teacher added (`ClassRoom.students`, "paper only"), deduped by name. Marks come **only from graded papers** of that class (online
+submissions match by `studentId`, scanned ones by name); no papers → "No marks" / "Unranked". `ClassStudent.attendance` and `ClassRoom.average` are gone;
+the stored `ClassStudent.average` is legacy and never shown. Class/home averages use `ClassRoster.paperAverage`. Demo seed rosters are names only.
+Tests: `test/class_roster_test.dart`, `test/teacher_home_classes_test.dart`, class page test in `test/account_access_test.dart`.
+
 ## Study chat (AI + retrieval)
 `lib/core/services/study_chat_ai.dart` (`StudyChatResult.usedAi`): retrieves passages from `LibraryDoc.content` (`StudyAi.bestPassages`), asks the model through
 `QuizServices.buildAiClient()` / the built-in `/api/ai/chat`, and falls back to the offline `StudyAi` "Demo AI" (with the failure reason) when AI is off or fails.
@@ -330,7 +343,7 @@ Supports attached files/photos (`attached:` list of `LibraryDoc`s): attached tex
   `VoiceChatScreen` (`lib/screens/student/voice_chat_screen.dart`, full-screen). Loop: listen (2.2 s pause ends the turn) → `ask` callback = chat's `_ask(q, voice: true)`
   (question + typed answer land in the normal chat history) → `SpeechService` reads `speakableText(answer)` (markdown/LaTeX stripped, ~700 chars, then
   "The rest is written in the chat") → listens again. Main button: send / interrupt / talk; mute (answers only shown, mic waits for a tap); End.
-  English/اردو toggle (`localeId` en_US / ur_PK, prefs `voice_chat_locale_v1`); TTS picks `ur-PK` for Urdu-script text when the device has it.
+  English/اردو choice in the Voice settings sheet, "Language" section (header pill removed 2026-12-08; `localeId` en_US / ur_PK, prefs `voice_chat_locale_v1`); TTS picks `ur-PK` for Urdu-script text when the device has it.
   `StudyChatAi.answer(voice: true)` asks for a reply in the student's language, answer first, plain-text maths. Silence → "Paused", never an empty question.
   Redesign (2026-12-08): `_VoiceOrb` (Ticker-driven wavy mint/teal layers; reacts to mic loudness via `VoiceInput.start(onLevel:)`, static under reduced motion),
   live caption of heard words, "Show transcript" (bubbles), answer caption with "Play again", suggestion chips (`suggestions:` = `StudyAi.suggestedPrompts`,

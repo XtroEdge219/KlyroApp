@@ -222,12 +222,7 @@ Json classToApi(ClassRoom c) => {
   'schedule': c.schedule,
   'students': [
     for (final s in c.students)
-      {
-        'id': s.id,
-        'name': s.name,
-        'average': s.average,
-        'attendance': s.attendance,
-      },
+      {'id': s.id, 'name': s.name, 'average': s.average},
   ],
 };
 
@@ -245,7 +240,6 @@ ClassRoom classFromApi(Json j) => ClassRoom(
       id: s['id'] as String? ?? '',
       name: s['name'] as String? ?? '',
       average: s['average'] as int? ?? 0,
-      attendance: s['attendance'] as int? ?? 95,
     ),
   ),
 );

@@ -9,6 +9,7 @@ import 'package:studybuddy/core/services/api/codec.dart';
 import 'package:studybuddy/core/state/app_state.dart';
 import 'package:studybuddy/models/models.dart';
 import 'package:studybuddy/screens/shared/account_access_screens.dart';
+import 'package:studybuddy/screens/teacher/teacher_home_and_classes.dart';
 
 import 'test_helpers.dart';
 
@@ -288,6 +289,34 @@ void main() {
       expect(find.text('Ada Lovelace'), findsNothing);
       expect(find.text('Nobody has joined yet'), findsOneWidget);
       expect(server.calls.any((x) => x.startsWith('DELETE') && x.contains('/members/')), isTrue);
+    });
+
+    testWidgets('class page lists the students who joined, without fake marks', (tester) async {
+      final (s, server) = await _remoteState(UserRole.teacher);
+      final c = s.addClass(
+        name: 'Physics',
+        subject: 'Physics',
+        section: 'A',
+        room: 'R1',
+        schedule: 'Mon',
+      );
+      s.addStudentToClass(c.id, 'Grace Hopper'); // paper-only name
+      await pumpApp(tester, ClassDetailScreen(classId: c.id), state: s, size: const Size(390, 1500));
+      await tester.pumpAndSettle();
+
+      expect(server.calls, contains('GET /api/classes/${c.id}/members'));
+      expect(find.text('Students (2)'), findsOneWidget);
+      expect(find.text('Ada Lovelace'), findsOneWidget);
+      expect(find.textContaining('No marks yet · joined 6 Jan'), findsOneWidget);
+      expect(find.text('Grace Hopper'), findsOneWidget);
+      expect(find.text('No marks yet · paper only'), findsOneWidget);
+      expect(find.text('No marks'), findsNWidgets(2));
+      expect(find.textContaining('Attendance'), findsNothing);
+
+      await tester.tap(find.text('Ada Lovelace'));
+      await tester.pumpAndSettle();
+      expect(find.text('ada@school.edu'), findsOneWidget);
+      expect(find.text('Joined with code'), findsOneWidget);
     });
 
     testWidgets('security lists devices and signs the others out', (tester) async {

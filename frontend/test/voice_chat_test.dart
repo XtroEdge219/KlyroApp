@@ -244,17 +244,23 @@ void main() {
       await _step(tester);
     });
 
-    testWidgets('Urdu restarts listening in Urdu and is remembered', (
-      tester,
-    ) async {
+    testWidgets('Urdu (in voice settings) restarts listening in Urdu and is '
+        'remembered', (tester) async {
       await _openChat(tester);
       await _startVoiceChat(tester);
+      // The language lives in the settings sheet, not the header.
+      expect(find.text('اردو'), findsNothing);
+      await tester.tap(find.bySemanticsLabel('Voice settings'));
+      await _step(tester, 2);
       await tester.tap(find.text('اردو'));
       await _step(tester, 2);
       expect(voice.started, 2);
       expect(voice.localeId, 'ur_PK');
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString('voice_chat_locale_v1'), 'ur_PK');
+      await tester.tap(find.text('Done'));
+      await _step(tester, 2);
+      expect(find.text('مثال کے طور پر کہیں:'), findsOneWidget);
 
       await tester.tap(find.bySemanticsLabel('End voice chat'));
       await _step(tester);

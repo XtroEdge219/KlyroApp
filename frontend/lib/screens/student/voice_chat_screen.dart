@@ -71,13 +71,6 @@ enum _Phase { listening, thinking, speaking, idle }
 /// Reading speeds offered in the voice settings (flutter_tts scale).
 final Map<double, String> _kSpeeds = {0.4: 'Slow', 0.5: 'Normal', 0.6: 'Fast'};
 
-/// Spoken names and compact labels for the language toggle.
-const Map<String, String> _kLanguageNames = {
-  'en_US': 'English',
-  'ur_PK': 'Urdu',
-};
-const Map<String, String> _kShortLanguages = {'en_US': 'EN', 'ur_PK': 'اردو'};
-
 const List<String> _kUrduSuggestions = [
   'میرے نوٹس کا خلاصہ بتائیں',
   'مجھ سے ایک سوال پوچھیں',
@@ -389,6 +382,24 @@ class _VoiceChatScreenState extends State<VoiceChatScreen> {
           child: Column(
             children: [
               AppSection(
+                header: 'Language',
+                footer:
+                    'The language you speak in. Answers come back in it too.',
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    child: AppSegmented<String>(
+                      options: kVoiceChatLanguages,
+                      value: _localeId,
+                      onChanged: (v) {
+                        _setLanguage(v);
+                        setSheet(() {});
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              AppSection(
                 header: 'Conversation',
                 children: [
                   AppSwitchRow(
@@ -500,63 +511,52 @@ class _VoiceChatScreenState extends State<VoiceChatScreen> {
   }
 
   Widget _header() {
-    return LayoutBuilder(
-      builder: (_, box) {
-        final roomy = box.maxWidth >= 420;
-        return Row(
-          children: [
-            const GlassBackButton(label: 'Back to chat'),
-            const SizedBox(width: AppSpacing.xs),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Voice chat',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.headline.copyWith(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text.rich(
-                    TextSpan(
-                      children: [
-                        TextSpan(text: '${widget.aiName}  •  '),
-                        WidgetSpan(
-                          alignment: PlaceholderAlignment.middle,
-                          child: _StatusDot(active: _phase != _Phase.idle),
-                        ),
-                        TextSpan(text: ' $_shortStatus'),
-                      ],
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.caption.copyWith(
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
-                ],
+    return Row(
+      children: [
+        const GlassBackButton(label: 'Back to chat'),
+        const SizedBox(width: AppSpacing.xs),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Voice chat',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.headline.copyWith(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            _LanguageToggle(
-              value: _localeId,
-              roomy: roomy,
-              onChanged: _setLanguage,
-            ),
-            const SizedBox(width: AppSpacing.xs),
-            GlassBackButton(
-              icon: CupertinoIcons.gear_alt,
-              label: 'Voice settings',
-              color: AppColors.textPrimary,
-              onPressed: _openSettings,
-            ),
-          ],
-        );
-      },
+              const SizedBox(height: 2),
+              Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(text: '${widget.aiName}  •  '),
+                    WidgetSpan(
+                      alignment: PlaceholderAlignment.middle,
+                      child: _StatusDot(active: _phase != _Phase.idle),
+                    ),
+                    TextSpan(text: ' $_shortStatus'),
+                  ],
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.caption.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: AppSpacing.sm),
+        GlassBackButton(
+          icon: CupertinoIcons.gear_alt,
+          label: 'Voice settings',
+          color: AppColors.textPrimary,
+          onPressed: _openSettings,
+        ),
+      ],
     );
   }
 
@@ -861,86 +861,6 @@ class _StatusDot extends StatelessWidget {
                 ),
               ]
             : null,
-      ),
-    );
-  }
-}
-
-/// English / Urdu capsule; the chosen language is filled with the brand green.
-class _LanguageToggle extends StatelessWidget {
-  final String value;
-  final bool roomy;
-  final ValueChanged<String> onChanged;
-
-  const _LanguageToggle({
-    required this.value,
-    required this.roomy,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      label: 'Language you speak',
-      container: true,
-      child: Container(
-        padding: const EdgeInsets.all(3),
-        decoration: BoxDecoration(
-          color: AppColors.glassStrong,
-          borderRadius: BorderRadius.circular(AppRadius.full),
-          border: Border.all(color: AppColors.glassBorder),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.glassShadow,
-              offset: const Offset(0, 3),
-              blurRadius: 10,
-            ),
-          ],
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final id in kVoiceChatLanguages.keys)
-              _segment(
-                id,
-                roomy ? kVoiceChatLanguages[id]! : _kShortLanguages[id]!,
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _segment(String id, String text) {
-    final selected = id == value;
-    return Semantics(
-      button: true,
-      selected: selected,
-      inMutuallyExclusiveGroup: true,
-      label: _kLanguageNames[id],
-      excludeSemantics: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => onChanged(id),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOut,
-          constraints: const BoxConstraints(minWidth: 44, minHeight: 30),
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: selected ? AppColors.primary : null,
-            borderRadius: BorderRadius.circular(AppRadius.full),
-          ),
-          child: Text(
-            text,
-            style: AppTypography.bodySecondary.copyWith(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: selected ? CupertinoColors.white : AppColors.textSecondary,
-            ),
-          ),
-        ),
       ),
     );
   }

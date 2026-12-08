@@ -235,6 +235,16 @@ class _CreateLessonPlanScreenState extends State<CreateLessonPlanScreen> {
     'English',
   ];
   static const _other = 'Other';
+
+  /// Topic hint that fits the chosen subject.
+  static const _topicHints = {
+    'Physics': 'e.g. Standing waves on a string',
+    'Mathematics': 'e.g. Solving quadratic equations',
+    'Biology': 'e.g. Photosynthesis in plants',
+    'Chemistry': 'e.g. Balancing chemical equations',
+    'Computer Science': 'e.g. Loops in Python',
+    'English': 'e.g. Writing a persuasive essay',
+  };
   static const _grades = [
     'Grade 6',
     'Grade 7',
@@ -413,7 +423,8 @@ class _CreateLessonPlanScreenState extends State<CreateLessonPlanScreen> {
           children: [
             AppTextField(
               label: 'Topic',
-              placeholder: 'e.g. Standing waves on a string',
+              placeholder:
+                  _topicHints[_subject] ?? 'What will this lesson cover?',
               controller: _topic,
               errorText: _topicError,
               textCapitalization: TextCapitalization.sentences,
@@ -490,7 +501,10 @@ class _CreateLessonPlanScreenState extends State<CreateLessonPlanScreen> {
             const SizedBox(height: AppSpacing.xl),
             AppTextField(
               label: 'Objectives or notes (optional)',
-              placeholder: 'One per line, e.g. Link to the lab on Friday',
+              placeholder:
+                  'Write each one on a new line, e.g.\n'
+                  'Students can explain the key idea\n'
+                  'Short quiz at the end of class',
               controller: _notes,
               minLines: 3,
               maxLines: 5,
