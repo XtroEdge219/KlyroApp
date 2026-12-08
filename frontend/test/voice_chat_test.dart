@@ -169,7 +169,11 @@ void main() {
       await tester.tap(find.bySemanticsLabel('End voice chat'));
       await _step(tester);
       expect(find.byType(VoiceChatScreen), findsNothing);
-      expect(find.text('Explain superposition'), findsOneWidget);
+      // The chat scrolls to the answer, so the question may sit above the fold.
+      expect(
+        find.text('Explain superposition', skipOffstage: false),
+        findsOneWidget,
+      );
       expect(voice.isListening, isFalse);
     });
 

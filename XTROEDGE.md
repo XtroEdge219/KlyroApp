@@ -172,6 +172,10 @@ user-safe). Title/subject autofill until the user edits them (`StudyAi.guessSubj
   `AppEmptyState` takes `art:` instead of `icon:`). A white ← Back (`GlassBackButton(icon:, color:)`) returns to Home via `TabNav` and only shows inside the tab shell.
   Scan action sheet: "Take photo", "Choose from photos", "Choose file" via `captureEditedPhoto` (`lib/screens/shared/photo_capture.dart`) → straightens and crops in `ScanReviewScreen` → downscaled with `shrinkForAi` (keeps JPEGs under the 4.5 MB Vercel limit) → `AiSolver.transcribe`
   (vision model via `QuizServices.buildAiClient()`; null when there is no AI, i.e. no account → "AI isn’t available" alert; "Solve with AI" is then hidden). PDFs are refused.
+  - 2026-12-08 fix ("No problem could be read from that photo"): the scan prompt said "maths or science problem", so the model answered `NO_TEXT`
+    for theory questions, notes and photos of screens (confirmed in `ai_usage_events`: 9-token replies). The prompt is now any subject/language and
+    falls back to the main readable text; `NO_TEXT` only when nothing is readable. `transcribe` also strips code fences and accepts a wrapped
+    `NO_TEXT.`. Probe the live model without the app: `node --env-file=.env` a script that calls `getAiConfig()` + `callProvider()` (never print the key).
 - History: `MathSolver.recentProblems`, persisted under `solver_history_v1` (max 20, `loadHistory/forget/clearHistory`).
 - Unsupported problems get "Solve with AI" (`AiSolver.solve` → JSON → `SolveResult(byAi: true)`). AI results are labelled, cannot be
   auto-checked (no "Check my answer", no "Practice similar") and are not added to history. Key is on-device like the quiz AI.
@@ -260,6 +264,10 @@ case-insensitive duplicates, max 30 × 80 chars; no migration). Rules + 18 sugge
   scheme" row (+1 / −0.25 / 0, info alert) follows the config. Bottom bar: Go Back · "N Qs • Xm" · Start test (`AppButton.iconAfter`);
   below 360 px the summary moves above two equal buttons. Tests tap the master row first (`_agree` in the test file).
 - Tests: `test/student_tests_profile_test.dart`, `backend/test/api.test.js`.
+- **Study goal** (Profile › Study, `ProfileAndSettingsScreen._pickGoal`): the sheet marks the current goal; after a pick a "Goal set: …" dialog
+  offers the goal's next step (`_goalSteps`): Exam preparation → mock test (`CreateTestScreen`), Daily revision → flashcards, Deep understanding →
+  Ask AI (`AiStudyChatScreen`); "Not now" closes it. Before 2026-12-08 a pick only changed the label + a toast, so it felt like nothing happened.
+  The goal still does not change anything else in the app. Test: "each study goal leads to its next step".
 
 ## Question screens (mock test + practice)
 `lib/core/widgets/question_card.dart`: `QuestionCard` (raised white card: topic/difficulty pills, read-aloud speaker, question text; stops reading when
@@ -347,6 +355,8 @@ Tests: `test/class_roster_test.dart`, `test/teacher_home_classes_test.dart`, cla
 Supports attached files/photos (`attached:` list of `LibraryDoc`s): attached text is injected first into the prompt within a 9000-char budget and cited by doc name.
 - Composer attachments: `_attach()` action sheet (Choose a file / Choose a photo) and `_photo(ScanSource.camera)`. Photos crop through `ScanReviewScreen` and downscale via `shrinkForAi`. Reading uses `MaterialIngestor.fromFile` (PDF text layer or AI vision OCR). While reading, a `_PendingChip` shows progress and can be dismissed. Sent message prefixes with `Attached: <name>`.
 - Voice input: `VoiceInput.instance` (`lib/core/services/voice_input.dart`, wraps `speech_to_text`), animated red recording button, auto-stops on silence or tap, dictates into the composer field.
+- Copy: every AI answer has a round icon-only copy button in its footer (`_CopyButton`, no text; semantics "Copy message", turns into a green tick / "Copied" for 2 s); long-press on any bubble
+  (also the student's) copies with a "Message copied" toast. Test: "copy button under an answer copies it" in `test/student_home_library_test.dart`.
 - **Voice chat** (2026-12-08, ChatGPT-style): with an empty composer the Send button becomes a waveform "Start voice chat" button → mic permission →
   `VoiceChatScreen` (`lib/screens/student/voice_chat_screen.dart`, full-screen). Loop: listen (2.2 s pause ends the turn) → `ask` callback = chat's `_ask(q, voice: true)`
   (question + typed answer land in the normal chat history) → `SpeechService` reads `speakableText(answer)` (markdown/LaTeX stripped, ~700 chars, then
@@ -359,7 +369,7 @@ Supports attached files/photos (`attached:` list of `LibraryDoc`s): attached tex
   reading speed Slow/Normal/Fast (`SpeechService.rate`, `voice_chat_rate_v1`, restored on close). Header shows `aiName` ("Demo AI" without an account).
   Tests: `test/voice_chat_test.dart` (fake voice + fake speech; the screen animates forever, so tests `pump` in steps instead of `pumpAndSettle`).
 - "Attachments are simulated in this demo" / "Attached scan: … (simulated)" on a phone = an APK built before commit `4632068`. The fix is a fresh build
-  (`build apk --release --dart-define-from-file=env/prod.json`), copied to the gitignored repo-root `StudyBuddy.apk` (rebuilt 2026-12-08 as **1.4.2+7**).
+  (`build apk --release --dart-define-from-file=env/prod.json`), copied to the gitignored repo-root `StudyBuddy.apk` (rebuilt 2026-12-08 as **1.4.5+10**).
   A version bump touches four places: `pubspec.yaml`, `ErrorReporter.appVersion`, the Profile "Version" row/toast in `student_tests_and_profile.dart`,
   and its expectation in `test/student_tests_profile_test.dart`. Check a build with `aapt2 dump badging <apk>` (`C:\Android\Sdk\build-tools\37.0.0`). To check an APK:
   `unzip -p <apk> lib/arm64-v8a/libapp.so | grep -a -c "Attachments are simulated"` must print 0.

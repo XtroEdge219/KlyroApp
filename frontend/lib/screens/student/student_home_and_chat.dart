@@ -2203,15 +2203,84 @@ class _Bubble extends StatelessWidget {
                     onPressed: onGeneral,
                   ),
                 ],
-                const SizedBox(height: AppSpacing.sm),
-                Text(
-                  aiName,
-                  style: AppTypography.caption.copyWith(
-                    color: AppColors.textMuted,
-                  ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        aiName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.caption.copyWith(
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    _CopyButton(text: m.text),
+                  ],
                 ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Round copy icon under an answer; shows a tick for a moment after a tap.
+class _CopyButton extends StatefulWidget {
+  final String text;
+  const _CopyButton({required this.text});
+
+  @override
+  State<_CopyButton> createState() => _CopyButtonState();
+}
+
+class _CopyButtonState extends State<_CopyButton> {
+  Timer? _reset;
+  bool _copied = false;
+
+  @override
+  void dispose() {
+    _reset?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: widget.text));
+    if (!mounted) return;
+    setState(() => _copied = true);
+    _reset?.cancel();
+    _reset = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = _copied ? AppColors.citationText : AppColors.textSecondary;
+    return Semantics(
+      button: true,
+      label: _copied ? 'Copied' : 'Copy message',
+      excludeSemantics: true,
+      child: AppTap(
+        onTap: _copy,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOut,
+          width: 34,
+          height: 34,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: _copied ? AppColors.primaryLight : AppColors.inkFaint,
+            shape: BoxShape.circle,
+          ),
+          child: Icon(
+            _copied ? CupertinoIcons.checkmark_alt : CupertinoIcons.doc_on_doc,
+            size: 16,
+            color: color,
           ),
         ),
       ),

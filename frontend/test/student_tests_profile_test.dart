@@ -8,6 +8,7 @@ import 'package:studybuddy/core/widgets/glass.dart';
 import 'package:studybuddy/core/widgets/ios_widgets.dart';
 import 'package:studybuddy/models/models.dart';
 import 'package:studybuddy/screens/student/student_attempt_review.dart';
+import 'package:studybuddy/screens/student/student_home_and_chat.dart';
 import 'package:studybuddy/screens/student/student_tests_and_profile.dart';
 
 import 'test_helpers.dart';
@@ -959,7 +960,12 @@ void main() {
       await tester.tap(find.text('Daily revision'));
       await _settle(tester);
       expect(state.profile.studyGoal, 'Daily revision');
-      await _drainToast(tester);
+      // The goal offers its next step; "Not now" just closes it.
+      expect(find.text('Goal set: Daily revision'), findsOneWidget);
+      await tester.tap(find.text('Not now'));
+      await _settle(tester);
+      expect(find.text('Goal set: Daily revision'), findsNothing);
+      expect(find.byType(FlashcardsDeckScreen), findsNothing);
 
       await _scrollTo(tester, find.text('Flashcards'));
       await tester.tap(find.text('Flashcards'));
@@ -993,7 +999,7 @@ void main() {
 
       await tester.tap(find.text('Version'));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.textContaining('1.4.2 (demo build)'), findsOneWidget);
+      expect(find.textContaining('1.4.5 (demo build)'), findsOneWidget);
       await _drainToast(tester);
 
       expect(find.text('Developer'), findsNothing);
@@ -1001,6 +1007,29 @@ void main() {
       // Custom AI is gone for everyone, even in the offline demo.
       expect(find.text('Advanced'), findsNothing);
       expect(find.text('Custom AI model'), findsNothing);
+    });
+
+    testWidgets('each study goal leads to its next step', (tester) async {
+      final state = await pumpApp(tester, const ProfileAndSettingsScreen());
+      final steps = <String, (String, Type)>{
+        'Exam preparation': ('Take a mock test', CreateTestScreen),
+        'Daily revision': ('Review flashcards', FlashcardsDeckScreen),
+        'Deep understanding': ('Ask AI', AiStudyChatScreen),
+      };
+      for (final MapEntry(key: goal, value: (button, screen)) in steps.entries) {
+        await _scrollTo(tester, find.text('Study goal'));
+        await tester.tap(find.text('Study goal'));
+        await _settle(tester);
+        await tester.tap(find.text(goal).last);
+        await _settle(tester);
+        expect(state.profile.studyGoal, goal);
+        expect(find.text('Goal set: $goal'), findsOneWidget);
+        await tester.tap(find.text(button));
+        await _settle(tester);
+        expect(find.byType(screen), findsOneWidget, reason: goal);
+        Navigator.of(tester.element(find.byType(screen))).pop();
+        await _settle(tester);
+      }
     });
 
     testWidgets('switch role and sign out ask first', (tester) async {

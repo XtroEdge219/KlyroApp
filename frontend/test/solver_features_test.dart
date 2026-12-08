@@ -463,6 +463,44 @@ void main() {
       expect(_problemText(tester), isEmpty);
       await _drain(tester);
     });
+
+    testWidgets('a wrapped "no text" answer is still treated as nothing', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        const SolveProblemInputScreen(),
+        files: [PickedQuizFile.memory('blank.png', _png())],
+        reply: (_) => '```\nNO_TEXT.\n```',
+      );
+      await _scanVia(tester, 'Choose file');
+      expect(find.textContaining('No problem could be read'), findsOneWidget);
+      expect(_problemText(tester), isEmpty);
+      await _drain(tester);
+    });
+
+    testWidgets('reads any subject and drops code fences', (tester) async {
+      final rig = await _pump(
+        tester,
+        const SolveProblemInputScreen(),
+        files: [PickedQuizFile.memory('bio.png', _png())],
+        reply: (_) => '```text\nName the organelle that makes ATP.\n```',
+      );
+      await _scanVia(tester, 'Choose file');
+      expect(_problemText(tester), 'Name the organelle that makes ATP.');
+      // The prompt must not limit the photo to maths or science, or the model
+      // answers NO_TEXT for theory questions and photos of screens.
+      final content =
+          ((rig.requests.single['messages']! as List).single as Map)['content']
+              as List;
+      final prompt =
+          (content.firstWhere((p) => (p as Map)['type'] == 'text')
+                  as Map)['text']
+              as String;
+      expect(prompt, contains('any subject'));
+      expect(prompt, contains('no readable text at all'));
+      await _drain(tester);
+    });
   });
 
   group('Solve with AI', () {

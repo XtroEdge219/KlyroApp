@@ -2191,6 +2191,13 @@ class ProfileAndSettingsScreen extends StatelessWidget {
     'Deep understanding',
   ];
 
+  /// What each goal leads to next: button label and a one-line reason.
+  static const _goalSteps = [
+    ('Take a mock test', 'A timed test shows where you stand before the exam.'),
+    ('Review flashcards', 'A few minutes of cards a day keeps topics fresh.'),
+    ('Ask AI', 'Ask "why" and "how" questions and get step-by-step answers.'),
+  ];
+
   Future<void> _editProfile(BuildContext context) {
     return showAppSheet<void>(
       context,
@@ -2202,15 +2209,34 @@ class ProfileAndSettingsScreen extends StatelessWidget {
 
   Future<void> _pickGoal(BuildContext context) async {
     final state = AppScope.read(context);
+    final current = _goals.indexOf(state.profile.studyGoal);
     final i = await showAppActionSheet(
       context,
       title: 'Study goal',
       message: 'What are you mainly studying for?',
       actions: _goals,
+      selected: current < 0 ? null : current,
     );
     if (i == null || !context.mounted) return;
     state.updateProfile((p) => p.copyWith(studyGoal: _goals[i]));
-    AppToast.show(context, 'Study goal set to ${_goals[i].toLowerCase()}');
+    // Choosing a goal leads straight to the thing that goal is about.
+    final (label, reason) = _goalSteps[i];
+    final go = await showAppConfirm(
+      context,
+      title: 'Goal set: ${_goals[i]}',
+      message: reason,
+      confirmLabel: label,
+      cancelLabel: 'Not now',
+    );
+    if (!go || !context.mounted) return;
+    switch (i) {
+      case 0:
+        pushFullScreen(context, const CreateTestScreen());
+      case 1:
+        pushPage(context, const FlashcardsDeckScreen());
+      default:
+        pushFullScreen(context, const AiStudyChatScreen());
+    }
   }
 
   Future<void> _pickDailyTarget(BuildContext context) async {
@@ -2520,10 +2546,10 @@ class ProfileAndSettingsScreen extends StatelessWidget {
               icon: CupertinoIcons.info_circle_fill,
               iconColor: AppColors.textSecondary,
               title: 'Version',
-              value: '1.4.2',
+              value: '1.4.5',
               onTap: () => AppToast.show(
                 context,
-                'StudyBuddy 1.4.2 (demo build)',
+                'StudyBuddy 1.4.5 (demo build)',
                 icon: CupertinoIcons.info_circle_fill,
                 iconColor: AppColors.accentGreen,
               ),

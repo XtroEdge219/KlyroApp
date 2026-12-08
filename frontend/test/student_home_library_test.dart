@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:studybuddy/core/services/study_ai.dart';
 import 'package:studybuddy/core/state/app_state.dart';
@@ -163,6 +164,46 @@ void main() {
       expect(find.text('Copy citation'), findsOneWidget);
       await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();
+    });
+
+    testWidgets('copy button under an answer copies it', (tester) async {
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String?;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      final state = await pumpApp(tester, const AiStudyChatScreen(docId: 'd1'));
+      await _sendChat(tester, 'Explain superposition');
+      await tester.pump(const Duration(milliseconds: 900));
+      await tester.pumpAndSettle();
+
+      // Only answers get the button; the student's own words don't.
+      final copy = find.bySemanticsLabel('Copy message');
+      expect(copy, findsOneWidget);
+      await tester.ensureVisible(copy);
+      await tester.pump();
+      await tester.tap(copy);
+      await tester.pump();
+      expect(copied, state.chatFor('d1').last.text);
+      // Icon only: a tick replaces the copy icon for a moment, no words.
+      expect(find.bySemanticsLabel('Copied'), findsOneWidget);
+      expect(find.byIcon(CupertinoIcons.checkmark_alt), findsOneWidget);
+      expect(find.text('Copy'), findsNothing);
+
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.bySemanticsLabel('Copy message'), findsOneWidget);
+      expect(find.byIcon(CupertinoIcons.doc_on_doc), findsOneWidget);
     });
 
     testWidgets('quick action creates flashcards', (tester) async {

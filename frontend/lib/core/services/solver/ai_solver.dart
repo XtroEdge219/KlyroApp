@@ -26,13 +26,32 @@ class AiSolver {
   static const int maxSteps = 12;
   static const int maxProblemChars = 2000;
 
+  // Deliberately broad: a narrower "maths or science problem" prompt made the
+  // model answer NO_TEXT for theory questions, notes and photos of screens.
+  // The student checks the text before solving, so a near miss is fine.
   static const _scanPrompt =
-      'This image shows a maths or science problem (printed or handwritten). '
-      'Transcribe only the problem, exactly as written, as plain text. Write '
-      'powers with ^ (x^2), roots as sqrt(…), fractions as a/b and keep '
-      'equations on one line each. Do not solve it, do not explain and do not '
-      'add commentary. If there is no readable problem, reply with exactly: '
-      'NO_TEXT';
+      'Read the question or problem in this photo. It can be from any '
+      'subject, printed, handwritten or on a screen, in any language. '
+      'Transcribe it exactly as written, as plain text: the question, its '
+      'given values and any answer options. Leave out page numbers, headings, '
+      'app buttons and other text around it. Write powers with ^ (x^2), roots '
+      'as sqrt(…), fractions as a/b, and keep each equation on one line. Do '
+      'not solve it, do not explain it and do not add commentary. If there is '
+      'no clear question, transcribe the main readable text instead. Only if '
+      'the photo has no readable text at all, reply with exactly: NO_TEXT';
+
+  /// The model's "nothing here" answer, also when wrapped in quotes, code
+  /// fences or followed by a full stop.
+  static final _noText = RegExp(
+    r'^[\s`"*.]*NO[_ ]TEXT[\s`"*.]*$',
+    caseSensitive: false,
+  );
+
+  /// Markdown code fences some models put around a transcription.
+  static String _unfence(String text) {
+    final m = RegExp(r'^```[\w-]*\n([\s\S]*?)\n?```$').firstMatch(text);
+    return m == null ? text : m.group(1)!.trim();
+  }
 
   static const _solvePrompt =
       'You are a careful maths and science tutor. Solve the student\'s '
@@ -62,8 +81,8 @@ class AiSolver {
         notConfigured: e.kind == AiErrorKind.notConfigured,
       );
     }
-    final text = TextCleaner.clean(raw);
-    if (text.isEmpty || text == 'NO_TEXT') {
+    final text = _unfence(TextCleaner.clean(raw));
+    if (text.isEmpty || _noText.hasMatch(text)) {
       throw const SolverException(
         'No problem could be read from that photo. Try a sharper, well-lit shot of just the problem.',
       );

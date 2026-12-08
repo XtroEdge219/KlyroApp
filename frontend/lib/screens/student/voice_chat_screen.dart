@@ -778,9 +778,9 @@ class _VoiceChatScreenState extends State<VoiceChatScreen> {
       radius: AppRadius.sheet,
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.sm,
-        AppSpacing.standard,
-        AppSpacing.sm,
         AppSpacing.md,
+        AppSpacing.sm,
+        AppSpacing.sm,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1206,12 +1206,12 @@ class _RoundButton extends StatelessWidget {
         children: [
           CupertinoButton(
             padding: EdgeInsets.zero,
-            minimumSize: const Size(72, 72),
+            minimumSize: const Size(52, 52),
             onPressed: onPressed,
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 180),
-              width: 56,
-              height: 56,
+              width: 44,
+              height: 44,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: danger ? AppColors.errorBg : AppColors.glassStrong,
@@ -1221,7 +1221,7 @@ class _RoundButton extends StatelessWidget {
                       : AppColors.inkMedium,
                 ),
               ),
-              child: Icon(icon, size: 22, color: iconColor),
+              child: Icon(icon, size: 18, color: iconColor),
             ),
           ),
           Text(
@@ -1265,8 +1265,8 @@ class _MainButton extends StatelessWidget {
     final button = AnimatedContainer(
       duration: const Duration(milliseconds: 180),
       curve: Curves.easeOut,
-      width: 68,
-      height: 68,
+      width: 56,
+      height: 56,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         gradient: busy
@@ -1281,8 +1281,8 @@ class _MainButton extends StatelessWidget {
       ),
       child: Center(
         child: busy
-            ? const AppSpinner(size: 26)
-            : Icon(icon, size: 28, color: CupertinoColors.white),
+            ? const AppSpinner(size: 22)
+            : Icon(icon, size: 24, color: CupertinoColors.white),
       ),
     );
     return Semantics(
@@ -1295,11 +1295,11 @@ class _MainButton extends StatelessWidget {
         children: [
           CupertinoButton(
             padding: EdgeInsets.zero,
-            minimumSize: const Size(88, 72),
+            minimumSize: const Size(72, 60),
             onPressed: busy ? null : onPressed,
             child: SizedBox(
-              width: 88,
-              height: 72,
+              width: 72,
+              height: 60,
               child: Stack(
                 alignment: Alignment.center,
                 clipBehavior: Clip.none,
@@ -1310,8 +1310,8 @@ class _MainButton extends StatelessWidget {
                       duration: const Duration(milliseconds: 120),
                       scale: listening && !still ? 1 + 0.16 * v : 1,
                       child: Container(
-                        width: 84,
-                        height: 84,
+                        width: 68,
+                        height: 68,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           color: AppColors.primary.withValues(
