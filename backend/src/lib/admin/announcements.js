@@ -42,7 +42,11 @@ export async function listAnnouncements(req) {
       `SELECT id, title, body, audience, user_id, recipients, admin_email, status, scheduled_at, sent_at, created_at,
               count(*) OVER ()::int AS total
          FROM admin_announcements WHERE ($3::text IS NULL OR status = $3)
-        ORDER BY (status = 'scheduled') DESC, COALESCE(scheduled_at, created_at) DESC, id DESC LIMIT $1 OFFSET $2`,
+        ORDER BY (status = 'scheduled') DESC,
+                 -- Scheduled: by when they go out. Sent/cancelled: by when that happened, so a cancelled future one
+                 -- doesn't sit above what was just sent.
+                 CASE WHEN status = 'scheduled' THEN scheduled_at ELSE COALESCE(sent_at, created_at) END DESC, id DESC
+        LIMIT $1 OFFSET $2`,
       [paging.size, paging.offset, status],
     ),
     query("SELECT count(*) FILTER (WHERE status = 'scheduled')::int AS scheduled FROM admin_announcements"),

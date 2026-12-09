@@ -13,7 +13,7 @@ import 'api/api_client.dart';
 /// keep a render loop from flooding the server.
 class ErrorReporter {
   /// Matches `version:` in pubspec.yaml.
-  static const appVersion = '1.4.6+11';
+  static const appVersion = '1.4.7+12';
 
   final Future<void> Function(Map<String, Object?> report) _send;
   final String platform;

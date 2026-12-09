@@ -370,6 +370,12 @@ endpoints are in `backend/README.md` ("Admin panel"). Create an admin with `npm 
   (signups, cumulative users, active from `user_activity`, paid, quiz, chat), range in the URL (`#/dashboard?days=7`), 60 s auto-refresh while visible.
   Paid = paying + admin grants (`revenue.paying/granted`; MRR counts paying only). Recent activity hides `admin.login/logout`; `ok` comes from `details.ok`.
   Quick actions: grant plan dialog, `#/announcements?compose=1` (focuses the title), AI test call, audit CSV export.
+  Summaries of the newer pages (2026-12-09), each linking to its page: Revenue (`revenue.*` from `revenueSnapshot` in `revenue.js`: MRR, new paying /
+  cancelled / refunds in the range, trials + conversion, "set to stop renewing"), Feedback (`feedback`: new / open problems / resolved + the 3 newest
+  unresolved), Announcements (`announcements`: next scheduled, last sent, overdue > 5 min), Security & housekeeping (`system`: admins with two-step,
+  locked admins, IP allowlist, last maintenance run + failed jobs, `CRON_SECRET` set, `@studybuddy.test` accounts left). No "late job" warning on purpose:
+  jobs only run after requests or the cron, so a quiet panel looked broken. Tests: "stats reports totals…" and "stats shows the newest…" in `admin.test.js`.
+  Announcement history sorts sent/cancelled by when that happened (a cancelled future one used to sit above what was just sent).
 - Security (2026-12-09; details + endpoints in `backend/README.md`): TOTP two-step sign-in per admin (`src/lib/admin/twoFactor.js`, no library;
   secret encrypted like the AI key, 10 hashed recovery codes; login → `{twoFactor, ticket}` → `/auth/login/verify`), admins management on
   **Admins & security** (`pages/security.js`, `src/lib/admin/admins.js`: add with a temporary password shown once + `must_change_password`, disable,
@@ -447,7 +453,7 @@ Supports attached files/photos (`attached:` list of `LibraryDoc`s): attached tex
   reading speed Slow/Normal/Fast (`SpeechService.rate`, `voice_chat_rate_v1`, restored on close). Header shows `aiName` ("Demo AI" without an account).
   Tests: `test/voice_chat_test.dart` (fake voice + fake speech; the screen animates forever, so tests `pump` in steps instead of `pumpAndSettle`).
 - "Attachments are simulated in this demo" / "Attached scan: … (simulated)" on a phone = an APK built before commit `4632068`. The fix is a fresh build
-  (`build apk --release --dart-define-from-file=env/prod.json`), copied to the gitignored repo-root `StudyBuddy.apk` (rebuilt 2026-12-08 as **1.4.6+11**).
+  (`build apk --release --dart-define-from-file=env/prod.json`), copied to the gitignored repo-root `StudyBuddy.apk` (rebuilt 2026-12-09 as **1.4.7+12**).
   A version bump touches four places: `pubspec.yaml`, `ErrorReporter.appVersion`, the Profile "Version" row/toast in `student_tests_and_profile.dart`,
   and its expectation in `test/student_tests_profile_test.dart`. Check a build with `aapt2 dump badging <apk>` (`C:\Android\Sdk\build-tools\37.0.0`). To check an APK:
   `unzip -p <apk> lib/arm64-v8a/libapp.so | grep -a -c "Attachments are simulated"` must print 0.

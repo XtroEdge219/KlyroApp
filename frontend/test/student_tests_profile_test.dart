@@ -1001,7 +1001,7 @@ void main() {
 
       await tester.tap(find.text('Version'));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.textContaining('1.4.6 (demo build)'), findsOneWidget);
+      expect(find.textContaining('1.4.7 (demo build)'), findsOneWidget);
       await _drainToast(tester);
 
       expect(find.text('Developer'), findsNothing);

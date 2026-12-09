@@ -1,7 +1,10 @@
 import { query } from '../db.js';
+import { maintenanceStatus } from '../maintenance.js';
 import { monthlyUsdForProduct, PAID_PLAN_IDS, PLANS } from '../plans.js';
 import { getAiConfig } from '../settings.js';
 import { monthStartUtc, planBucketSql, utcDay } from './common.js';
+import { revenueSnapshot } from './revenue.js';
+import { getSecuritySettings } from './security.js';
 
 export const RANGES = [7, 30, 90];
 const rangeOf = (q) => (RANGES.includes(Number(q)) ? Number(q) : 30);
@@ -18,6 +21,86 @@ async function perDay(selectSql, from, days) {
   return rows;
 }
 
+/** Feedback inbox counts and the newest unanswered messages (new first). */
+async function feedbackSummary() {
+  const [counts, latest] = await Promise.all([
+    query(
+      `SELECT count(*)::int AS total,
+              count(*) FILTER (WHERE status = 'new')::int AS new,
+              count(*) FILTER (WHERE status = 'read')::int AS read,
+              count(*) FILTER (WHERE status = 'resolved')::int AS resolved,
+              count(*) FILTER (WHERE category = 'bug' AND status <> 'resolved')::int AS "openBugs"
+         FROM feedback`,
+    ),
+    query(
+      `SELECT id, name, email, category, status, left(message, 160) AS message, created_at FROM feedback
+        WHERE status <> 'resolved' ORDER BY (status = 'new') DESC, created_at DESC, id LIMIT 3`,
+    ),
+  ]);
+  return {
+    ...counts.rows[0],
+    latest: latest.rows.map((r) => ({
+      id: r.id,
+      name: r.name || r.email?.split('@')[0] || 'Deleted account',
+      category: r.category,
+      status: r.status,
+      message: r.message,
+      at: r.created_at.toISOString(),
+    })),
+  };
+}
+
+/** What is waiting to go out, and what went out last. */
+async function announcementSummary() {
+  const [next, last] = await Promise.all([
+    query(
+      `SELECT count(*) OVER ()::int AS n,
+              count(*) FILTER (WHERE scheduled_at < now() - interval '5 minutes') OVER ()::int AS overdue,
+              id, title, scheduled_at FROM admin_announcements
+        WHERE status = 'scheduled' ORDER BY scheduled_at, id LIMIT 1`,
+    ),
+    query(
+      `SELECT id, title, recipients, COALESCE(sent_at, created_at) AS at FROM admin_announcements
+        WHERE status = 'sent' ORDER BY COALESCE(sent_at, created_at) DESC, id DESC LIMIT 1`,
+    ),
+  ]);
+  const n = next.rows[0];
+  const l = last.rows[0];
+  return {
+    scheduled: n?.n ?? 0,
+    // Past their time by more than a few minutes: nothing has run the sender (no traffic and no cron).
+    overdue: n?.overdue ?? 0,
+    next: n ? { id: String(n.id), title: n.title, at: n.scheduled_at.toISOString() } : null,
+    lastSent: l ? { id: String(l.id), title: l.title, recipients: l.recipients, at: l.at.toISOString() } : null,
+  };
+}
+
+/** Panel safety (admins, 2FA, allowlist) and housekeeping (jobs, cron, leftover test accounts). */
+async function systemSummary() {
+  const [admins, security, jobs, test] = await Promise.all([
+    query(
+      `SELECT count(*) FILTER (WHERE NOT disabled)::int AS active,
+              count(*) FILTER (WHERE NOT disabled AND totp_enabled_at IS NOT NULL)::int AS "twoFactor",
+              count(*) FILTER (WHERE NOT disabled AND locked_until > now())::int AS locked
+         FROM admins`,
+    ),
+    getSecuritySettings(),
+    maintenanceStatus(),
+    query("SELECT count(*)::int AS n FROM users WHERE lower(email) LIKE '%@studybuddy.test'"),
+  ]);
+  const runs = Object.values(jobs).map((j) => j.lastRunAt).filter(Boolean).sort();
+  return {
+    admins: admins.rows[0],
+    requireTwoFactor: security.requireTwoFactor,
+    allowlist: security.ipAllowlist.length + security.envAllowlist.length,
+    lastMaintenanceAt: runs.at(-1) ?? null,
+    // Jobs whose last run threw (the Maintenance page shows the error).
+    failedJobs: Object.entries(jobs).filter(([, j]) => j.lastResult?.ok === false).map(([job]) => job),
+    cron: Boolean(process.env.CRON_SECRET),
+    testAccounts: test.rows[0].n,
+  };
+}
+
 // GET /api/admin/stats?days=7|30|90 — everything the dashboard shows, in one round trip.
 // Totals ("right now") ignore the range; the daily series and the "in range" counts follow it.
 export async function dashboardStats(req) {
@@ -28,7 +111,7 @@ export async function dashboardStats(req) {
   const prevFrom = utcDay(days * 2 - 1, now);
   const month = monthStartUtc(now);
 
-  const [users, active, plans, paid, ai, daily, content, recent, aiCfg] = await Promise.all([
+  const [users, active, plans, paid, ai, daily, content, recent, aiCfg, money, feedback, announcements, system] = await Promise.all([
     query(
       `SELECT count(*)::int AS total,
               count(*) FILTER (WHERE role = 'student')::int AS students,
@@ -96,6 +179,10 @@ export async function dashboardStats(req) {
         ORDER BY created_at DESC, id DESC LIMIT 6`,
     ),
     getAiConfig(),
+    revenueSnapshot(from),
+    feedbackSummary(),
+    announcementSummary(),
+    systemSummary(),
   ]);
 
   const bucket = Object.fromEntries(plans.rows.map((r) => [r.bucket, r.n]));
@@ -138,7 +225,11 @@ export async function dashboardStats(req) {
     },
     plans: Object.fromEntries(['free', 'trial', ...PAID_PLAN_IDS].map((id) => [id, bucket[id] ?? 0])),
     // Gross, before Apple's commission, from list prices in plans.json. Admin grants are counted apart: they earn nothing.
-    revenue: { billedSubscribers: billed, paying, granted, monthlyUsd: mrr },
+    revenue: { billedSubscribers: billed, paying, granted, monthlyUsd: mrr, ...money },
+    // Summaries of the Feedback, Announcements and Admins & security / Maintenance pages.
+    feedback,
+    announcements,
+    system,
     ai: {
       configured: aiCfg.ready,
       model: aiCfg.model,

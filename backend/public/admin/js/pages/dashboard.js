@@ -193,6 +193,152 @@ function contentCard(c) {
   );
 }
 
+// ───────── Newer pages: Revenue, Feedback, Announcements, Admins & security, Maintenance ─────────
+
+const arrowLink = (href, text) => h('a', { class: 'link link-arrow', href }, text, icon('arrowRight', 14));
+
+/** Small figures in a row; `tone` colours a number that needs attention. */
+const miniStats = (items) =>
+  h(
+    'div',
+    { class: 'mini-stats dash-stats' },
+    items.map(({ label, value, tone, title }) => h('div', { class: 'mini-stat', title }, h('strong', { class: tone ? `count-${tone}` : null }, value), h('span', null, label))),
+  );
+
+function revenueCard(s) {
+  const r = s.revenue;
+  const t = r.trialsFinished
+    ? `${fmtNum(r.trialsConverted)} of ${plural(r.trialsFinished, 'finished trial')} turned into a payment (${r.conversionRate}%)`
+    : 'No free trial has finished in this range yet';
+  return card(
+    { title: 'Revenue', subtitle: `Paying customers, last ${s.days} days`, actions: arrowLink('#/revenue', 'Revenue') },
+    h(
+      'div',
+      { class: 'dash-hero' },
+      h('span', { class: 'dash-hero-value' }, fmtUsd(r.monthlyUsd), h('small', null, '/mo')),
+      h('span', { class: 'stat-sub' }, `${plural(r.paying, 'paying customer')}${r.cancelling ? ` · ${fmtNum(r.cancelling)} set to stop renewing` : ''}`),
+    ),
+    miniStats([
+      { label: 'new paying', value: fmtNum(r.newPaid) },
+      { label: 'cancelled', value: fmtNum(r.cancelled), tone: r.cancelled ? 'warn' : null },
+      { label: 'refunds', value: fmtNum(r.refunds), tone: r.refunds ? 'danger' : null },
+    ]),
+    h('p', { class: 'dash-foot' }, icon('gift', 16), h('span', null, r.trialsRunning ? `${plural(r.trialsRunning, 'trial')} running now. ` : '', t)),
+  );
+}
+
+const FEEDBACK_KIND = { bug: ['Problem', 'danger'], idea: ['Idea', 'brand'], question: ['Question', 'info'], other: ['Other', 'neutral'] };
+
+function feedbackCard(f) {
+  const actions = arrowLink(`#/feedback?status=${f.new ? 'new' : 'all'}`, 'Inbox');
+  const stats = miniStats([
+    { label: 'new', value: fmtNum(f.new), tone: f.new ? 'warn' : null },
+    { label: 'open problems', value: fmtNum(f.openBugs), tone: f.openBugs ? 'danger' : null },
+    { label: 'resolved', value: fmtNum(f.resolved) },
+  ]);
+  if (f.latest.length === 0) {
+    const text = f.total ? 'Every message has been answered or resolved.' : 'No messages yet. People send them from Profile › Send feedback in the app.';
+    return card({ title: 'Feedback', subtitle: 'Messages sent from the app', actions }, stats, h('p', { class: 'dash-empty' }, icon('inbox', 18), text));
+  }
+  return card(
+    { title: 'Feedback', subtitle: 'Messages sent from the app', actions },
+    stats,
+    h(
+      'ul',
+      { class: 'dash-list' },
+      f.latest.map((m) =>
+        h(
+          'li',
+          null,
+          h(
+            'a',
+            { class: 'dash-msg', href: `#/feedback?status=${m.status}` },
+            h('span', { class: 'dash-msg-top' }, badge(...(FEEDBACK_KIND[m.category] ?? [m.category, 'neutral'])), h('strong', null, m.name), m.status === 'new' ? h('span', { class: 'dash-new', title: 'Not opened yet' }) : null, h('span', { class: 'dash-msg-time' }, relTime(m.at))),
+            h('span', { class: 'fb-snippet' }, m.message),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+function announcementsCard(a) {
+  const row = (iconName, label, main, sub, tone) =>
+    h(
+      'li',
+      null,
+      h('a', { class: 'row-item', href: '#/announcements' }, h('span', { class: `row-icon${tone ? ` row-icon-${tone}` : ''}` }, icon(iconName, 16)), h('span', { class: 'row-text' }, h('small', null, label), h('span', { class: 'dash-ellipsis' }, main), sub ? h('small', null, sub) : null)),
+    );
+  return card(
+    {
+      title: 'Announcements',
+      subtitle: 'In-app messages to your users',
+      actions: a.scheduled ? badge(`${fmtNum(a.scheduled)} scheduled`, 'info', 'clock') : arrowLink('#/announcements?compose=1', 'New'),
+    },
+    a.overdue
+      ? h('div', { class: 'callout callout-warn', role: 'status' }, icon('alert', 18), h('p', null, `${plural(a.overdue, 'scheduled announcement')} ${a.overdue === 1 ? 'is' : 'are'} past ${a.overdue === 1 ? 'its' : 'their'} time. They go out on the next request to the server, or when the daily job runs.`))
+      : null,
+    h(
+      'ul',
+      { class: 'rows' },
+      row('clock', 'Next to go out', a.next ? a.next.title : 'Nothing scheduled', a.next ? `${relTime(a.next.at)}${a.scheduled > 1 ? ` · ${fmtNum(a.scheduled - 1)} more after it` : ''}` : null, a.next ? 'info' : null),
+      row('send', 'Last sent', a.lastSent ? a.lastSent.title : 'None sent yet', a.lastSent ? `to ${plural(a.lastSent.recipients ?? 0, 'person', 'people')} · ${relTime(a.lastSent.at)}` : null),
+    ),
+  );
+}
+
+function systemCard(sys) {
+  const ad = sys.admins;
+  const failed = sys.failedJobs.length > 0;
+  const rows = [
+    {
+      label: 'Two-step sign-in',
+      sub: sys.requireTwoFactor ? 'Required for every admin' : 'Optional for admins',
+      pill: `${fmtNum(ad.twoFactor)} of ${fmtNum(ad.active)}`,
+      tone: ad.twoFactor < ad.active ? 'warn' : 'ok',
+      href: '#/admins',
+      iconName: 'shield',
+    },
+    ad.locked ? { label: 'Locked admins', sub: 'Too many wrong passwords', pill: fmtNum(ad.locked), tone: 'danger', href: '#/admins', iconName: 'lock' } : null,
+    { label: 'IP allowlist', sub: 'Who can reach the panel', pill: sys.allowlist ? plural(sys.allowlist, 'address', 'addresses') : 'Off', tone: 'neutral', href: '#/admins', iconName: 'key' },
+    {
+      label: 'Housekeeping',
+      sub: failed ? `Failed: ${sys.failedJobs.join(', ')}` : sys.lastMaintenanceAt ? `Last ran ${relTime(sys.lastMaintenanceAt)}` : 'Has not run yet',
+      pill: failed ? 'Failed' : sys.lastMaintenanceAt ? 'OK' : 'Never',
+      tone: failed ? 'danger' : sys.lastMaintenanceAt ? 'ok' : 'warn',
+      href: '#/maintenance',
+      iconName: 'archive',
+    },
+    { label: 'Daily job (cron)', sub: sys.cron ? 'CRON_SECRET is set' : 'CRON_SECRET is not set on this server', pill: sys.cron ? 'On' : 'Not set', tone: sys.cron ? 'ok' : 'warn', href: '#/maintenance', iconName: 'clock' },
+    { label: 'Test accounts left', sub: '…@studybuddy.test', pill: sys.testAccounts ? fmtNum(sys.testAccounts) : 'None', tone: sys.testAccounts ? 'warn' : 'ok', href: '#/maintenance', iconName: 'users' },
+  ].filter(Boolean);
+  const open = rows.filter((r) => r.tone === 'warn' || r.tone === 'danger').length;
+  return card(
+    {
+      title: 'Security & housekeeping',
+      subtitle: 'Admins & security · Maintenance',
+      actions: open ? badge(`${fmtNum(open)} to check`, 'warn', 'alert') : badge('All good', 'success', 'check'),
+    },
+    h(
+      'ul',
+      { class: 'rows' },
+      rows.map((r) =>
+        h(
+          'li',
+          null,
+          h(
+            'a',
+            { class: 'row-item', href: r.href },
+            h('span', { class: 'row-icon' }, icon(r.iconName, 16)),
+            h('span', { class: 'row-text' }, r.label, h('small', null, r.sub)),
+            h('span', { class: `count-pill${r.tone === 'ok' ? '' : ` count-${r.tone}`}` }, r.pill, icon('right', 14)),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 /** Dot and pill colour for an audit entry: what it did (granted, removed, failed), else which area it touched. */
 function toneOf(a) {
   if (a.ok === false) return 'danger';
@@ -221,6 +367,7 @@ function activityCard(items) {
           : a.targetType === 'user' && a.targetId
             ? h('a', { class: `badge badge-${tone} badge-link`, href: `#/users/${a.targetId}` }, a.targetLabel)
             : badge(a.targetLabel, tone);
+        if (target) target.title = a.targetLabel; // the full text when the badge is cut short
         return h(
           'li',
           null,
@@ -301,7 +448,8 @@ export default function dashboardPage({ query = {} } = {}) {
         : null,
       h('div', { class: 'grid-2' }, signupsCard(s), aiCard(s)),
       h('div', { class: 'grid-3' }, planCard(s.plans, s.users.total), attentionCard(s.users), contentCard(s.content)),
-      h('div', { class: 'grid-dash' }, activityCard(s.recentAudit), quickActions()),
+      h('div', { class: 'grid-3' }, revenueCard(s), feedbackCard(s.feedback), announcementsCard(s.announcements)),
+      h('div', { class: 'grid-3' }, activityCard(s.recentAudit), quickActions(), systemCard(s.system)),
     );
   }
 

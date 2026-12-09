@@ -173,6 +173,35 @@ describe('dashboard and user list', () => {
     assert.equal(data.aiByDay.length, 30);
     assert.ok(data.signupsByDay.at(-1).count >= 2);
     assert.equal(data.plans.free + data.plans.trial + data.plans.pro + data.plans.max, data.users.total);
+    // Summaries of the newer pages, shown on the Overview.
+    for (const k of ['newPaid', 'cancelled', 'refunds', 'cancelling', 'trialsRunning', 'trialsFinished']) assert.equal(typeof data.revenue[k], 'number', k);
+    for (const k of ['total', 'new', 'openBugs', 'resolved']) assert.equal(typeof data.feedback[k], 'number', k);
+    assert.ok(Array.isArray(data.feedback.latest) && data.feedback.latest.length <= 3);
+    assert.equal(typeof data.announcements.scheduled, 'number');
+    assert.ok(data.system.admins.active >= 1);
+    assert.ok(data.system.admins.twoFactor <= data.system.admins.active);
+    assert.ok(Array.isArray(data.system.failedJobs));
+    assert.equal(typeof data.system.cron, 'boolean');
+  });
+
+  test('stats shows the newest unanswered feedback and the next scheduled announcement', async () => {
+    const sent = await call('POST', '/api/feedback', { category: 'bug', message: `${tag} the timer froze on question 3` }, alice.token);
+    assert.equal(sent.status, 201, JSON.stringify(sent.data));
+    const at = new Date(Date.now() + 2 * 3600_000).toISOString();
+    const scheduled = await api('POST', '/announcements', { title: `${tag} exam week`, body: 'Mock tests are open all week.', audience: 'all', scheduledAt: at });
+    assert.equal(scheduled.status, 201, JSON.stringify(scheduled.data));
+    try {
+      const { data } = await api('GET', '/stats');
+      const mine = data.feedback.latest.find((m) => m.message.includes(tag));
+      assert.ok(mine, 'new feedback is listed');
+      assert.equal(mine.category, 'bug');
+      assert.equal(mine.status, 'new');
+      assert.ok(data.feedback.new >= 1 && data.feedback.openBugs >= 1);
+      assert.ok(data.announcements.scheduled >= 1);
+      assert.ok(data.announcements.next.at <= at);
+    } finally {
+      await api('DELETE', `/announcements/${scheduled.data.id}`);
+    }
   });
 
   test('search, role and plan filters', async () => {

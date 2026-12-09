@@ -28,6 +28,53 @@ const RESUMED = `((e.source = 'apple_notification' AND e.type = 'DID_CHANGE_RENE
 const KIND = `CASE WHEN ${REFUND} THEN 'refund' WHEN ${CANCELLED} THEN 'cancelled' WHEN ${ENDED} THEN 'ended'
   WHEN ${RESUMED} THEN 'resumed' WHEN ${PAID} THEN 'payment' END`;
 
+/** The Overview's Revenue card: what happened since [from], plus who is set to stop renewing. Same rules as the report. */
+export async function revenueSnapshot(from) {
+  const [first, totals, trials, cancelling] = await Promise.all([
+    query(
+      `SELECT count(*)::int AS n FROM (
+         SELECT min(e.created_at) AS first FROM subscription_events e
+          WHERE e.user_id IS NOT NULL AND ${PAID} GROUP BY e.user_id) f
+        WHERE f.first >= $1`,
+      [from],
+    ),
+    query(
+      `SELECT count(DISTINCT e.user_id) FILTER (WHERE ${CANCELLED})::int AS cancelled,
+              count(DISTINCT e.user_id) FILTER (WHERE ${ENDED})::int AS ended,
+              count(*) FILTER (WHERE ${REFUND})::int AS refunds
+         FROM subscription_events e WHERE e.created_at >= $1`,
+      [from],
+    ),
+    query(
+      `SELECT count(*) FILTER (WHERE s.trial_ends_at > now())::int AS running,
+              count(*) FILTER (WHERE s.trial_started_at >= $1 AND s.trial_ends_at <= now())::int AS finished,
+              count(*) FILTER (WHERE s.trial_started_at >= $1 AND s.trial_ends_at <= now() AND EXISTS (
+                SELECT 1 FROM subscription_events e WHERE e.user_id = s.user_id AND ${PAID}
+                   AND e.created_at >= s.trial_started_at))::int AS converted
+         FROM subscriptions s WHERE s.trial_started_at IS NOT NULL`,
+      [from],
+    ),
+    query(
+      `SELECT count(*)::int AS n FROM subscriptions
+        WHERE plan IS NOT NULL AND status IN ('active','grace') AND access_until > now()
+          AND COALESCE(environment, '') <> 'admin' AND NOT COALESCE(auto_renew, false)`,
+    ),
+  ]);
+  const t = totals.rows[0];
+  const tr = trials.rows[0];
+  return {
+    newPaid: first.rows[0].n,
+    cancelled: t.cancelled,
+    ended: t.ended,
+    refunds: t.refunds,
+    cancelling: cancelling.rows[0].n,
+    trialsRunning: tr.running,
+    trialsFinished: tr.finished,
+    trialsConverted: tr.converted,
+    conversionRate: tr.finished ? Math.round((tr.converted / tr.finished) * 1000) / 10 : null,
+  };
+}
+
 export async function revenueReport(req) {
   const days = rangeOf(req.query?.days);
   const from = utcDay(days - 1);
