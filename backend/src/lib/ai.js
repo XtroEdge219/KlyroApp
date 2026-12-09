@@ -115,6 +115,20 @@ export function logEvent(userId, kind, fields = {}) {
   );
 }
 
+/** Smallest answer budget a request may ask for. */
+export const MIN_OUTPUT_TOKENS = 64;
+
+/**
+ * The answer length for one call: what the app asked for (`maxTokens`, sized to the task: a hint, a
+ * scan, a 10-question quiz…) but never above the admin's cap. Without a usable request the cap applies.
+ * Output tokens are most of the bill, so a small budget per task is the main saving.
+ */
+export function outputBudget(requested, cap) {
+  const n = Number(requested);
+  if (!Number.isFinite(n) || n <= 0) return cap;
+  return Math.min(cap, Math.max(MIN_OUTPUT_TOKENS, Math.round(n)));
+}
+
 /**
  * Adds the admin's tutor instructions after the app's own leading system messages. Plain-text chat only:
  * JSON (quiz) and image (scan) requests keep their exact prompts.

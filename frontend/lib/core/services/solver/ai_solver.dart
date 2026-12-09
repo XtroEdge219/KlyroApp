@@ -69,12 +69,16 @@ class AiSolver {
   Future<String> transcribe(QuizSourceFile image) async {
     final String raw;
     try {
-      raw = await client.chat([
-        AiMessage.user(
-          _scanPrompt,
-          images: [AiImage(image.bytes, image.mimeType)],
-        ),
-      ], temperature: 0);
+      raw = await client.chat(
+        [
+          AiMessage.user(
+            _scanPrompt,
+            images: [AiImage(image.bytes, image.mimeType)],
+          ),
+        ],
+        temperature: 0,
+        maxTokens: AiBudget.scan,
+      );
     } on AiException catch (e) {
       throw SolverException(
         e.message,
@@ -100,6 +104,7 @@ class AiSolver {
         [const AiMessage.system(_solvePrompt), AiMessage.user(problem)],
         json: true,
         temperature: 0.2,
+        maxTokens: AiBudget.solve,
       );
     } on AiException catch (e) {
       throw SolverException(

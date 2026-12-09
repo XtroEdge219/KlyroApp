@@ -3,6 +3,7 @@ import {
   cleanMessages,
   enforceAiBurst,
   logEvent,
+  outputBudget,
   withInstructions,
 } from '@/lib/ai.js';
 import { customProviderFor } from '@/lib/aiAccess.js';
@@ -15,7 +16,7 @@ export const dynamic = 'force-dynamic';
 // Vision (scan) requests carry photos and the provider can be slow; Vercel caps this per plan.
 export const maxDuration = 120;
 
-// POST /api/ai/chat — { messages, temperature?, json? } → the provider's completion.
+// POST /api/ai/chat — { messages, temperature?, json?, maxTokens? } → the provider's completion.
 // Photos for the scan are the biggest bodies the API accepts (20 MB here; Vercel itself caps
 // request bodies at 4.5 MB, see README).
 export const POST = route({ maxBody: 20 * 1024 * 1024 }, async ({ userId, user, body }) => {
@@ -49,7 +50,7 @@ export const POST = route({ maxBody: 20 * 1024 * 1024 }, async ({ userId, user, 
     model,
     messages: withInstructions(messages, cfg.instructions, wantsJson),
     temperature,
-    max_tokens: cfg.maxOutputTokens,
+    max_tokens: outputBudget(body.maxTokens, cfg.maxOutputTokens),
     ...(wantsJson ? { response_format: { type: 'json_object' } } : {}),
   };
   const meta = { model, provider: custom ? `custom:${custom.provider}` : cfg.provider };

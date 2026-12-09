@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:studybuddy/core/services/library/scan_image_ops.dart';
 import 'package:studybuddy/core/services/library/scan_session.dart';
+import 'package:studybuddy/core/services/quiz/image_shrink.dart';
+import 'package:studybuddy/core/services/quiz/quiz_source_file.dart';
 
 /// A [w]×[h] JPEG: left half white, right half black.
 Uint8List _halves(int w, int h) {
@@ -188,6 +190,49 @@ void main() {
       expect(page.problem, isNull);
       expect(page.warning, isNull);
       expect(page.width, 80);
+    });
+  });
+
+  group('shrinkForAi', () {
+    QuizSourceFile file(Uint8List bytes, String mime) => QuizSourceFile(
+      name: 'shot.png',
+      bytes: bytes,
+      kind: QuizFileKind.image,
+      mimeType: mime,
+    );
+
+    test('a big PNG screenshot is sent as a small JPEG within maxSide', () async {
+      // Noise does not compress, so this PNG is well over the threshold.
+      final im = img.Image(width: 1080, height: 2400);
+      var seed = 7;
+      for (final p in im) {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        p
+          ..r = seed & 255
+          ..g = (seed >> 8) & 255
+          ..b = (seed >> 16) & 255;
+      }
+      final png = Uint8List.fromList(img.encodePng(im));
+      expect(png.length, greaterThan(kShrinkAboveBytes));
+
+      final out = await shrinkForAi(file(png, 'image/png'));
+      expect(out.mimeType, 'image/jpeg');
+      expect(out.bytes.length, lessThan(png.length));
+      final small = _read(out.bytes);
+      expect(small.height, ScanImageOps.maxSide);
+      expect(small.width, 810);
+    });
+
+    test('small pictures and PDFs are left alone', () async {
+      final small = file(_halves(80, 60), 'image/jpeg');
+      expect(identical(await shrinkForAi(small), small), isTrue);
+      final pdf = QuizSourceFile(
+        name: 'notes.pdf',
+        bytes: Uint8List(kShrinkAboveBytes + 1),
+        kind: QuizFileKind.pdf,
+        mimeType: 'application/pdf',
+      );
+      expect(identical(await shrinkForAi(pdf), pdf), isTrue);
     });
   });
 

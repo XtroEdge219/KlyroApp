@@ -50,12 +50,21 @@ export function fromMessagesResponse(text) {
     return text;
   }
   const content = (j?.content ?? []).filter((b) => b?.type === 'text').map((b) => b.text).join('');
+  // `input_tokens` is only the uncached part; cached prompt text is reported apart and is still
+  // input the call used (without it a long quiz prompt logged as "4 tokens").
+  const u = j?.usage;
+  const count = (v) => (Number.isFinite(v) && v >= 0 ? v : 0);
+  const prompt = u?.input_tokens == null ? null : count(u.input_tokens) + count(u.cache_creation_input_tokens) + count(u.cache_read_input_tokens);
   return JSON.stringify({
     id: j?.id ?? '',
     object: 'chat.completion',
     model: j?.model ?? '',
     choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: j?.stop_reason === 'max_tokens' ? 'length' : 'stop' }],
-    usage: { prompt_tokens: j?.usage?.input_tokens ?? null, completion_tokens: j?.usage?.output_tokens ?? null },
+    usage: {
+      prompt_tokens: prompt,
+      completion_tokens: u?.output_tokens ?? null,
+      prompt_tokens_details: { cached_tokens: count(u?.cache_read_input_tokens) },
+    },
   });
 }
 

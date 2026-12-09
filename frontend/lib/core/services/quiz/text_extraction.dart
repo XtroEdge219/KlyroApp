@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:syncfusion_flutter_pdf/pdf.dart';
 
 import 'ai_client.dart';
+import 'image_shrink.dart';
 import 'quiz_errors.dart';
 import 'quiz_source_file.dart';
 
@@ -26,11 +27,21 @@ class AiVisionOcrEngine implements OcrEngine {
 
   @override
   Future<String> recognize(QuizSourceFile image) async {
+    // A full-size photo or PNG screenshot is several MB; most of the wait was
+    // uploading it. Text reads just as well at ScanImageOps.maxSide.
+    final small = await shrinkForAi(image);
     final String text;
     try {
-      text = await client.chat([
-        AiMessage.user(_prompt, images: [AiImage(image.bytes, image.mimeType)]),
-      ], temperature: 0);
+      text = await client.chat(
+        [
+          AiMessage.user(
+            _prompt,
+            images: [AiImage(small.bytes, small.mimeType)],
+          ),
+        ],
+        temperature: 0,
+        maxTokens: AiBudget.ocrPage,
+      );
     } on AiException catch (e) {
       throw QuizException(
         e.kind == AiErrorKind.notConfigured

@@ -24,7 +24,9 @@ class QuizHints {
   static Future<QuizHint> forQuestion(McqQuestion q, {AiClient? ai}) async {
     if (ai != null) {
       try {
-        final text = _clean(await ai.chat(_prompt(q), temperature: 0.3));
+        final text = _clean(
+          await ai.chat(_prompt(q), temperature: 0.3, maxTokens: AiBudget.hint),
+        );
         if (text.isNotEmpty && !_givesAway(text, q)) {
           return QuizHint(text, byAi: true);
         }

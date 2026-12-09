@@ -2,12 +2,13 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../core/services/library/scan_camera.dart';
-import '../../core/services/library/scan_image_ops.dart';
 import '../../core/services/permissions/device_permissions.dart';
 import '../../core/services/quiz/quiz_source_file.dart';
 import '../../core/widgets/ios_widgets.dart';
 import '../student/scan_review_screen.dart';
 import 'permission_prompts.dart';
+
+export '../../core/services/quiz/image_shrink.dart' show shrinkForAi;
 
 /// Takes (or chooses) ONE photo and lets the user straighten, crop and clean it
 /// up in the page editor. Returns a JPEG named [fileName], small enough for the
@@ -110,25 +111,4 @@ Future<PickedQuizFile?> captureEditedPhoto(
     return PickedQuizFile.memory(fileName, result.bytes!);
   }
   return null;
-}
-
-/// Re-encodes a picture as a JPEG of at most [ScanImageOps.maxSide] px, so a
-/// 12 MP phone photo fits through the AI request (Vercel stops request bodies
-/// at 4.5 MB). PDFs, and pictures that can't be decoded, come back unchanged.
-Future<QuizSourceFile> shrinkForAi(QuizSourceFile file) async {
-  if (file.kind != QuizFileKind.image) return file;
-  try {
-    final bytes = await ScanImageOps.process(file.bytes, ScanEdit.none);
-    if (bytes.length >= file.bytes.length && file.mimeType == 'image/jpeg') {
-      return file;
-    }
-    return QuizSourceFile(
-      name: file.name,
-      bytes: bytes,
-      kind: QuizFileKind.image,
-      mimeType: 'image/jpeg',
-    );
-  } catch (_) {
-    return file;
-  }
 }

@@ -1074,7 +1074,7 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
     });
 
     final ingestor = MaterialIngestor(services);
-    for (final item in fresh) {
+    Future<void> read(_FileItem item) async {
       try {
         item.material = await ingestor.fromFile(item.file);
       } on MaterialException catch (e) {
@@ -1083,8 +1083,17 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
         item.error = 'This file could not be read.';
       }
       item.loading = false;
+      if (mounted) setState(_syncAuto);
+    }
+
+    // Priority AI (same perk as the quiz): every file is read at the same time.
+    if (state.subscription.limits.priorityAi) {
+      await Future.wait(fresh.map(read));
+      return;
+    }
+    for (final item in fresh) {
+      await read(item);
       if (!mounted) return;
-      setState(_syncAuto);
     }
   }
 

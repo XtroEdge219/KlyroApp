@@ -17,6 +17,12 @@ extract text (PDF text layer via Syncfusion; images via vision-model OCR) → ge
   chat-completions: `callProvider` (`backend/src/lib/aiProvider.js`) sends xtroedge.com hosts to `/messages` (`x-api-key`) and converts
   the reply back to a chat-completions body. Never send `temperature` there (400 "deprecated"). Text, JSON and vision verified live.
   Test: `backend/test/ai-provider.test.js` (no DB; `node --test test/ai-provider.test.js`).
+- Token saving (2026-12-09): output is most of the bill (logged chats averaged ~760 output vs a few dozen input tokens). Every call passes
+  `maxTokens` from `AiBudget` (`ai_client.dart`: hint 120, chat 900, voice 500, attachment 1600, scan 800, OCR page 2500, solve 1400,
+  quiz `300 + 220·n`); the server sends `outputBudget(maxTokens, cfg.maxOutputTokens)` (`backend/src/lib/ai.js`), never above the admin cap.
+  Study chat asks for <150 words, re-sends only 6 turns clipped to 800 chars; quiz material is `min(plan chars, TextBudget.forQuestions(n))`
+  (8k + 1.6k per question). Usage logs count `cache_creation`/`cache_read` input too (`fromMessagesResponse`), so "Tokens used" is honest.
+  Keep quiz budgets generous: cut-off JSON wastes the whole call plus a top-up call.
 - **No custom AI in the app** (removed 2026-12-08, user's decision): no Settings › Advanced section, no "Custom AI model" row/sheet
   (`ai_settings_sheet.dart`, `CustomAiRow`, `showAiSettingsSheet`, `AppState.showCustomAi/canUseCustomAi` and their test are deleted), no
   "AI settings" / "Set up AI" buttons. `main.dart` passes `QuizServices(customAllowed: () => false)` and no longer calls `aiSettings.load()`, so
@@ -29,6 +35,10 @@ extract text (PDF text layer via Syncfusion; images via vision-model OCR) → ge
 - Saved quizzes: `AppState.savedQuizzes`, key `saved_quizzes_v1`.
 - Limits: PDF 20 MB, image 10 MB, 5 files; pdf/png/jpg/jpeg/webp (HEIC rejected). 28k chars sent to the model.
 - Scanned PDFs have no text layer: upload them as images instead.
+- Upload speed (2026-12-09): `AiVisionOcrEngine.recognize` first runs `shrinkForAi` (`lib/core/services/quiz/image_shrink.dart`; pictures
+  over 512 KB → JPEG ≤1800 px, q82, in an isolate), so library files, quiz files and scans never send full-size photos/PNG screenshots
+  (the upload was most of the wait on mobile data). `photo_capture.dart` re-exports it. Library "Files" reads all picked files at once on
+  plans with `priorityAi` (same perk as the quiz's `parallelExtraction`), one by one otherwise. Tests: `shrinkForAi` group in `test/scan_services_test.dart`.
 
 ## Tooling (Windows)
 `flutter.bat` can hang on its lock file; run the snapshot directly:
@@ -338,6 +348,10 @@ transaction under an advisory lock, then `adoptCatalog`. `subscriptions.plan` CH
   and on save each person gets `POST /users/:id/subscription/set` (App Store payers fail with 409 and are listed in a toast). Edit mode lists who is on the plan now.
 - Trial length is **3 days** (user's decision 2026-12-09): set live via Plans › Edit trial (`app_settings` `plans`) and as the default in `plans.json` /
   `kDefaultTrialDays`. Trials that already started keep their end date.
+- "Plan during the trial" also offers **Free (no trial)** (2026-12-09): `trialPlan: 'free'` = trial off. Server: `trialOffered()` in
+  `src/lib/plans.js` gates `trialEligible`, `hasTrialAccess`, `startTrial` (409) and admin `extendTrial` (409 `trial_off`); the Plans banner
+  reads "Free trial · Off". App: `canStartTrial` and `LocalSubscriptionBackend` also require `kTrialPlan.isPaid`
+  (test "a trial plan of Free means no trial is offered"). The live setting is still 3 days of Starter.
 
 ## Sign in with Apple
 Backend in `backend/README.md` ("Sign in with Apple"): `POST /api/auth/apple {identityToken, nonce, name?, role?}`, same `role_required` flow as Google.

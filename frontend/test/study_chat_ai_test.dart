@@ -116,6 +116,31 @@ void main() {
       );
     });
 
+    test(
+      'keeps the request small: recent turns, clipped, capped answer',
+      () async {
+        final ai = _FakeAi('Short answer.');
+        final long = 'Long earlier answer. ' * 200;
+        await StudyChatAi(ai.client()).general(
+          question: 'And why?',
+          history: [
+            for (var i = 0; i < 10; i++) ...[
+              _m(true, 'Question $i'),
+              _m(false, i == 9 ? long : 'Answer $i'),
+            ],
+          ],
+        );
+        final turns = ai.messages.skip(1).toList(); // after the system prompt
+        expect(turns, hasLength(7), reason: '6 recent turns + the question');
+        expect(turns.first['content'], 'Question 7');
+        final clipped = turns[turns.length - 2]['content'] as String;
+        expect(clipped.length, lessThanOrEqualTo(801));
+        expect(clipped, endsWith('…'));
+        expect(ai.requests.last['max_tokens'], AiBudget.chat);
+        expect(ai.system, contains('under 150 words'));
+      },
+    );
+
     test('grounded + NOT_IN_NOTES becomes a "not found" reply', () async {
       final ai = _FakeAi('NOT_IN_NOTES');
       final r = await StudyChatAi(ai.client()).answer(
@@ -161,9 +186,8 @@ void main() {
 
     test('greetings are handled offline without spending a request', () async {
       final ai = _FakeAi('should not be used');
-      final r = await StudyChatAi(
-        ai.client(),
-      ).answer(question: 'hi', history: const [], doc: _doc);
+      final r = await StudyChatAi(ai.client())
+          .answer(question: 'hi', history: const [], doc: _doc);
       expect(ai.requests, isEmpty);
       expect(r.usedAi, isFalse);
     });

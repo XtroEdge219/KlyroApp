@@ -565,6 +565,35 @@ void main() {
       expect(prompt.toLowerCase(), contains('easy'));
     });
 
+    test(
+      'a short quiz sends less material and a matching answer cap',
+      () async {
+        late Map body;
+        final gen = AiMcqGenerator(
+          _client((req) async {
+            body = jsonDecode(req.body) as Map;
+            return http.Response(_completion(_quizJson(5)), 200);
+          }),
+        );
+        await gen.generate(
+          QuizRequest(
+            text: List.filled(4000, 'chlorophyll absorbs light').join(' '),
+            count: 5,
+            difficulty: 2,
+            sourceLabel: 'Bio',
+          ),
+        );
+        final prompt = (body['messages'] as List).last['content'] as String;
+        expect(TextBudget.forQuestions(5), lessThan(TextBudget.maxChars));
+        expect(
+          prompt.length,
+          lessThan(TextBudget.forQuestions(5) + 2500),
+          reason: 'material + the fixed instructions',
+        );
+        expect(body['max_tokens'], AiBudget.quiz(5));
+      },
+    );
+
     test('asks once more when the first answer is short', () async {
       var calls = 0;
       final gen = AiMcqGenerator(

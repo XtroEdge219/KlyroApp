@@ -25,7 +25,8 @@ class StudyChatAi {
   const StudyChatAi(this.client);
 
   static const _noNotes = 'NOT_IN_NOTES';
-  static const _maxHistory = 8;
+  static const _maxHistory = 6;
+  static const _maxTurnChars = 800;
   static const _maxPassages = 5;
   static const _overviewChars = 3500;
 
@@ -88,7 +89,7 @@ class StudyChatAi {
           ),
         ),
         ..._historyOf(history, question),
-      ]);
+      ], maxTokens: _budget(voice: voice, attachment: latest != null));
       return StudyChatResult(_toReply(text, ctx), usedAi: true);
     } on AiException catch (e) {
       return StudyChatResult(offline, error: e);
@@ -109,7 +110,7 @@ class StudyChatAi {
           _systemPrompt(const _Context([]), strict: false, scoped: false),
         ),
         ..._historyOf(history, question),
-      ]);
+      ], maxTokens: AiBudget.chat);
       return StudyChatResult(
         StudyAiReply(text.trim(), source: AnswerSource.general),
         usedAi: true,
@@ -150,7 +151,7 @@ class StudyChatAi {
               : 'Question: $question\n\nYour previous answer:\n$lastAnswer\n\n'
                     'Give two short worked examples that illustrate it.',
         ),
-      ]);
+      ], maxTokens: AiBudget.followUp);
       return StudyChatResult(
         StudyAiReply(
           text.trim(),
@@ -187,10 +188,7 @@ class StudyChatAi {
     final rest = _libraryContext(question, doc, allDocs);
     if (files.isEmpty) return rest;
     final room = _maxPassages - files.length;
-    return _Context([
-      ...files,
-      ...rest.passages.take(room < 0 ? 0 : room),
-    ]);
+    return _Context([...files, ...rest.passages.take(room < 0 ? 0 : room)]);
   }
 
   static const _attachedChars = 9000;
@@ -235,7 +233,9 @@ class StudyChatAi {
       ..writeln(
         'You are StudyBuddy, a friendly, accurate study tutor for students. '
         'Answer in plain text (no markdown headings), concise and well '
-        'structured; use short lists only when they help.',
+        'structured; use short lists only when they help. Keep it under 150 '
+        'words unless the student asks for detail or there are several '
+        'problems to solve; do not repeat the question or add a closing summary.',
       );
     if (hasAttachment) {
       b.writeln(
@@ -313,10 +313,25 @@ class StudyChatAi {
     }
     return [
       for (final m in turns)
-        m.fromUser ? AiMessage.user(m.text) : AiMessage('assistant', m.text),
+        m.fromUser
+            ? AiMessage.user(_clip(m.text))
+            : AiMessage('assistant', _clip(m.text)),
       AiMessage.user(question),
     ];
   }
+
+  /// Older turns are re-sent with every question, so long ones are shortened:
+  /// the start is enough for the model to follow the conversation.
+  static String _clip(String text) => text.length <= _maxTurnChars
+      ? text
+      : '${text.substring(0, _maxTurnChars).trimRight()}…';
+
+  static int _budget({required bool voice, required bool attachment}) =>
+      attachment
+      ? AiBudget.chatWithAttachment
+      : voice
+      ? AiBudget.voiceChat
+      : AiBudget.chat;
 
   StudyAiReply _toReply(String raw, _Context ctx) {
     final text = raw.trim();

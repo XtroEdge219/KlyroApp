@@ -57,6 +57,7 @@ void main() {
         const [AiMessage.user('hi')],
         json: true,
         temperature: 0.2,
+        maxTokens: AiBudget.solve,
       );
       expect(text, 'hello');
       expect(seen.url.path, '/api/ai/chat');
@@ -64,6 +65,11 @@ void main() {
       final body = jsonDecode(seen.body) as Map<String, Object?>;
       expect(body['json'], true);
       expect(body['temperature'], 0.2);
+      expect(
+        body['maxTokens'],
+        AiBudget.solve,
+        reason: 'answer length per task',
+      );
       expect(body.containsKey('model'), isFalse, reason: 'server picks it');
       expect((body['messages'] as List).single, {
         'role': 'user',
@@ -115,14 +121,20 @@ void main() {
   });
 
   group('QuizServices readiness', () {
-    test('a signed-in account uses the built-in AI with nothing set up', () async {
-      final api = await _api((_) async => _json(200, {}));
-      final s = QuizServices(api: api, aiSettings: AiSettingsController(initial: _none));
-      expect(s.hasAccount, isTrue);
-      expect(s.usesBuiltIn, isTrue);
-      expect(s.aiReady, isTrue);
-      expect(s.buildAiClient(), isNotNull);
-    });
+    test(
+      'a signed-in account uses the built-in AI with nothing set up',
+      () async {
+        final api = await _api((_) async => _json(200, {}));
+        final s = QuizServices(
+          api: api,
+          aiSettings: AiSettingsController(initial: _none),
+        );
+        expect(s.hasAccount, isTrue);
+        expect(s.usesBuiltIn, isTrue);
+        expect(s.aiReady, isTrue);
+        expect(s.buildAiClient(), isNotNull);
+      },
+    );
 
     test('choosing a custom model overrides the built-in AI', () async {
       final api = await _api((_) async => _json(200, {}));
@@ -139,13 +151,22 @@ void main() {
 
     test('without an account only the user\'s own model counts', () async {
       final api = await _api((_) async => _json(200, {}), signedIn: false);
-      final none = QuizServices(api: api, aiSettings: AiSettingsController(initial: _none));
+      final none = QuizServices(
+        api: api,
+        aiSettings: AiSettingsController(initial: _none),
+      );
       expect(none.usesBuiltIn, isFalse);
       expect(none.aiReady, isFalse);
 
-      final own = QuizServices(api: api, aiSettings: AiSettingsController(initial: _own));
+      final own = QuizServices(
+        api: api,
+        aiSettings: AiSettingsController(initial: _own),
+      );
       expect(own.aiReady, isTrue);
-      expect(QuizServices(aiSettings: AiSettingsController(initial: _none)).aiReady, isFalse);
+      expect(
+        QuizServices(aiSettings: AiSettingsController(initial: _none)).aiReady,
+        isFalse,
+      );
     });
   });
 

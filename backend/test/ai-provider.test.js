@@ -1,6 +1,7 @@
 // XtroEdge AI speaks the Messages format: callProvider translates to it and back (no database).
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
+import { outputBudget } from '../src/lib/ai.js';
 import { callProvider, isMessagesApi, readUsage } from '../src/lib/aiProvider.js';
 
 const realFetch = globalThis.fetch;
@@ -92,4 +93,29 @@ test('other providers still get chat-completions with a bearer key', async () =>
   assert.equal(seen.url, 'https://api.openai.com/v1/chat/completions');
   assert.equal(seen.headers.authorization, 'Bearer xek_test_key_123');
   assert.equal(out.text, '{"choices":[]}');
+});
+
+test('cached prompt tokens count as input the call used', async () => {
+  globalThis.fetch = async () =>
+    new Response(
+      JSON.stringify({
+        content: [{ type: 'text', text: 'Hi' }],
+        stop_reason: 'end_turn',
+        usage: { input_tokens: 4, cache_creation_input_tokens: 900, cache_read_input_tokens: 2100, output_tokens: 30 },
+      }),
+      { status: 200 },
+    );
+  const out = await callProvider(cfg, { messages: [{ role: 'user', content: 'Hi' }] });
+  assert.deepEqual(readUsage(out.text), { promptTokens: 3004, completionTokens: 30 });
+  assert.equal(JSON.parse(out.text).usage.prompt_tokens_details.cached_tokens, 2100);
+});
+
+test('each call asks only for the answer length its task needs, never above the admin cap', () => {
+  assert.equal(outputBudget(undefined, 4096), 4096);
+  assert.equal(outputBudget('nope', 4096), 4096);
+  assert.equal(outputBudget(0, 4096), 4096);
+  assert.equal(outputBudget(180, 4096), 180);
+  assert.equal(outputBudget(10, 4096), 64);
+  assert.equal(outputBudget(9000, 4096), 4096);
+  assert.equal(outputBudget(700, 512), 512);
 });

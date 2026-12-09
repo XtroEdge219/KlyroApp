@@ -63,6 +63,11 @@ class TextBudget {
 
   static const int maxChars = 28000;
 
+  /// Material worth sending for [questions] questions: 5 need ~16k chars, 13
+  /// or more get the full plan budget. Prompt text is input tokens on every
+  /// call, so a short quiz does not pay for a long excerpt.
+  static int forQuestions(int questions) => 8000 + questions * 1600;
+
   static String fit(String text, {int maxChars = TextBudget.maxChars}) {
     if (text.length <= maxChars) return text;
     const parts = 6;
@@ -318,6 +323,7 @@ $material
         ],
         json: true,
         temperature: 0.5,
+        maxTokens: AiBudget.quiz(count),
       );
     } on AiException catch (e) {
       throw QuizException(
@@ -346,7 +352,13 @@ $material
 
   @override
   Future<GeneratedQuiz> generate(QuizRequest request) async {
-    final material = TextBudget.fit(request.text, maxChars: request.maxChars);
+    final material = TextBudget.fit(
+      request.text,
+      maxChars: math.min(
+        request.maxChars,
+        TextBudget.forQuestions(request.count),
+      ),
+    );
     String? title;
     String? subject;
     void onMeta(String? t, String? s) {

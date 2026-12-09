@@ -67,6 +67,27 @@ class AiMessage {
   }
 }
 
+/// Longest answer (output tokens) each AI task may write. Output is most of
+/// the token bill, so every call asks for what its task needs instead of the
+/// server's cap; the server still never goes above the admin's "Max answer
+/// length". Quiz budgets are generous on purpose: cut-off JSON loses the whole
+/// answer and costs a second call.
+abstract final class AiBudget {
+  static const hint = 120;
+  static const followUp = 600;
+  static const chat = 900;
+  static const voiceChat = 500;
+
+  /// "Solve this" on an attached sheet can hold several problems.
+  static const chatWithAttachment = 1600;
+  static const scan = 800;
+  static const ocrPage = 2500;
+  static const solve = 1400;
+
+  /// About 150 tokens per question plus the title and JSON around them.
+  static int quiz(int questions) => 300 + questions * 220;
+}
+
 /// Thin client for an OpenAI-compatible `/chat/completions` endpoint. Every
 /// failure surfaces as an [AiException] with a message fit for the UI.
 class AiClient {
@@ -111,6 +132,7 @@ class AiClient {
   static Map<String, Object?> _messagesBody(
     List<AiMessage> messages,
     String model,
+    int? maxTokens,
   ) {
     final system = <String>[];
     final turns = <Map<String, Object?>>[];
@@ -150,7 +172,7 @@ class AiClient {
     }
     return {
       if (model.isNotEmpty) 'model': model,
-      'max_tokens': 4096,
+      'max_tokens': maxTokens ?? 4096,
       if (system.isNotEmpty) 'system': system.join('\n\n'),
       'messages': turns,
     };
@@ -158,14 +180,21 @@ class AiClient {
 
   /// Sends [messages] and returns the assistant's text. With [json] the model
   /// is asked for a JSON object (falls back to plain mode if the provider
-  /// rejects `response_format`).
+  /// rejects `response_format`). [maxTokens] caps the answer length (see
+  /// [AiBudget]); null leaves it to the server's limit.
   Future<String> chat(
     List<AiMessage> messages, {
     bool json = false,
     double temperature = 0.4,
+    int? maxTokens,
   }) async {
     if (_gateway != null) {
-      return _viaServer(messages, json: json, temperature: temperature);
+      return _viaServer(
+        messages,
+        json: json,
+        temperature: temperature,
+        maxTokens: maxTokens,
+      );
     }
     if (!settings.isConfigured) {
       throw const AiException(
@@ -174,9 +203,19 @@ class AiClient {
       );
     }
     try {
-      return await _send(messages, json: json, temperature: temperature);
+      return await _send(
+        messages,
+        json: json,
+        temperature: temperature,
+        maxTokens: maxTokens,
+      );
     } on _FormatRejected {
-      return _send(messages, json: false, temperature: temperature);
+      return _send(
+        messages,
+        json: false,
+        temperature: temperature,
+        maxTokens: maxTokens,
+      );
     }
   }
 
@@ -184,14 +223,16 @@ class AiClient {
     List<AiMessage> messages, {
     required bool json,
     required double temperature,
+    int? maxTokens,
   }) async {
     final messagesApi = _messagesApi;
     final body = messagesApi
-        ? _messagesBody(messages, settings.model.trim())
+        ? _messagesBody(messages, settings.model.trim(), maxTokens)
         : <String, Object?>{
             'model': settings.model.trim(),
             'messages': [for (final m in messages) m.toJson()],
             'temperature': temperature,
+            if (maxTokens != null) 'max_tokens': maxTokens,
             if (json) 'response_format': {'type': 'json_object'},
           };
     final http.Response res;
@@ -254,6 +295,7 @@ class AiClient {
     List<AiMessage> messages, {
     required bool json,
     required double temperature,
+    int? maxTokens,
   }) async {
     final Map<String, Object?> decoded;
     try {
@@ -261,6 +303,7 @@ class AiClient {
         'messages': [for (final m in messages) m.toJson()],
         'temperature': temperature,
         if (json) 'json': true,
+        if (maxTokens != null) 'maxTokens': maxTokens,
       }, timeout: timeout);
     } on ApiException catch (e) {
       throw _mapServerError(e);

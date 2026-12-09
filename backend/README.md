@@ -151,7 +151,9 @@ the client. Statuses: `free`, `trial`, `active`, `cancelled` (access until perio
 `expired`, `revoked`.
 
 - **Free trial.** 3 days of Starter, once per person, no card. Eligibility is keyed by an HMAC of the normalised email
-  (`trial_claims`), so deleting and re-registering the account does not give a second trial.
+  (`trial_claims`), so deleting and re-registering the account does not give a second trial. Setting the trial plan to
+  **Free** (Plans › Edit trial) turns the trial off: nobody is eligible, `POST /trial` answers 409, trials already running
+  give Free limits and admins can't extend them.
 - **Purchases.** StoreKit 2 signed transactions (JWS) are verified with `@apple/app-store-server-library`
   (`SignedDataVerifier`, Apple root certificates in `certs/apple/`). A purchase is bound to the account through
   `appAccountToken`; one belonging to another account is refused (409 `purchase_belongs_to_another_account`).
