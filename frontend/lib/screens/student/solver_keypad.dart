@@ -35,9 +35,9 @@ class ScientificKeypad extends StatefulWidget {
   /// Moves the cursor by this many characters (−1 left, 1 right).
   final ValueChanged<int> onMoveCursor;
 
-  /// The phone keyboard is in use instead of the keypad.
-  final bool keyboardMode;
-  final VoidCallback onToggleKeyboard;
+  /// Folds the keypad away. Without it there is no close key (a sheet that
+  /// holds the keypad has its own Done).
+  final VoidCallback? onClose;
 
   const ScientificKeypad({
     super.key,
@@ -45,8 +45,7 @@ class ScientificKeypad extends StatefulWidget {
     required this.onBackspace,
     required this.onClear,
     required this.onMoveCursor,
-    required this.keyboardMode,
-    required this.onToggleKeyboard,
+    this.onClose,
   });
 
   static const double keyHeight = 44;
@@ -196,25 +195,23 @@ class _ScientificKeypadState extends State<ScientificKeypad> {
                 onChanged: (m) => setState(() => _mode = m),
               ),
             ),
-            const SizedBox(width: gap),
-            SizedBox(
-              width: 52,
-              height: 38,
-              child: _PadKey(
-                semantics: widget.keyboardMode
-                    ? 'Use the maths keypad'
-                    : 'Type with the phone keyboard',
-                tone: _Tone.word,
-                onTap: widget.onToggleKeyboard,
-                child: Icon(
-                  widget.keyboardMode
-                      ? CupertinoIcons.keyboard_chevron_compact_down
-                      : CupertinoIcons.keyboard,
-                  size: 20,
-                  color: AppColors.textPrimary,
+            if (widget.onClose case final close?) ...[
+              const SizedBox(width: gap),
+              SizedBox(
+                width: 52,
+                height: 38,
+                child: _PadKey(
+                  semantics: 'Close calculator',
+                  tone: _Tone.word,
+                  onTap: close,
+                  child: Icon(
+                    CupertinoIcons.keyboard_chevron_compact_down,
+                    size: 20,
+                    color: AppColors.textPrimary,
+                  ),
                 ),
               ),
-            ),
+            ],
           ],
         ),
         const SizedBox(height: AppSpacing.sm),
@@ -426,6 +423,9 @@ class _PadKeyState extends State<_PadKey> {
       button: true,
       label: widget.semantics,
       excludeSemantics: true,
+      // excludeSemantics drops the detector's own tap action, so screen
+      // readers need this one to press the key.
+      onTap: _tap,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTapDown: (_) => _press(true),
@@ -439,19 +439,47 @@ class _PadKeyState extends State<_PadKey> {
           scale: _down && !reduce ? 0.94 : 1,
           duration: const Duration(milliseconds: 90),
           curve: Curves.easeOut,
+          // Glass key: a bright specular rim along the top edge fading into
+          // the hairline edge, over a softly lit fill, lifted by a shadow
+          // that settles when the key is pressed.
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 90),
-            alignment: Alignment.center,
+            padding: const EdgeInsets.all(1),
             decoration: BoxDecoration(
-              color: fill,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: edge),
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [AppColors.glassRimBright, edge],
+                stops: const [0, 0.55],
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.glassShadow,
+                  blurRadius: _down ? 2 : 8,
+                  offset: Offset(0, _down ? 1 : 3),
+                ),
+              ],
             ),
-            foregroundDecoration: BoxDecoration(
-              color: _down ? AppColors.inkSoft : null,
-              borderRadius: BorderRadius.circular(12),
+            child: Container(
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(11),
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Color.alphaBlend(AppColors.glassRimDim, fill),
+                    fill,
+                  ],
+                ),
+              ),
+              foregroundDecoration: BoxDecoration(
+                color: _down ? AppColors.inkSoft : null,
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: widget.child,
             ),
-            child: widget.child,
           ),
         ),
       ),

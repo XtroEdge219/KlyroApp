@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/cupertino.dart';
@@ -267,9 +268,8 @@ class GlassTabBar extends StatefulWidget {
 
 class _GlassTabBarState extends State<GlassTabBar>
     with SingleTickerProviderStateMixin {
-  // Width shares: a closed tab gets 100, the open one 100 + _extra.
-  static const int _closed = 100;
-  static const int _extra = 180; // "Practice" still fits on a 320 pt phone
+  /// A closed tab never gets narrower than this (its tap target).
+  static const double _minClosed = 40;
 
   late final AnimationController _move = AnimationController(
     vsync: this,
@@ -293,7 +293,20 @@ class _GlassTabBarState extends State<GlassTabBar>
   }
 
   @override
+  void initState() {
+    super.initState();
+    PaintingBinding.instance.systemFonts.addListener(_fontsChanged);
+  }
+
+  /// Inter arrives after the first frame (google_fonts), so labels measured
+  /// with the fallback font are measured again, else "Home" shows as "Hom".
+  void _fontsChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
   void dispose() {
+    PaintingBinding.instance.systemFonts.removeListener(_fontsChanged);
     _move.dispose();
     super.dispose();
   }
@@ -304,6 +317,46 @@ class _GlassTabBarState extends State<GlassTabBar>
     if (i == widget.currentIndex) return i == _from ? 1 : t;
     if (i == _from) return 1 - t;
     return 0;
+  }
+
+  /// Width of tab [i] as an open capsule: icon + gap + label + equal padding
+  /// left and right, capped so the closed tabs keep [_minClosed].
+  double _capsuleWidth(BuildContext context, int i, double total) {
+    final label = TextPainter(
+      text: TextSpan(
+        text: widget.items[i].label,
+        style: _GlassTab.labelStyle(AppColors.primaryDark),
+      ),
+      textScaler: _GlassTab.labelScaler(context),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    final width =
+        label.width.ceilToDouble() +
+        _GlassTab.iconSize +
+        _GlassTab.labelGap +
+        2 * (_GlassTab.capsulePadding + _GlassTab.rim);
+    label.dispose();
+    final cap = total - (widget.items.length - 1) * _minClosed;
+    return width.clamp(_minClosed, math.max(_minClosed, cap)).toDouble();
+  }
+
+  /// Tab widths: an open tab is as wide as its capsule, the closed ones share
+  /// what is left equally (also while a tab opens and another closes).
+  List<double> _widths(BuildContext context, double total) {
+    final n = widget.items.length;
+    var opened = 0.0, capsules = 0.0;
+    final open = [for (var i = 0; i < n; i++) _open(i)];
+    final caps = [
+      for (var i = 0; i < n; i++)
+        open[i] > 0 ? _capsuleWidth(context, i, total) : 0.0,
+    ];
+    for (var i = 0; i < n; i++) {
+      opened += open[i];
+      capsules += open[i] * caps[i];
+    }
+    final closed = (total - capsules) / (n - opened);
+    return [for (var i = 0; i < n; i++) closed + (caps[i] - closed) * open[i]];
   }
 
   @override
@@ -317,26 +370,36 @@ class _GlassTabBarState extends State<GlassTabBar>
         child: SizedBox(
           height: GlassTabBar.height,
           child: Padding(
+            // Same inset on every side, so the capsule's curve runs parallel
+            // to the pill's.
             padding: const EdgeInsets.all(6),
-            child: AnimatedBuilder(
-              animation: _move,
-              builder: (context, _) => Row(
-                children: [
-                  for (var i = 0; i < widget.items.length; i++)
-                    Expanded(
-                      flex: _closed + (_extra * _open(i)).round(),
-                      child: _GlassTab(
-                        key: ValueKey('tab:${widget.items[i].label}'),
-                        item: widget.items[i],
-                        selected: i == widget.currentIndex,
-                        open: _open(i),
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          widget.onTap(i);
-                        },
-                      ),
-                    ),
-                ],
+            child: LayoutBuilder(
+              builder: (context, box) => AnimatedBuilder(
+                animation: _move,
+                builder: (context, _) {
+                  final widths = _widths(context, box.maxWidth);
+                  return Row(
+                    // Full height, so the open tab is a round capsule, not a
+                    // strip hugging the icon.
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < widget.items.length; i++)
+                        SizedBox(
+                          width: widths[i],
+                          child: _GlassTab(
+                            key: ValueKey('tab:${widget.items[i].label}'),
+                            item: widget.items[i],
+                            selected: i == widget.currentIndex,
+                            open: _open(i),
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              widget.onTap(i);
+                            },
+                          ),
+                        ),
+                    ],
+                  );
+                },
               ),
             ),
           ),
@@ -362,6 +425,26 @@ class _GlassTab extends StatelessWidget {
     required this.onTap,
   });
 
+  static const double iconSize = 23;
+  static const double labelGap = 6;
+
+  /// Space between the capsule's edge and its icon / label, left and right.
+  static const double capsulePadding = 14;
+
+  /// The capsule's border; a bordered Container pads its child by this too.
+  static const double rim = 1;
+
+  static TextStyle labelStyle(Color color) => AppTypography.caption.copyWith(
+    fontSize: 13.5,
+    height: 1.1,
+    fontWeight: FontWeight.w700,
+    letterSpacing: -0.1,
+    color: color,
+  );
+
+  static TextScaler labelScaler(BuildContext context) =>
+      MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.25);
+
   @override
   Widget build(BuildContext context) {
     final color = Color.lerp(
@@ -374,32 +457,57 @@ class _GlassTab extends StatelessWidget {
       selected: selected,
       label: item.label,
       excludeSemantics: true,
+      // excludeSemantics drops the detector's tap action; screen readers
+      // need this one.
+      onTap: onTap,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Container(
+          // Glass lens: a lighter top over an emerald tint, a bright rim and a
+          // soft lift, all faded in with [open].
           decoration: BoxDecoration(
-            color: AppColors.primary.withValues(
-              alpha: (AppColors.dark ? 0.26 : 0.16) * open,
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                AppColors.primary.withValues(
+                  alpha: (AppColors.dark ? 0.30 : 0.14) * open,
+                ),
+                AppColors.primary.withValues(
+                  alpha: (AppColors.dark ? 0.22 : 0.22) * open,
+                ),
+              ],
             ),
             borderRadius: BorderRadius.circular(GlassTabBar.height / 2),
             border: Border.all(
-              color: AppColors.glassRimBright.withValues(alpha: 0.5 * open),
-              width: 1,
+              color: AppColors.glassRimBright.withValues(
+                alpha: (AppColors.dark ? 0.45 : 0.9) * open,
+              ),
+              width: rim,
             ),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.primaryDark.withValues(
+                  alpha: (AppColors.dark ? 0.30 : 0.14) * open,
+                ),
+                blurRadius: 10,
+                offset: const Offset(0, 3),
+              ),
+            ],
           ),
-          padding: EdgeInsets.symmetric(horizontal: 4 + 8 * open),
+          padding: EdgeInsets.symmetric(horizontal: capsulePadding * open),
           child: ClipRect(
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Icon(
                   selected ? item.activeIcon : item.icon,
-                  size: 23,
+                  size: iconSize,
                   color: color,
                 ),
                 if (open > 0) ...[
-                  SizedBox(width: 6 * open),
+                  SizedBox(width: labelGap * open),
                   Flexible(
                     child: Opacity(
                       opacity: open,
@@ -408,16 +516,8 @@ class _GlassTab extends StatelessWidget {
                         maxLines: 1,
                         softWrap: false,
                         overflow: TextOverflow.fade,
-                        textScaler: MediaQuery.textScalerOf(
-                          context,
-                        ).clamp(maxScaleFactor: 1.25),
-                        style: AppTypography.caption.copyWith(
-                          fontSize: 13.5,
-                          height: 1.1,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.1,
-                          color: color,
-                        ),
+                        textScaler: labelScaler(context),
+                        style: labelStyle(color),
                       ),
                     ),
                   ),
@@ -568,13 +668,15 @@ class GlassBackButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tap = onPressed ?? () => Navigator.of(context).maybePop();
     return Semantics(
       button: true,
       label: label,
       excludeSemantics: true,
+      onTap: tap,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: onPressed ?? () => Navigator.of(context).maybePop(),
+        onTap: tap,
         child: SizedBox(
           width: 44,
           height: 44,

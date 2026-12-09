@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/data/question_bank.dart';
@@ -104,11 +105,10 @@ class SolveProblemInputScreen extends StatefulWidget {
 
 class _SolveProblemInputScreenState extends State<SolveProblemInputScreen> {
   final TextEditingController _controller = TextEditingController();
-  final FocusNode _focus = FocusNode();
   bool _scanning = false;
 
-  /// The phone keyboard is used instead of the maths keypad.
-  bool _keyboard = false;
+  /// The calculator sheet is up (it slides up from its button).
+  bool _keypadOpen = false;
 
   @override
   void initState() {
@@ -121,7 +121,6 @@ class _SolveProblemInputScreenState extends State<SolveProblemInputScreen> {
   @override
   void dispose() {
     _controller.dispose();
-    _focus.dispose();
     super.dispose();
   }
 
@@ -160,8 +159,6 @@ class _SolveProblemInputScreenState extends State<SolveProblemInputScreen> {
         selection: TextSelection.collapsed(offset: cursor),
       ),
     );
-    // Keeps the cursor visible while typing on the keypad.
-    if (!_keyboard && !_focus.hasFocus) _focus.requestFocus();
   }
 
   /// Types [text] over the selection (or at the end when the field has no
@@ -208,14 +205,36 @@ class _SolveProblemInputScreenState extends State<SolveProblemInputScreen> {
 
   void _clear() => _edit('', 0);
 
-  /// Swaps between the maths keypad and the phone keyboard (for word
-  /// problems). The field is refocused so the new input type applies.
-  void _toggleKeyboard() {
-    setState(() => _keyboard = !_keyboard);
-    _focus.unfocus();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _focus.requestFocus();
-    });
+  /// Slides the calculator up in a glass sheet, like the profile photo
+  /// sheet. Keys edit the problem field; the sheet shows it live with its
+  /// cursor, since the field sits under the sheet's dimmed backdrop.
+  Future<void> _openCalculator() async {
+    if (_keypadOpen) return;
+    // The phone keyboard stays down while the keypad is in use.
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _keypadOpen = true);
+    await showAppSheet<void>(
+      context,
+      title: 'Calculator',
+      builder: (_) => SingleChildScrollView(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _CalcDisplay(controller: _controller),
+            const SizedBox(height: AppSpacing.md),
+            ScientificKeypad(
+              onInsert: _insert,
+              onBackspace: _backspace,
+              onClear: _clear,
+              onMoveCursor: _moveCursor,
+            ),
+          ],
+        ),
+      ),
+    );
+    if (mounted) setState(() => _keypadOpen = false);
   }
 
   void _toastError(String message) => AppToast.show(
@@ -355,15 +374,12 @@ class _SolveProblemInputScreenState extends State<SolveProblemInputScreen> {
           children: [
             AppTextField(
               controller: _controller,
-              focusNode: _focus,
-              placeholder: 'e.g. sin(30°) + log(100) or 2x + 6 = 14',
+              // Short so it never wraps beside Paste; the examples below
+              // show what can be typed.
+              placeholder: 'Type or paste a problem…',
               minLines: 3,
               maxLines: 6,
-              // With the keypad the field keeps its cursor but the phone
-              // keyboard stays down.
-              keyboardType: _keyboard
-                  ? TextInputType.multiline
-                  : TextInputType.none,
+              keyboardType: TextInputType.multiline,
               textInputAction: TextInputAction.newline,
               onChanged: (_) => setState(() {}),
               // Keeps long lines from running under the Paste/Clear button.
@@ -422,103 +438,58 @@ class _SolveProblemInputScreenState extends State<SolveProblemInputScreen> {
             ),
           ],
         ),
-        const SizedBox(height: AppSpacing.sm),
+        const SizedBox(height: AppSpacing.md),
+        // Wraps under large text sizes instead of overflowing.
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: [
+            _ToolPill(
+              icon: CupertinoIcons.function,
+              label: 'Calculator',
+              semantics: 'Open calculator',
+              active: _keypadOpen,
+              onTap: _openCalculator,
+            ),
+            _ToolPill(
+              icon: CupertinoIcons.camera,
+              label: 'Scan photo',
+              semantics: 'Scan a problem from a photo',
+              onTap: _scanning ? null : _scan,
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.md),
         Row(
           children: [
-            Expanded(
-              child: Row(
-                children: [
-                  if (_scanning)
-                    const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: AppSpinner(size: 16),
-                    )
-                  else
-                    Icon(
-                      CupertinoIcons.info_circle,
-                      size: 14,
-                      color: AppColors.textMuted,
-                    ),
-                  const SizedBox(width: 4),
-                  Flexible(
-                    child: Text(
-                      _scanning
-                          ? 'Reading your photo…'
-                          : aiReady
-                          ? 'Built-in solver first · AI solves the rest'
-                          : 'Solved on your device · works offline',
-                      style: AppTypography.caption.copyWith(
-                        color: AppColors.textMuted,
-                      ),
-                    ),
-                  ),
-                ],
+            if (_scanning)
+              const SizedBox(width: 14, height: 14, child: AppSpinner(size: 14))
+            else
+              Icon(
+                CupertinoIcons.info_circle,
+                size: 14,
+                color: AppColors.textMuted,
               ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Semantics(
-              button: true,
-              label: 'Scan a problem from a photo',
-              excludeSemantics: true,
-              child: AppTap(
-                onTap: _scanning ? null : _scan,
-                child: Container(
-                  constraints: const BoxConstraints(minHeight: 36),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  decoration: BoxDecoration(
-                    color: AppColors.glass,
-                    borderRadius: BorderRadius.circular(AppRadius.full),
-                    border: Border.all(color: AppColors.glassEdge),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        CupertinoIcons.camera,
-                        size: 16,
-                        color: _scanning
-                            ? AppColors.textMuted
-                            : AppColors.textPrimary,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Scan photo',
-                        style: AppTypography.caption.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: _scanning
-                              ? AppColors.textMuted
-                              : AppColors.textPrimary,
-                        ),
-                      ),
-                    ],
-                  ),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                _scanning
+                    ? 'Reading your photo…'
+                    : aiReady
+                    ? 'Built-in solver first · AI solves the rest'
+                    : 'Solved on your device · works offline',
+                style: AppTypography.caption.copyWith(
+                  color: AppColors.textMuted,
                 ),
               ),
             ),
           ],
         ),
-        const SizedBox(height: AppSpacing.md),
-        ScientificKeypad(
-          onInsert: _insert,
-          onBackspace: _backspace,
-          onClear: _clear,
-          onMoveCursor: _moveCursor,
-          keyboardMode: _keyboard,
-          onToggleKeyboard: _toggleKeyboard,
-        ),
         const SizedBox(height: AppSpacing.lg),
         const _BlockHeader('Try an example'),
-        Wrap(
-          spacing: AppSpacing.sm,
-          runSpacing: AppSpacing.sm,
-          children: [
-            for (final e in MathSolver.examples)
-              _ExampleChip(
-                label: e,
-                onTap: () => setState(() => _setProblem(e)),
-              ),
-          ],
+        _ExampleStrip(
+          examples: MathSolver.examples,
+          onPick: (e) => setState(() => _setProblem(e)),
         ),
         const SizedBox(height: AppSpacing.xl),
         _BlockHeader(
@@ -736,7 +707,10 @@ class _ProblemSolutionScreenState extends State<ProblemSolutionScreen> {
                 const AppSpinner(size: 20),
                 const SizedBox(width: AppSpacing.md),
                 Expanded(
-                  child: Text('Solving with AI…', style: AppTypography.headline),
+                  child: Text(
+                    'Solving with AI…',
+                    style: AppTypography.headline,
+                  ),
                 ),
               ],
             ),
@@ -1913,40 +1887,353 @@ class _Feedback extends StatelessWidget {
   }
 }
 
-/// Example chip that ellipsizes instead of overflowing on narrow screens.
-class _ExampleChip extends StatelessWidget {
+/// The problem as the calculator sheet writes it, with its cursor, so it can
+/// be read while the sheet covers the field. Long problems keep their end
+/// (where typing happens) in view.
+class _CalcDisplay extends StatelessWidget {
+  final TextEditingController controller;
+
+  const _CalcDisplay({required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: controller,
+      builder: (context, value, _) {
+        final text = value.text;
+        final at = value.selection.isValid
+            ? value.selection.extentOffset.clamp(0, text.length)
+            : text.length;
+        final style = AppTypography.title3.copyWith(
+          fontWeight: FontWeight.w500,
+          color: AppColors.textPrimary,
+        );
+        final caret = WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Container(
+            width: 2,
+            height: (style.fontSize ?? 20) * 1.2,
+            margin: const EdgeInsets.symmetric(horizontal: 1),
+            decoration: BoxDecoration(
+              color: AppColors.primary,
+              borderRadius: BorderRadius.circular(1),
+            ),
+          ),
+        );
+        return Semantics(
+          liveRegion: true,
+          label: text.isEmpty ? 'Problem is empty' : 'Problem: $text',
+          excludeSemantics: true,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 56, maxHeight: 104),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md,
+              vertical: AppSpacing.sm,
+            ),
+            decoration: BoxDecoration(
+              color: AppColors.glassStrong,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.glassEdge),
+            ),
+            alignment: Alignment.centerLeft,
+            child: SingleChildScrollView(
+              reverse: true,
+              child: Text.rich(
+                text.isEmpty
+                    ? TextSpan(
+                        children: [
+                          caret,
+                          TextSpan(
+                            text: ' Tap the keys to write a problem',
+                            style: AppTypography.body.copyWith(
+                              color: AppColors.textMuted,
+                            ),
+                          ),
+                        ],
+                      )
+                    : TextSpan(
+                        style: style,
+                        children: [
+                          TextSpan(text: text.substring(0, at)),
+                          caret,
+                          TextSpan(text: text.substring(at)),
+                        ],
+                      ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Glass pill under the problem field (Calculator, Scan photo). [active]
+/// tints it green while what it opens is showing.
+class _ToolPill extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String semantics;
+  final VoidCallback? onTap;
+  final bool active;
+
+  const _ToolPill({
+    required this.icon,
+    required this.label,
+    required this.semantics,
+    required this.onTap,
+    this.active = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onTap != null;
+    final ink = !enabled
+        ? AppColors.textMuted
+        : active
+        ? AppColors.primaryDark
+        : AppColors.textPrimary;
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    return Semantics(
+      button: true,
+      label: semantics,
+      excludeSemantics: true,
+      child: AppTap(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: reduce ? Duration.zero : const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          constraints: const BoxConstraints(minHeight: 40),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: active
+                  ? [AppColors.primaryLight, AppColors.primaryLight]
+                  : [
+                      Color.alphaBlend(AppColors.glassRimDim, AppColors.glass),
+                      AppColors.glass,
+                    ],
+            ),
+            borderRadius: BorderRadius.circular(AppRadius.full),
+            border: Border.all(
+              color: active
+                  ? AppColors.primary.withValues(alpha: 0.35)
+                  : AppColors.glassEdge,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.glassShadow,
+                blurRadius: 10,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 16, color: ink),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: AppTypography.footnote.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: ink,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Try an example" as one row that scrolls sideways: swipe, drag with the
+/// mouse, or turn the mouse wheel while hovering it. The edges fade where more
+/// chips are hidden.
+class _ExampleStrip extends StatefulWidget {
+  final List<String> examples;
+  final ValueChanged<String> onPick;
+
+  const _ExampleStrip({required this.examples, required this.onPick});
+
+  @override
+  State<_ExampleStrip> createState() => _ExampleStripState();
+}
+
+class _ExampleStripState extends State<_ExampleStrip> {
+  static const double _fade = 28;
+
+  final _scroll = ScrollController();
+  bool _moreBefore = false;
+  bool _moreAfter = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_updateFades);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _updateFades());
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _updateFades() {
+    if (!mounted || !_scroll.hasClients) return;
+    final p = _scroll.position;
+    final before = p.pixels > p.minScrollExtent + 1;
+    final after = p.pixels < p.maxScrollExtent - 1;
+    if (before != _moreBefore || after != _moreAfter) {
+      setState(() {
+        _moreBefore = before;
+        _moreAfter = after;
+      });
+    }
+  }
+
+  /// A vertical wheel over the row moves it sideways; at either end the page
+  /// scrolls as usual.
+  void _onPointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent || !_scroll.hasClients) return;
+    final dy = event.scrollDelta.dy;
+    if (dy == 0 || event.scrollDelta.dx != 0) return;
+    final p = _scroll.position;
+    final target = (p.pixels + dy).clamp(p.minScrollExtent, p.maxScrollExtent);
+    if (target == p.pixels) return;
+    GestureBinding.instance.pointerSignalResolver.register(
+      event,
+      (_) => _scroll.jumpTo(target),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const solid = Color(0xFF000000);
+    const clear = Color(0x00000000);
+    return Listener(
+      onPointerSignal: _onPointerSignal,
+      child: ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (r) {
+          final f = r.width > _fade * 3 ? _fade / r.width : 0.0;
+          return LinearGradient(
+            colors: [
+              _moreBefore ? clear : solid,
+              solid,
+              solid,
+              _moreAfter ? clear : solid,
+            ],
+            stops: [0, f, 1 - f, 1],
+          ).createShader(r);
+        },
+        child: ScrollConfiguration(
+          // Mouse and trackpad drag it too (web and desktop).
+          behavior: ScrollConfiguration.of(context).copyWith(
+            dragDevices: PointerDeviceKind.values.toSet(),
+            scrollbars: false,
+          ),
+          child: SingleChildScrollView(
+            controller: _scroll,
+            scrollDirection: Axis.horizontal,
+            // Room for the hover lift and its shadow.
+            padding: const EdgeInsets.only(
+              top: AppSpacing.xs,
+              bottom: AppSpacing.sm,
+            ),
+            child: Row(
+              children: [
+                for (var i = 0; i < widget.examples.length; i++) ...[
+                  if (i > 0) const SizedBox(width: AppSpacing.sm),
+                  _ExampleChip(
+                    label: widget.examples[i],
+                    onTap: () => widget.onPick(widget.examples[i]),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Example chip: lifts and takes a green edge on hover, dims while pressed.
+class _ExampleChip extends StatefulWidget {
   final String label;
   final VoidCallback onTap;
 
   const _ExampleChip({required this.label, required this.onTap});
 
   @override
+  State<_ExampleChip> createState() => _ExampleChipState();
+}
+
+class _ExampleChipState extends State<_ExampleChip> {
+  bool _hover = false;
+
+  void _setHover(bool v) {
+    if (v != _hover) setState(() => _hover = v);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, c) => ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: c.maxWidth),
-        child: Semantics(
-          button: true,
-          label: 'Use example $label',
-          excludeSemantics: true,
-          child: AppTap(
-            onTap: onTap,
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 36),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              decoration: BoxDecoration(
-                color: AppColors.glass,
-                borderRadius: BorderRadius.circular(AppRadius.full),
-                border: Border.all(color: AppColors.glassEdge),
+    final still = MediaQuery.disableAnimationsOf(context);
+    return Semantics(
+      button: true,
+      label: 'Use example ${widget.label}',
+      excludeSemantics: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => _setHover(true),
+        onExit: (_) => _setHover(false),
+        child: AppTap(
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: Duration(milliseconds: still ? 0 : 160),
+            curve: Curves.easeOut,
+            constraints: const BoxConstraints(minHeight: 36, maxWidth: 260),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            transform: Matrix4.translationValues(
+              0,
+              _hover && !still ? -2 : 0,
+              0,
+            ),
+            decoration: BoxDecoration(
+              color: _hover
+                  ? Color.alphaBlend(
+                      AppColors.primary.withValues(alpha: 0.16),
+                      AppColors.glassStrong,
+                    )
+                  : AppColors.glass,
+              borderRadius: BorderRadius.circular(AppRadius.full),
+              border: Border.all(
+                color: _hover
+                    ? AppColors.primary.withValues(alpha: 0.75)
+                    : AppColors.glassEdge,
               ),
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTypography.bodySecondary.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textPrimary,
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.primaryDark.withValues(
+                    alpha: _hover ? 0.16 : 0,
+                  ),
+                  blurRadius: 8,
+                  offset: const Offset(0, 3),
                 ),
+              ],
+            ),
+            child: Text(
+              widget.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.bodySecondary.copyWith(
+                fontWeight: FontWeight.w600,
+                color: AppColors.textPrimary,
               ),
             ),
           ),

@@ -194,6 +194,7 @@ void main() {
 
     testWidgets('types at the cursor, moves it and deletes', (tester) async {
       await _pump(tester, const SolveProblemInputScreen());
+      await _openPad(tester);
       await tester.enterText(find.byType(CupertinoTextField), '2x6');
       await tester.pump();
       // Cursor after "2x".
@@ -235,6 +236,7 @@ void main() {
       tester,
     ) async {
       await _pump(tester, const SolveProblemInputScreen());
+      await _openPad(tester);
       await mode(tester, 'f(x)');
       await tester.tap(_sem('sine'));
       await tester.pump();
@@ -270,6 +272,7 @@ void main() {
       tester,
     ) async {
       await _pump(tester, const SolveProblemInputScreen());
+      await _openPad(tester);
       await mode(tester, 'Calc');
       await tester.tap(_sem('derivative'));
       await tester.pump();
@@ -305,30 +308,43 @@ void main() {
       expect(MathSolver.solve('integral of 3x² from 0 to 2').solved, isTrue);
     });
 
-    testWidgets('the keypad keeps the phone keyboard down until asked', (
+    testWidgets('the calculator slides up in a sheet and Done closes it', (
       tester,
     ) async {
       await _pump(tester, const SolveProblemInputScreen());
-      CupertinoTextField field() =>
-          tester.widget<CupertinoTextField>(find.byType(CupertinoTextField));
-      expect(field().keyboardType, TextInputType.none);
+      // Closed at first: no keys on the page.
+      expect(_sem('Delete'), findsNothing);
 
-      await tester.tap(_sem('Type with the phone keyboard'));
-      await tester.pump();
-      await tester.pump();
-      expect(field().keyboardType, TextInputType.multiline);
-      expect(_sem('Use the maths keypad'), findsOneWidget);
+      await tester.tap(_sem('Open calculator'));
+      await tester.pumpAndSettle();
+      // A titled sheet with Done, like the profile photo sheet; Done is the
+      // only way out, so the keypad has no close key of its own.
+      expect(find.text('Calculator'), findsWidgets);
+      expect(find.text('Done'), findsOneWidget);
+      expect(_sem('Delete'), findsOneWidget);
+      expect(_sem('Close calculator'), findsNothing);
 
-      await tester.tap(_sem('Use the maths keypad'));
+      // The sheet shows the problem as it is typed.
+      expect(_sem('Problem is empty'), findsOneWidget);
+      await tester.tap(_sem('7'));
+      await tester.tap(_sem('plus'));
+      await tester.tap(_sem('2'));
       await tester.pump();
-      await tester.pump();
-      expect(field().keyboardType, TextInputType.none);
+      expect(_sem('Problem: 7+2'), findsOneWidget);
+
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      expect(_sem('Delete'), findsNothing);
+      // What was typed is in the field, ready to solve.
+      expect(_problemText(tester), '7+2');
+      expect(tester.takeException(), isNull);
     });
 
-    testWidgets('every key set fits a 320 pt phone', (tester) async {
+    testWidgets('every key set fits a 320 × 568 pt phone', (tester) async {
       await _pump(tester, const SolveProblemInputScreen());
-      tester.view.physicalSize = const Size(320, 1400) * 3;
+      tester.view.physicalSize = const Size(320, 568) * 3;
       await tester.pump();
+      await _openPad(tester);
       for (final m in ['123', 'f(x)', 'Calc', 'abc']) {
         await mode(tester, m);
         expect(tester.takeException(), isNull, reason: m);
@@ -337,6 +353,7 @@ void main() {
 
     testWidgets('keys append when the field was never focused', (tester) async {
       await _pump(tester, const SolveProblemInputScreen());
+      await _openPad(tester);
       await tester.tap(_sem('x'));
       await tester.pump();
       await tester.tap(_sem('squared'));
@@ -344,6 +361,25 @@ void main() {
       expect(_problemText(tester), 'x²');
       // The built-in solver understands what the keypad types.
       expect(MathSolver.solve('x² − 4 = 0').solved, isTrue);
+    });
+
+    testWidgets('screen readers can press keys and close the calculator', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await _pump(tester, const SolveProblemInputScreen());
+      await _openPad(tester);
+      void press(String label) =>
+          tester.semantics.tap(find.semantics.byLabel(label));
+      press('7');
+      await tester.pump();
+      press('plus');
+      await tester.pump();
+      expect(_problemText(tester), '7+');
+      press('Done');
+      await tester.pumpAndSettle();
+      expect(_sem('Delete'), findsNothing);
+      handle.dispose();
     });
   });
 
@@ -831,5 +867,11 @@ Future<void> _scanVia(WidgetTester tester, String option) async {
   await tester.tap(_sem('Scan a problem from a photo'));
   await tester.pumpAndSettle();
   await tester.tap(find.text(option));
+  await tester.pumpAndSettle();
+}
+
+/// Opens the Solver's calculator keypad (it starts closed).
+Future<void> _openPad(WidgetTester tester) async {
+  await tester.tap(_sem('Open calculator'));
   await tester.pumpAndSettle();
 }

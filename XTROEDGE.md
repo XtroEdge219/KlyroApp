@@ -60,6 +60,9 @@ Tests: `test/quiz_services_test.dart` (services), `test/ai_quiz_flow_test.dart` 
 - `GlassTabBar` (2026-12-09): only the selected tab shows its name, as an emerald capsule (icon + label) that widens while the others
   shrink to icons (300 ms, instant with reduced motion). Every tab keeps its label for VoiceOver and has the key `ValueKey('tab:<label>')`;
   tests must tap tabs by that key (unselected labels are not rendered) and pump one extra frame before checking the animated label.
+  The open capsule is as wide as its label (TextPainter: icon + gap + label + 14 pt padding + 1 pt rim per side; closed tabs share the rest,
+  min 40 pt) and is re-measured on `PaintingBinding.systemFonts`, because Inter (google_fonts) loads after the first frame. A bordered
+  `Container` pads its child by the border width too; leaving that out faded "Home" to "Hom". Test: `test/glass_tab_bar_test.dart`.
 
 ## Backend + sync (`backend/`)
 Next.js 16 (App Router route handlers, plain JavaScript) + Neon Postgres API, migrated from Express; see `backend/README.md`. Routes live in `src/app/**/route.js` (thin: each wraps its handler in `route()` from `src/lib/route.js`), logic in `src/lib/**`, schema in `db/schema.sql`, CORS in `src/proxy.js` (must sit inside `src/`, else Next ignores it). Rate limits are rows in Postgres (`rate_limits`), not in memory, so they hold on serverless. Deploys to Vercel (root dir `backend`). Run: `cd backend && npm run migrate && npm run dev`; tests: `npm test`
@@ -187,8 +190,18 @@ user-safe). Title/subject autofill until the user edits them (`StudyAi.guessSubj
 ## Solver tab
 `lib/screens/student/student_solver_and_mcqs.dart` (`SolveProblemInputScreen`, `ProblemSolutionScreen`), engine `lib/core/services/math_solver.dart`
 (offline, deterministic), AI helper `lib/core/services/solver/ai_solver.dart`.
-- Input: paged symbol keypad (`_MathKeypad`: 33 keys the engine parses, swipe or ">" (wraps to page 1), page dots below, delete pinned;
-  keys per page adapt to width via `_minKey` — 7 at 390pt → 5 pages, 5 at 320pt → 7 pages), a Paste button inside the field (becomes Clear once there is text),
+- Input (2026-12-09): full scientific-calculator keypad `ScientificKeypad` (`lib/screens/student/solver_keypad.dart`). It starts **closed**
+  (user's request): the glass "Calculator" `_ToolPill` (next to "Scan photo", semantics 'Open calculator') opens it as a bottom sheet exactly like
+  the Profile photo sheet (`showAppSheet`, title 'Calculator', green Done; `_openCalculator`). The field is dimmed behind the sheet, so the sheet
+  shows `_CalcDisplay` (live problem text with a green caret, live region 'Problem: …' / 'Problem is empty'). The field unfocuses before the sheet
+  opens, so no phone keyboard appears; Done / swipe down closes it and the text stays. `ScientificKeypad.onClose` is optional (no ⌄ key inside the
+  sheet). Keys are glass (rim gradient, shadow that settles and 0.94 scale on press). Tests call `_openPad(tester)` first and close with 'Done'. Four sets in `AppSegmented` tabs, 6 × 4 keys each: **123** (digits, ÷ × − +, ( ), x², xⁿ, √, π, =, x, %), **f(x)** (sin cos tan
+  + inverses, ln, log, eˣ, 10ˣ, ∛, ⁿ√ `root(n, x)`, x³, x⁻¹, n!, |x| `abs()`, nCr/nPr, a/b, °, rad), **Calc** (d/dx, ∫, ∫ₐᵇ, lim, Σ, ∞, Solve/Factor/
+  Expand/Simplify, < > ≤ ≥ ≠ ±), **abc** (letters + Greek). Pinned row: ← → (hold to repeat), space, AC, ⌫ (hold to repeat). A key's `insert` uses
+  `|` for where the cursor lands (`sin(|)`). The field itself is a normal multiline field (phone keyboard for word problems). Semantics labels are spoken
+  names ('sine', 'squared', 'Delete', 'Move cursor left'); tests find keys by them.
+  `Semantics(excludeSemantics: true)` drops the child GestureDetector's tap action, so such wrappers must also pass `onTap:` (fixed in `_PadKey`,
+  `_GlassTab`, `GlassBackButton`; before that, screen readers and the browser tool could not press keys or switch tabs). `AppTap` is fine. A Paste button sits inside the field (becomes Clear once there is text),
   a labelled "Scan photo" pill, history (empty state card "No solved problems yet" with the `HistoryArt` notebook illustration, `lib/core/widgets/history_art.dart`;
   `AppEmptyState` takes `art:` instead of `icon:`). A white ← Back (`GlassBackButton(icon:, color:)`) returns to Home via `TabNav` and only shows inside the tab shell.
   Scan action sheet: "Take photo", "Choose from photos", "Choose file" via `captureEditedPhoto` (`lib/screens/shared/photo_capture.dart`) → straightens and crops in `ScanReviewScreen` → downscaled with `shrinkForAi` (keeps JPEGs under the 4.5 MB Vercel limit) → `AiSolver.transcribe`
@@ -198,10 +211,17 @@ user-safe). Title/subject autofill until the user edits them (`StudyAi.guessSubj
     falls back to the main readable text; `NO_TEXT` only when nothing is readable. `transcribe` also strips code fences and accepts a wrapped
     `NO_TEXT.`. Probe the live model without the app: `node --env-file=.env` a script that calls `getAiConfig()` + `callProvider()` (never print the key).
 - History: `MathSolver.recentProblems`, persisted under `solver_history_v1` (max 20, `loadHistory/forget/clearHistory`).
-- Unsupported problems get "Solve with AI" (`AiSolver.solve` → JSON → `SolveResult(byAi: true)`). AI results are labelled, cannot be
-  auto-checked (no "Check my answer", no "Practice similar") and are not added to history. Key is on-device like the quiz AI.
+- Scientific calculations are solved offline by `ScientificCalc` (`lib/core/services/solver/scientific_calc.dart`, recursive-descent parser;
+  degrees by default, radians with "rad" or π inside the argument; inverse trig answers in degrees; `log(x, b)`; domain errors → `CalcMathError`
+  with a friendly message) through the `_scientific` handler in `MathSolver` (only for input without `=` that `looksScientific`). Steps list each
+  function value, then the arithmetic. Test: `test/scientific_calc_test.dart`.
+- AI solves the rest **automatically**: when `SolveResult.notRecognised` (default "I can't solve that yet." message) and `aiReady`, the solution
+  page starts `AiSolver.solve` itself (`didChangeDependencies`, once) and shows a "Solving with AI…" card. Results the solver understood but found
+  undefined (tan 90°, ÷ 0) are explained without AI and only keep a manual "Solve with AI" button. A failure shows the reason + "Try again with AI".
+  `_solvePrompt` explains the keypad notation (sin⁻¹, log base 10, root(n, x), nCr, degrees). AI results are labelled, cannot be
+  auto-checked (no "Check my answer", no "Practice similar") and are not added to history.
 - Solution page: "One at a time" mode reveals steps and the answer on demand.
-- Tests: `test/solver_features_test.dart`, `test/student_solver_mcq_test.dart`.
+- Tests: `test/solver_features_test.dart` (keypad, auto AI), `test/student_solver_mcq_test.dart`, `test/scientific_calc_test.dart`.
 
 ## Topic icons
 `lib/core/widgets/topic_icon.dart`: `TopicIcon(topic)` = tinted tile with a vector line icon (CustomPainter on a 24-unit grid, Lucide-style; no SVG package,

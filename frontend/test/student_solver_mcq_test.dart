@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:studybuddy/core/data/question_bank.dart';
@@ -144,6 +145,53 @@ void main() {
       await reveal(tester, find.text('x = 4'));
       expect(find.text('x = 4'), findsWidgets);
       expect(MathSolver.recentProblems, contains('2x + 6 = 14'));
+    });
+
+    testWidgets('examples sit in one sideways row the mouse wheel moves', (
+      tester,
+    ) async {
+      await pumpApp(tester, const SolveProblemInputScreen());
+      expect(find.text('Type or paste a problem…'), findsOneWidget);
+
+      final first = find.text(MathSolver.examples.first);
+      final last = find.text(MathSolver.examples.last);
+      // One row: every chip shares the first chip's line.
+      final y = tester.getCenter(first).dy;
+      for (final e in MathSolver.examples) {
+        expect(tester.getCenter(find.text(e)).dy, y, reason: e);
+      }
+
+      // Hovering a chip lifts it a little; leaving puts it back.
+      final before = tester.getCenter(first).dx;
+      final pointer = TestPointer(99, PointerDeviceKind.mouse);
+      await tester.sendEventToBinding(pointer.hover(tester.getCenter(first)));
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(first).dy, closeTo(y - 2, 0.01));
+      await tester.sendEventToBinding(pointer.hover(const Offset(195, 5)));
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(first).dy, y);
+
+      // A vertical wheel over the row scrolls it sideways, not the page.
+      await tester.sendEventToBinding(pointer.hover(tester.getCenter(first)));
+      await tester.sendEventToBinding(pointer.scroll(const Offset(0, 120)));
+      await tester.sendEventToBinding(pointer.removePointer());
+      await tester.pump();
+      expect(tester.getCenter(first).dx, lessThan(before));
+      expect(tester.getCenter(first).dy, y);
+
+      // Dragging reaches the last example, and tapping it fills the field.
+      await tester.dragFrom(Offset(195, y), const Offset(-1200, 0));
+      await tester.pumpAndSettle();
+      await tester.tap(last);
+      await tester.pump();
+      expect(
+        tester
+            .widget<CupertinoTextField>(find.byType(CupertinoTextField))
+            .controller!
+            .text,
+        MathSolver.examples.last,
+      );
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('typed quadratic shows two roots and recents reopen', (
@@ -378,7 +426,10 @@ void main() {
       final state = await pumpApp(tester, const GenerateMcqsSetupScreen());
       expect(find.text('Practice'), findsWidgets);
       expect(find.textContaining('Avg score'), findsOneWidget);
-      expect(find.bySemanticsLabel('Start practice · 10 questions'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('Start practice · 10 questions'),
+        findsOneWidget,
+      );
       expect(find.text('10 Qs • Mixed'), findsOneWidget);
       expect(state.attempts, isNotEmpty);
 
