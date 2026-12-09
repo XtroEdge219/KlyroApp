@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:studybuddy/core/widgets/glass.dart';
@@ -68,11 +69,45 @@ void main() {
   ) async {
     await pumpApp(tester, const StudentMainTabScaffold());
     for (final label in ['Home', 'Library', 'Solver', 'Practice', 'Profile']) {
-      expect(find.text(label), findsWidgets);
+      expect(find.byKey(ValueKey('tab:$label')), findsOneWidget);
     }
-    await tester.tap(find.text('Library').last);
+    // Only the open tab shows its name.
+    Finder label(String l) =>
+        find.descendant(of: find.byKey(ValueKey('tab:$l')), matching: find.text(l));
+    expect(label('Home'), findsOneWidget);
+    expect(label('Library'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('tab:Library')));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('Library'), findsWidgets);
+    expect(label('Library'), findsOneWidget);
+    expect(label('Home'), findsNothing);
+    expect(tester.takeException(), isNull, reason: 'no overflow');
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('the open tab fits its name on a 320 pt phone', (tester) async {
+    await pumpApp(
+      tester,
+      const StudentMainTabScaffold(),
+      size: const Size(320, 568),
+    );
+    await tester.tap(find.byKey(const ValueKey('tab:Practice')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    final text = find.descendant(
+      of: find.byKey(const ValueKey('tab:Practice')),
+      matching: find.text('Practice'),
+    );
+    expect(text, findsOneWidget);
+    final tab = tester.getRect(find.byKey(const ValueKey('tab:Practice')));
+    expect(tester.getRect(text).right, lessThanOrEqualTo(tab.right));
+    expect(
+      tester.renderObject<RenderParagraph>(text).didExceedMaxLines,
+      isFalse,
+      reason: 'the whole word is shown, not faded out',
+    );
+    expect(tester.takeException(), isNull);
     await tester.pump(const Duration(seconds: 3));
   });
 
@@ -85,9 +120,9 @@ void main() {
       role: UserRole.teacher,
     );
     for (final label in ['Home', 'Classes', 'Lessons', 'Exams', 'Reports']) {
-      expect(find.text(label), findsWidgets);
+      expect(find.byKey(ValueKey('tab:$label')), findsOneWidget);
     }
-    await tester.tap(find.text('Exams').last);
+    await tester.tap(find.byKey(const ValueKey('tab:Exams')));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Midterm 1: Acoustics & Waves'), findsWidgets);
     await tester.pump(const Duration(seconds: 3));
@@ -106,7 +141,7 @@ void main() {
         'Home': "Quick actions",
       };
       for (final e in expected.entries) {
-        await tester.tap(find.text(e.key).last);
+        await tester.tap(find.byKey(ValueKey('tab:${e.key}')));
         await tester.pump(const Duration(milliseconds: 400));
         expect(
           find.textContaining(e.value, skipOffstage: false),
@@ -137,7 +172,7 @@ void main() {
         'Home': "Quick links",
       };
       for (final e in expected.entries) {
-        await tester.tap(find.text(e.key).last);
+        await tester.tap(find.byKey(ValueKey('tab:${e.key}')));
         await tester.pump(const Duration(milliseconds: 400));
         expect(
           find.textContaining(e.value, skipOffstage: false),
@@ -154,7 +189,7 @@ void main() {
     tester,
   ) async {
     await pumpApp(tester, const StudentMainTabScaffold());
-    await tester.tap(find.text('Practice').last);
+    await tester.tap(find.byKey(const ValueKey('tab:Practice')));
     await tester.pump(const Duration(milliseconds: 400));
     for (final row in ['Mock test', 'Flashcards', 'History']) {
       await tester.tap(find.text(row).first);

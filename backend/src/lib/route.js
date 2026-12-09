@@ -1,6 +1,8 @@
 import { authenticateAdmin } from './admin/auth.js';
+import { runAfterResponse } from './background.js';
 import { config } from './config.js';
 import { HttpError } from './http.js';
+import { maybeRunMaintenance } from './maintenance.js';
 import { ensurePlans } from './plans.js';
 import { enforceLimit } from './ratelimit.js';
 import { assertRole, authenticate } from './security.js';
@@ -48,7 +50,7 @@ export function route(options, handler) {
         if (roles) assertRole(ctx.user, roles);
       } else if (auth === 'admin') {
         if (!config.admin.enabled) throw new HttpError(404, 'Route not found.', 'not_found');
-        ctx.admin = await authenticateAdmin(req);
+        ctx.admin = await authenticateAdmin(req, ctx.ip);
       }
 
       for (const spec of limits) {
@@ -62,6 +64,11 @@ export function route(options, handler) {
       }
 
       const out = await handler(ctx);
+      // Signed-in traffic doubles as the clock for scheduled announcements and data retention.
+      if (auth) {
+        const pending = maybeRunMaintenance();
+        if (pending) runAfterResponse(pending);
+      }
       return out instanceof Response ? out : json(out ?? { ok: true });
     } catch (err) {
       return errorResponse(err, req);

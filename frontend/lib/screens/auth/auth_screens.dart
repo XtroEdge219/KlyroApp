@@ -6,6 +6,7 @@ import 'package:flutter/material.dart' show Colors;
 import 'package:flutter/services.dart';
 
 import '../../core/services/api/api_client.dart';
+import '../../core/services/api/error_copy.dart';
 import '../../core/services/auth/apple_auth.dart';
 import '../../core/services/auth/google_auth.dart';
 import '../../core/services/auth/google_web_button.dart';
@@ -28,8 +29,16 @@ Future<void> _showApiError(
   String title = 'Something went wrong',
 }) {
   if (!context.mounted) return Future.value();
-  return showAppAlert(context, title: title, message: e.message);
+  return showAppAlert(
+    context,
+    title: _errorTitle(e, title),
+    message: e.message,
+  );
 }
+
+/// A suspended account gets its own heading; the message is already friendly.
+String _errorTitle(ApiException e, String fallback) =>
+    e.isAccountSuspended ? ErrorCopy.accountSuspendedTitle : fallback;
 
 Route<void> _route(Widget page) => AppPageRoute<void>(builder: (_) => page);
 
@@ -369,7 +378,10 @@ class _SocialButtonsState extends State<_SocialButtons> {
         completeSignUp(context, widget.data, account: profile);
       }
     } on ApiException catch (e) {
-      await _alert('Couldn’t sign in with $provider', e.message);
+      await _alert(
+        _errorTitle(e, 'Couldn’t sign in with $provider'),
+        e.message,
+      );
     }
   }
 

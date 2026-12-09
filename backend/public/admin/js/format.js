@@ -91,6 +91,25 @@ export const ACTION_LABEL = {
   'admin.login': 'Signed in',
   'admin.logout': 'Signed out',
   'admin.password_change': 'Changed password',
+  'admin.2fa.enable': 'Turned on two-step sign-in',
+  'admin.2fa.disable': 'Turned off two-step sign-in',
+  'admin.2fa.recovery_codes': 'Made new recovery codes',
+  'admin.2fa.reset': 'Reset an admin’s two-step sign-in',
+  'admin.create': 'Added an admin',
+  'admin.disable': 'Disabled an admin',
+  'admin.enable': 'Enabled an admin',
+  'admin.update': 'Edited an admin',
+  'admin.delete': 'Removed an admin',
+  'admin.password_reset': 'Reset an admin’s password',
+  'admin.unlock': 'Unlocked an admin’s sign-in',
+  'settings.security.update': 'Changed admin security rules',
+  'settings.retention.update': 'Changed data retention',
+  'maintenance.run': 'Ran maintenance jobs',
+  'maintenance.test_accounts': 'Deleted test accounts',
+  'announcement.schedule': 'Scheduled announcement',
+  'announcement.cancel': 'Cancelled announcement',
+  'feedback.status': 'Changed feedback status',
+  'feedback.reply': 'Replied to feedback',
 };
 export const actionLabel = (code) => ACTION_LABEL[code] ?? code;
 
@@ -102,6 +121,9 @@ const ACTION_TONE = {
   'plan.delete': 'danger', 'plan.reset': 'warn', 'plan.create': 'success',
   'user.unsuspend': 'success', 'user.unlock': 'success', 'user.invite': 'success',
   'subscription.set': 'success', 'subscription.grant': 'success', 'trial.extend': 'success', 'ai.unblock': 'success',
+  'admin.delete': 'danger', 'maintenance.test_accounts': 'danger',
+  'admin.disable': 'warn', 'admin.2fa.disable': 'warn', 'admin.2fa.reset': 'warn', 'admin.password_reset': 'warn', 'announcement.cancel': 'warn',
+  'admin.create': 'success', 'admin.enable': 'success', 'admin.unlock': 'success', 'admin.2fa.enable': 'success', 'feedback.reply': 'success',
 };
 export const actionTone = (code) => ACTION_TONE[code] ?? 'neutral';
 
@@ -113,16 +135,34 @@ const CHANGE_LABEL = {
   'limits.maxQuestionsPerQuiz': 'questions per quiz', 'limits.maxFilesPerQuiz': 'files per quiz', 'limits.maxPdfMb': 'PDF size', 'limits.maxImageMb': 'image size',
   'limits.maxHardDifficulty': 'hard difficulty', 'limits.canRegenerate': 'regenerate a quiz', 'limits.maxSavedQuizzes': 'saved quizzes',
   'limits.maxLibraryDocs': 'library items', 'limits.adFree': 'no ads', 'limits.priorityAi': 'priority AI',
+  ipAllowlist: 'IP allowlist', requireTwoFactor: 'two-step requirement',
 };
+const FEEDBACK_STATUS = { new: 'new', read: 'read', resolved: 'resolved' };
+const keepFor = (days) => (days ? `${fmtNum(days)} days` : 'forever');
 
 /** The facts in an audit `details` object, one short phrase each. */
 export function detailParts(action, d = {}) {
   const parts = [];
   if (d.reason) parts.push(`“${d.reason}”`);
-  if (d.from && d.to) parts.push(`${PLAN_LABEL[d.from] ?? d.from} → ${PLAN_LABEL[d.to] ?? d.to}`);
+  if (action === 'feedback.status' && d.from && d.to) parts.push(`${FEEDBACK_STATUS[d.from] ?? d.from} → ${FEEDBACK_STATUS[d.to] ?? d.to}`);
+  else if (d.from && d.to) parts.push(`${PLAN_LABEL[d.from] ?? d.from} → ${PLAN_LABEL[d.to] ?? d.to}`);
   else if (d.plan) parts.push(`${PLAN_LABEL[d.plan] ?? d.plan}`);
   if (d.forever) parts.push('no end date');
-  if (Array.isArray(d.changed)) parts.push(d.changed.length ? `changed ${d.changed.map((k) => (action.startsWith('plan.') ? (CHANGE_LABEL[k] ?? k.replace(/^limits\./, '').replace(/([A-Z])/g, ' $1').toLowerCase()) : k)).join(', ')}` : 'nothing changed');
+  if (Array.isArray(d.changed)) parts.push(d.changed.length ? `changed ${d.changed.map((k) => (action.startsWith('plan.') ? (CHANGE_LABEL[k] ?? k.replace(/^limits\./, '').replace(/([A-Z])/g, ' $1').toLowerCase()) : (CHANGE_LABEL[k] ?? k))).join(', ')}` : 'nothing changed');
+  if (action === 'settings.security.update') {
+    if (d.requireTwoFactor !== undefined) parts.push(d.requireTwoFactor ? 'two-step sign-in required' : 'two-step sign-in optional');
+    if (d.ipAllowlist !== undefined) parts.push(d.ipAllowlist ? `${fmtNum(d.ipAllowlist)} allowed address${d.ipAllowlist === 1 ? '' : 'es'}` : 'any network');
+  }
+  if (action === 'settings.retention.update' && d.aiUsageDays !== undefined) parts.push(`AI usage kept ${d.was !== undefined ? `${keepFor(d.was)} → ` : ''}${keepFor(d.aiUsageDays)}`);
+  if (action === 'maintenance.run') {
+    if (d.announcements) parts.push(d.announcements.ok ? `${fmtNum(d.announcements.sent ?? 0)} announcements sent` : 'announcements failed');
+    if (d.retention) parts.push(d.retention.ok ? `${fmtNum(d.retention.deleted ?? 0)} old AI usage rows deleted` : 'retention failed');
+  }
+  if (action === 'maintenance.test_accounts') parts.push(`${fmtNum(d.users ?? 0)} users, ${fmtNum(d.admins ?? 0)} admins removed`);
+  if (action === 'admin.update' && d.name !== undefined) parts.push(d.name ? `name: ${d.name}` : 'name cleared');
+  if (action === 'admin.login' && d.twoFactor) parts.push(d.twoFactor === 'recovery' ? `with a recovery code (${fmtNum(d.recoveryCodesLeft ?? 0)} left)` : 'with two-step code');
+  if (d.scheduledAt) parts.push(`for ${fmtDateTime(d.scheduledAt)}`);
+  if (action === 'announcement.send' && d.scheduled) parts.push('on schedule');
   if (action === 'plan.create') {
     if (d.price !== undefined) parts.push(d.price > 0 ? `$${d.price} a month` : 'no price yet');
     if (d.rank !== undefined) parts.push(`rank ${d.rank}`);

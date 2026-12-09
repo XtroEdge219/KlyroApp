@@ -19,6 +19,7 @@ import '../../core/widgets/ios_widgets.dart';
 import '../../core/widgets/question_card.dart';
 import '../../models/models.dart';
 import '../shared/account_access_screens.dart';
+import '../shared/feedback_screen.dart';
 import '../shared/legal.dart';
 import '../shared/permission_prompts.dart';
 import '../shared/profile_photo.dart';
@@ -2538,6 +2539,8 @@ class ProfileAndSettingsScreen extends StatelessWidget {
             ),
           ],
         ),
+
+        const FeedbackSection(),
 
         AppSection(
           header: 'About',

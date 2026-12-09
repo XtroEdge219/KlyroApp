@@ -57,6 +57,9 @@ Tests: `test/quiz_services_test.dart` (services), `test/ai_quiz_flow_test.dart` 
   persisted under `appearance_v1`. `main.dart` flips `AppColors.dark` and calls `reassembleApplication()` so const
   subtrees rebuild. Dev deep link: `/?step=main&role=student&appearance=dark`.
 - Because colour getters are not const, don't put `AppColors.<neutral>` inside `const` widgets.
+- `GlassTabBar` (2026-12-09): only the selected tab shows its name, as an emerald capsule (icon + label) that widens while the others
+  shrink to icons (300 ms, instant with reduced motion). Every tab keeps its label for VoiceOver and has the key `ValueKey('tab:<label>')`;
+  tests must tap tabs by that key (unselected labels are not rendered) and pump one extra frame before checking the animated label.
 
 ## Backend + sync (`backend/`)
 Next.js 16 (App Router route handlers, plain JavaScript) + Neon Postgres API, migrated from Express; see `backend/README.md`. Routes live in `src/app/**/route.js` (thin: each wraps its handler in `route()` from `src/lib/route.js`), logic in `src/lib/**`, schema in `db/schema.sql`, CORS in `src/proxy.js` (must sit inside `src/`, else Next ignores it). Rate limits are rows in Postgres (`rate_limits`), not in memory, so they hold on serverless. Deploys to Vercel (root dir `backend`). Run: `cd backend && npm run migrate && npm run dev`; tests: `npm test`
@@ -159,6 +162,10 @@ user-safe). Title/subject autofill until the user edits them (`StudyAi.guessSubj
   - After adding one scan, `ProcessingStatesScreen(scanBytes:)` shows "Make a quiz from this scan" → `AiQuizFromMaterialScreen` → `QuizJob.fromText`
     (counts as a new quiz, not a paid regenerate) → the normal generating / play / results / save screens.
   - Page images are stored per account: `AppState.saveScanPages` → `PUT /api/docs/:id/scans/:page` (table `doc_scans`, `src/lib/docScans.js`, 2 MB, 20 pages).
+  - Image previews (2026-12-09): photos/screenshots added from Files are stored the same way as page 1 (`AppState.saveDocPicture`, re-encoded
+    above 512 KB). `DocThumb` (`student_home_and_chat.dart`; library rows, Home recents, processing header) shows `AppState.docPreview(doc)`, a
+    ≤240 px JPEG made on add or downloaded once from `GET /api/docs/:id/scans/1`. It is kept in memory only, and items without a stored picture
+    (added before this change, or in offline demo after a restart) keep the icon. Test: "a picture added from files shows its preview" in `library_upload_test.dart`.
   - Test hooks: `ScanImageOps.useIsolates = false`, `ScanSessionStore.memory = {}` (set in `test/flutter_test_config.dart`). Tests: scan group in
     `test/library_upload_test.dart`, `test/scan_services_test.dart`, "quiz from scanned text" in `test/ai_quiz_flow_test.dart`, `backend/test/doc-scans.test.js`.
 - **Auto generate** switches (Summary on, Flashcards on, Practice Quiz off by default): flashcards go straight to the deck.
@@ -170,6 +177,10 @@ user-safe). Title/subject autofill until the user edits them (`StudyAi.guessSubj
     `AutoPracticeQuiz.build` (`core/services/library/auto_practice_quiz.dart`): AI from `doc.content` (reserves a generation ticket, released on
     failure) → offline cloze generator → the subject's question bank → `AutoPracticeQuizException` ("Practice quiz not ready" card; "Try again" only
     when retrying can help). Success makes "Start practice quiz" the main CTA (`AiQuizPlayScreen(session:)`, or `McqPracticeScreen` for bank questions).
+- "Add to library" is never a dead button (2026-12-09, bug: a scanned page with no guessable subject left it greyed out and the
+  subject chips were below the fold, so "nothing happened"). It is enabled once something is ready (`_canTryAdd`; full library and loading
+  still disable it); a tap with a missing title/subject scrolls to that field (`_titleKey`/`_subjectKey`), shows a red error under the
+  chips and a toast. Test: "with no subject guessed, Add shows where to pick one" (scan group).
 - Library meter shows an **Upgrade** pill on Free (always) and "See plans" on paid plans when nearly full.
 - Not built: automatic edge detection / perspective fix for scans (crop is manual), folders/tags. Tests: `test/library_upload_test.dart`, `backend/test/subscription.test.js`.
 
@@ -306,7 +317,12 @@ endpoints are in `backend/README.md` ("Admin panel"). Create an admin with `npm 
 - Server routes: `src/admin/{auth,stats,users,subscriptions,ai,announcements,audit,common,index}.js`. Every mutation writes `admin_audit_log` (`audit.js`).
 - App-side effects: `users.suspended_at` blocks sign-in (403 `account_suspended`) and revokes refresh tokens; `users.ai_blocked` → 403 `ai_blocked` on `/api/ai/chat`.
   Admin plan grant = subscription row with `environment='admin'`, `auto_renew=false`. Announcements insert `notifications` rows `adm-<id>` (verified, non-suspended users).
-  The Flutter app has no special copy yet for `account_suspended` / `ai_blocked` (shows the server message).
+  Flutter copy (2026-12-09): `lib/core/services/api/error_copy.dart` (`ErrorCopy.forCode`, applied by `ApiClient` to every failed call). A session that
+  gets `account_suspended` (any call or token refresh) is signed out once and `main.dart` shows an "Account suspended" alert (`AppState` account notice);
+  `ai_blocked` shows "AI features are turned off for your account…" on every AI screen. Test: `test/server_errors_test.dart`.
+  **Send feedback** (Help › Send feedback, server accounts only): `lib/screens/shared/feedback_screen.dart` (`FeedbackScreen`, `SendFeedbackRow`) →
+  `AppState.sendFeedback` → `POST /api/feedback`; admin replies arrive as notifications. Test: `test/feedback_test.dart`. App version comes from
+  `ErrorReporter.appVersion`, which is hard-coded: bump it with the pubspec version.
 - UI (`backend/public/admin/`, served at `/admin` — locally http://localhost:4000/admin while `npm run dev` runs): `js/app.js` shell + hash router (`#/users/:id?…`), `js/pages/*` (each exports `page({query, params})`), `js/components.js` (dialogs, tables, `asyncRegion`),
   `js/charts.js` (SVG bar charts with table toggle, keyboard and tooltip), `styles.css` tokens (light/dark via `html[data-theme]`, set by blocking `js/theme.js`).
   Render with `h()`/`textContent` only (never innerHTML with data); SVG colours via `el.style.fill` (CSP).
@@ -315,9 +331,12 @@ endpoints are in `backend/README.md` ("Admin panel"). Create an admin with `npm 
 - Usage (`src/admin/usage.js`, `user_activity` written by `touchActivity` in `requireAuth`, 5-min throttle) and AI settings (`src/settings.js`, `src/aiProvider.js`,
   `src/admin/settings.js`): `.env` is the default, panel overrides live in `app_settings` key `ai` (merged per field, key AES-256-GCM via `SETTINGS_ENCRYPTION_KEY`,
   never returned/audited, 15 s cache). `src/app/api/ai/chat/route.js` reads `getAiConfig()`. Plan control: `POST /users/:id/subscription/set` (409 `has_subscription` for Apple payers); UI `pages/planDialog.js`.
-- Tests: `backend/test/admin.test.js`. Tests preload `test/setup.mjs`; single file: `node --env-file-if-exists=.env --import ./test/setup.mjs --test test/<file>`. Tests create `…@studybuddy.test` accounts
+- Tests: `backend/test/admin.test.js`, `backend/test/admin-security.test.js`. Tests preload `test/setup.mjs`; single file: `node --env-file-if-exists=.env --import ./test/setup.mjs --test test/<file>`. Tests create `…@studybuddy.test` accounts
   and only delete them in `after()`, so a killed run leaves them behind. `setup.mjs` therefore uses `TEST_DATABASE_URL` and **refuses a non-localhost
-  `DATABASE_URL`** (the live Neon DB the admin panel shows) unless `ALLOW_SHARED_TEST_DB=1`. A test DB (local Postgres or Neon branch) is not set up yet.
+  `DATABASE_URL`** (the live Neon DB the admin panel shows) unless `ALLOW_SHARED_TEST_DB=1`. Test DB (2026-12-09): a local Postgres cluster in `H:/pgtest/data`
+  (`TEST_PG_DATA`), `TEST_DATABASE_URL=…localhost:5544/studybuddy_test`; `npm test`'s `pretest` (`scripts/test-db.mjs ensure`) starts it, creates the DB and
+  loads `db/schema.sql`; `npm run testdb:stop`. 281/281 pass against it. To click through the panel without the live DB, run a second `next dev --webpack`
+  from a copy of `backend/` with `DATABASE_URL` set to the test URL (a second `next dev` in the same folder is refused).
   2026-12-07 cleanup of the live DB: 114 test users, 23 test admins, 259 test audit rows, 10 announcements, 30 fake Apple notifications (txn `900000000999`),
   9 orphan trial claims, rate-limit rows. Left: 2 real users, 1 admin.
 - Students / Teachers pages (`src/admin/people.js`, `admin/js/pages/peoplePage.js` shared by `students.js` + `teachers.js`): role-scoped lists
@@ -331,7 +350,19 @@ endpoints are in `backend/README.md` ("Admin panel"). Create an admin with `npm 
   (signups, cumulative users, active from `user_activity`, paid, quiz, chat), range in the URL (`#/dashboard?days=7`), 60 s auto-refresh while visible.
   Paid = paying + admin grants (`revenue.paying/granted`; MRR counts paying only). Recent activity hides `admin.login/logout`; `ok` comes from `details.ok`.
   Quick actions: grant plan dialog, `#/announcements?compose=1` (focuses the title), AI test call, audit CSV export.
-- Not built: 2FA, IP allowlist, admin management in the UI, chat-row retention in `ai_usage_events`.
+- Security (2026-12-09; details + endpoints in `backend/README.md`): TOTP two-step sign-in per admin (`src/lib/admin/twoFactor.js`, no library;
+  secret encrypted like the AI key, 10 hashed recovery codes; login → `{twoFactor, ticket}` → `/auth/login/verify`), admins management on
+  **Admins & security** (`pages/security.js`, `src/lib/admin/admins.js`: add with a temporary password shown once + `must_change_password`, disable,
+  remove, reset password / 2FA, unlock; never yourself, never the last active admin), panel rules in `app_settings` key `admin_security`
+  (`requireTwoFactor` → `pages/setup.js` forced setup screen; `ipAllowlist` + env `ADMIN_IP_ALLOWLIST`; saving a list without your own IP → 409).
+  Lockout escape: `npm run admin:security -- --clear-allowlist | --no-require-2fa | --reset-2fa --email … | --unlock --email …`.
+  QR is drawn by `js/qr.js` (own encoder). Live admins have 2FA off and no allowlist; don't switch them on for the user.
+- Feedback inbox (`pages/feedback.js`, `src/lib/admin/feedback.js`; `feedback` table, `user_id ON DELETE SET NULL`), Revenue (`pages/revenue.js`,
+  `src/lib/admin/revenue.js`; Apple notifications + Stripe events incl. `charge.refunded`, which must be added to the Stripe webhook), announcement
+  scheduling/cancel + audience preview (`pages/announcements.js`), Maintenance (`pages/maintenance.js`, `src/lib/maintenance.js`: AI-usage retention
+  default 180 days / `AI_USAGE_RETENTION_DAYS` / min 35 / 0 = forever, `maintenance_runs`, "Delete test accounts"). Jobs run from Vercel Cron
+  `GET /api/cron/maintenance` (daily, `CRON_SECRET`) and opportunistically after API requests (≤1/min; `MAINTENANCE_AUTO=false` in tests).
+- Not deployed yet (2026-12-09): live `npm run migrate`, Vercel deploy, `CRON_SECRET` on Vercel, `charge.refunded` in the Stripe webhook.
 
 ## Plans management (admin)
 The plan catalogue is DB-backed: `backend/src/plans.json` is the built-in default, overrides live in `app_settings` key `plans` (one full document).

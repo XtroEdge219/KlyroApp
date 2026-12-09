@@ -187,7 +187,12 @@ void main() {
   });
 
   group('Keypad', () {
-    testWidgets('types symbols at the cursor and deletes', (tester) async {
+    Future<void> mode(WidgetTester tester, String label) async {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('types at the cursor, moves it and deletes', (tester) async {
       await _pump(tester, const SolveProblemInputScreen());
       await tester.enterText(find.byType(CupertinoTextField), '2x6');
       await tester.pump();
@@ -200,75 +205,141 @@ void main() {
       );
       await tester.pump();
 
-      await tester.tap(_sem('Insert ²'));
+      await tester.tap(_sem('squared'));
       await tester.pump();
       expect(_problemText(tester), '2x²6');
 
-      await tester.tap(_sem('Insert √('));
+      await tester.tap(_sem('plus'));
       await tester.pump();
-      expect(_problemText(tester), '2x²√(6');
+      expect(_problemText(tester), '2x²+6');
 
+      await tester.tap(_sem('Move cursor right'));
+      await tester.pump();
       await tester.tap(_sem('Delete'));
       await tester.pump();
-      expect(_problemText(tester), '2x²√6');
+      expect(_problemText(tester), '2x²+');
+
+      await tester.tap(_sem('Move cursor left'));
+      await tester.tap(_sem('Move cursor left'));
+      await tester.pump();
+      await tester.tap(_sem('times'));
+      await tester.pump();
+      expect(_problemText(tester), '2x×²+');
+
+      await tester.tap(_sem('Clear all'));
+      await tester.pump();
+      expect(_problemText(tester), isEmpty);
     });
 
-    testWidgets('pages: next key and dots reveal more symbols', (tester) async {
+    testWidgets('function keys leave the cursor inside the brackets', (
+      tester,
+    ) async {
       await _pump(tester, const SolveProblemInputScreen());
-      expect(_sem('Symbols page 1 of 5'), findsOneWidget);
-      expect(_sem('Insert +'), findsNothing); // on page 2
-
-      await tester.tap(_sem('More symbols'));
-      await tester.pumpAndSettle();
-      await tester.tap(_sem('Insert +'));
+      await mode(tester, 'f(x)');
+      await tester.tap(_sem('sine'));
       await tester.pump();
-      expect(_problemText(tester), '+');
-
-      // Jump straight to the calculus page with its dot.
-      await tester.tap(_sem('Symbols page 4 of 5'));
-      await tester.pumpAndSettle();
-      expect(_sem('Insert +'), findsNothing);
-      await tester.tap(_sem('Insert derivative of '));
+      await mode(tester, '123');
+      await tester.tap(_sem('3'));
+      await tester.tap(_sem('0'));
       await tester.pump();
-      await tester.pumpAndSettle();
-
-      // Swiping works too, and delete stays reachable on every page.
-      await tester.drag(find.byType(PageView), const Offset(-300, 0));
-      await tester.pumpAndSettle();
-      await tester.tap(_sem('Delete'));
+      await mode(tester, 'f(x)');
+      await tester.tap(_sem('degrees'));
       await tester.pump();
-      expect(_problemText(tester), '+derivative of');
+      await tester.tap(_sem('Move cursor right'));
+      await tester.pump();
+      await mode(tester, '123');
+      await tester.tap(_sem('plus'));
+      await tester.pump();
+      await mode(tester, 'f(x)');
+      await tester.tap(_sem('log base 10'));
+      await tester.pump();
+      await mode(tester, '123');
+      await tester.tap(_sem('1'));
+      await tester.tap(_sem('0'));
+      await tester.tap(_sem('0'));
+      await tester.pump();
+      expect(_problemText(tester), 'sin(30°)+log(100)');
 
-      // The next key wraps from the last page back to the first.
-      await tester.tap(_sem('More symbols'));
-      await tester.pumpAndSettle();
-      expect(_sem('Insert x'), findsOneWidget);
+      // The built-in solver works it out, no AI needed.
+      final r = MathSolver.solve(_problemText(tester));
+      expect(r.solved, isTrue);
+      expect(r.values.single, closeTo(2.5, 1e-9));
     });
 
-    testWidgets('what the new keys type is understood by the solver', (
+    testWidgets('calculus and algebra keys type words the solver reads', (
       tester,
     ) async {
-      expect(MathSolver.solve('derivative of x³').solved, isTrue);
+      await _pump(tester, const SolveProblemInputScreen());
+      await mode(tester, 'Calc');
+      await tester.tap(_sem('derivative'));
+      await tester.pump();
+      await mode(tester, 'abc');
+      await tester.tap(_sem('x'));
+      await tester.pump();
+      await mode(tester, '123');
+      await tester.tap(_sem('to the power'));
+      await tester.tap(_sem('3'));
+      await tester.pump();
+      expect(_problemText(tester), 'derivative of x^3');
+      expect(MathSolver.solve(_problemText(tester)).solved, isTrue);
+
+      await tester.tap(_sem('Clear all'));
+      await mode(tester, 'Calc');
+      await tester.tap(_sem('definite integral'));
+      await tester.pump();
+      expect(_problemText(tester), 'integral of  from  to ');
+      final cursor = tester
+          .widget<CupertinoTextField>(find.byType(CupertinoTextField))
+          .controller!
+          .selection;
+      expect(cursor.baseOffset, 'integral of '.length);
+
+      // A word key after text gets its own space.
+      await tester.tap(_sem('Clear all'));
+      await mode(tester, 'abc');
+      await tester.tap(_sem('x'));
+      await mode(tester, 'Calc');
+      await tester.tap(_sem('factor'));
+      await tester.pump();
+      expect(_problemText(tester), 'x Factor ');
       expect(MathSolver.solve('integral of 3x² from 0 to 2').solved, isTrue);
-      expect(MathSolver.solve('20% of 50').solved, isTrue);
     });
 
-    testWidgets('narrow screens get fewer keys per page, no overflow', (
+    testWidgets('the keypad keeps the phone keyboard down until asked', (
       tester,
     ) async {
+      await _pump(tester, const SolveProblemInputScreen());
+      CupertinoTextField field() =>
+          tester.widget<CupertinoTextField>(find.byType(CupertinoTextField));
+      expect(field().keyboardType, TextInputType.none);
+
+      await tester.tap(_sem('Type with the phone keyboard'));
+      await tester.pump();
+      await tester.pump();
+      expect(field().keyboardType, TextInputType.multiline);
+      expect(_sem('Use the maths keypad'), findsOneWidget);
+
+      await tester.tap(_sem('Use the maths keypad'));
+      await tester.pump();
+      await tester.pump();
+      expect(field().keyboardType, TextInputType.none);
+    });
+
+    testWidgets('every key set fits a 320 pt phone', (tester) async {
       await _pump(tester, const SolveProblemInputScreen());
       tester.view.physicalSize = const Size(320, 1400) * 3;
       await tester.pump();
-      await tester.pump();
-      expect(_sem('Symbols page 1 of 7'), findsOneWidget);
-      expect(tester.takeException(), isNull);
+      for (final m in ['123', 'f(x)', 'Calc', 'abc']) {
+        await mode(tester, m);
+        expect(tester.takeException(), isNull, reason: m);
+      }
     });
 
     testWidgets('keys append when the field was never focused', (tester) async {
       await _pump(tester, const SolveProblemInputScreen());
-      await tester.tap(_sem('Insert x'));
+      await tester.tap(_sem('x'));
       await tester.pump();
-      await tester.tap(_sem('Insert ²'));
+      await tester.tap(_sem('squared'));
       await tester.pump();
       expect(_problemText(tester), 'x²');
       // The built-in solver understands what the keypad types.
@@ -506,15 +577,16 @@ void main() {
   group('Solve with AI', () {
     const wordProblem = 'A train goes 60 km in 1.5 hours. How far in 2 hours?';
 
-    testWidgets('unsupported problem is offered to the AI and shown', (
+    testWidgets('a problem the solver does not know goes to the AI by itself', (
       tester,
     ) async {
       final rig = await _pump(
         tester,
         const ProblemSolutionScreen(problem: wordProblem),
       );
-      expect(find.text('Solve with AI'), findsOneWidget);
-      await tester.tap(find.text('Solve with AI'));
+      // No button to press: it is already working.
+      expect(find.text('Solving with AI…'), findsOneWidget);
+      expect(find.text('Solve with AI'), findsNothing);
       await tester.pumpAndSettle();
 
       expect(rig.requests, hasLength(1));
@@ -546,15 +618,45 @@ void main() {
     testWidgets('a failed request shows why and can be retried', (
       tester,
     ) async {
-      await _pump(
+      final rig = await _pump(
         tester,
         const ProblemSolutionScreen(problem: wordProblem),
         reply: (_) => 'sorry, I cannot help',
       );
-      await tester.tap(find.text('Solve with AI'));
       await tester.pumpAndSettle();
       expect(find.textContaining('could not be understood'), findsOneWidget);
+      expect(find.text('Try again with AI'), findsOneWidget);
+      expect(rig.requests, hasLength(1));
+
+      await tester.tap(find.text('Try again with AI'));
+      await tester.pumpAndSettle();
+      expect(rig.requests, hasLength(2));
+    });
+
+    testWidgets('an undefined answer is explained without asking the AI', (
+      tester,
+    ) async {
+      final rig = await _pump(
+        tester,
+        const ProblemSolutionScreen(problem: 'tan(90)'),
+      );
+      await tester.pumpAndSettle();
+      expect(rig.requests, isEmpty);
+      expect(find.textContaining('undefined'), findsWidgets);
       expect(find.text('Solve with AI'), findsOneWidget);
+    });
+
+    testWidgets('a scientific calculation is solved on the device', (
+      tester,
+    ) async {
+      final rig = await _pump(
+        tester,
+        const ProblemSolutionScreen(problem: 'sin(30°) + log(100)'),
+      );
+      await tester.pumpAndSettle();
+      expect(rig.requests, isEmpty);
+      expect(find.text('Scientific calculation'), findsOneWidget);
+      expect(find.text('Built-in solver'), findsOneWidget);
     });
 
     test('parse accepts fences and prose, and refuses an empty answer', () {

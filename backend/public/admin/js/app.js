@@ -1,14 +1,20 @@
 import { get, hasToken, onSessionExpired, post, setToken } from './api.js';
 import { avatar, btn, errorBlock, formDialog, toast } from './components.js';
 import { clear, h, icon } from './dom.js';
+import { closePopovers } from './dropdown.js';
 import aiPage from './pages/ai.js';
 import announcementsPage from './pages/announcements.js';
 import auditPage from './pages/audit.js';
 import dashboardPage from './pages/dashboard.js';
+import feedbackPage from './pages/feedback.js';
 import loginPage from './pages/login.js';
+import maintenancePage from './pages/maintenance.js';
 import planDetailPage from './pages/planDetail.js';
 import plansPage from './pages/plans.js';
+import revenuePage from './pages/revenue.js';
+import securityPage from './pages/security.js';
 import settingsPage from './pages/settings.js';
+import setupPage from './pages/setup.js';
 import studentsPage from './pages/students.js';
 import subscriptionsPage from './pages/subscriptions.js';
 import teachersPage from './pages/teachers.js';
@@ -24,11 +30,15 @@ const NAV = [
   { path: '/students', label: 'Students', icon: 'cap' },
   { path: '/teachers', label: 'Teachers', icon: 'briefcase' },
   { path: '/subscriptions', label: 'Subscriptions', icon: 'card' },
+  { path: '/revenue', label: 'Revenue', icon: 'dollar' },
   { path: '/plans', label: 'Plans', icon: 'layers' },
   { path: '/usage', label: 'Usage', icon: 'activity' },
   { path: '/ai', label: 'AI usage', icon: 'sparkles' },
   { path: '/settings', label: 'AI settings', icon: 'settings' },
   { path: '/announcements', label: 'Announcements', icon: 'megaphone' },
+  { path: '/feedback', label: 'Feedback', icon: 'messages' },
+  { path: '/admins', label: 'Admins & security', icon: 'shield' },
+  { path: '/maintenance', label: 'Maintenance', icon: 'archive' },
   { path: '/audit', label: 'Audit log', icon: 'log' },
 ];
 
@@ -38,12 +48,16 @@ const ROUTES = [
   { pattern: /^\/students$/, page: studentsPage, nav: '/students', title: 'Students' },
   { pattern: /^\/teachers$/, page: teachersPage, nav: '/teachers', title: 'Teachers' },
   { pattern: /^\/subscriptions$/, page: subscriptionsPage, nav: '/subscriptions', title: 'Subscriptions' },
+  { pattern: /^\/revenue$/, page: revenuePage, nav: '/revenue', title: 'Revenue' },
   { pattern: /^\/plans$/, page: plansPage, nav: '/plans', title: 'Plans' },
   { pattern: /^\/plans\/([a-z][a-z0-9]{1,19})$/, page: planDetailPage, nav: '/plans', title: 'Plan', param: 'id' },
   { pattern: /^\/usage$/, page: usagePage, nav: '/usage', title: 'Usage' },
   { pattern: /^\/ai$/, page: aiPage, nav: '/ai', title: 'AI usage' },
   { pattern: /^\/settings$/, page: settingsPage, nav: '/settings', title: 'AI settings' },
   { pattern: /^\/announcements$/, page: announcementsPage, nav: '/announcements', title: 'Announcements' },
+  { pattern: /^\/feedback$/, page: feedbackPage, nav: '/feedback', title: 'Feedback' },
+  { pattern: /^\/admins$/, page: securityPage, nav: '/admins', title: 'Admins & security' },
+  { pattern: /^\/maintenance$/, page: maintenancePage, nav: '/maintenance', title: 'Maintenance' },
   { pattern: /^\/audit$/, page: auditPage, nav: '/audit', title: 'Audit log' },
 ];
 
@@ -70,9 +84,10 @@ function themeButton() {
     b.title = b.getAttribute('aria-label');
   };
   b.addEventListener('click', () => {
+    // Colours are CSS variables (charts too, via `style.fill = 'var(--…)'`), so the page repaints
+    // by itself. Never re-route here: that threw away the loaded data and showed skeletons again.
     setTheme(!isDark());
     paint();
-    route(true); // redraw charts with the new theme colours
   });
   paint();
   return b;
@@ -80,12 +95,38 @@ function themeButton() {
 
 // ───────── Screens ─────────
 function showLogin(notice) {
+  closePopovers(); // a menu from the page being left must not float over the next one
   current?.destroy?.();
   current = null;
   shell = null;
   clear(app);
-  app.append(loginPage({ notice, onSignedIn: (a) => { admin = a; showShell(); } }));
+  app.append(loginPage({ notice, onSignedIn: (a, session) => enter(a, { needsTwoFactor: session?.setupTwoFactor }) }));
   document.title = 'Sign in · StudyBuddy Admin';
+}
+
+/** Opens the panel, or first the setup an admin must finish (new password, two-step sign-in). */
+async function enter(a, { needsTwoFactor } = {}) {
+  admin = a;
+  if (needsTwoFactor === undefined && !admin.twoFactor) {
+    try {
+      needsTwoFactor = (await get('/auth/2fa')).required;
+    } catch {
+      needsTwoFactor = false; // the shell's first request will ask again if it matters
+    }
+  }
+  const steps = [admin.mustChangePassword && 'password', needsTwoFactor && !admin.twoFactor && 'twoFactor'].filter(Boolean);
+  if (steps.length) showSetup(steps);
+  else showShell();
+}
+
+function showSetup(steps) {
+  closePopovers();
+  current?.destroy?.();
+  current = null;
+  shell = null;
+  clear(app);
+  app.append(setupPage({ admin, steps, onDone: (a) => { admin = { ...a, twoFactor: a.twoFactor || steps.includes('twoFactor') }; showShell(); }, onSignOut: signOut }));
+  document.title = 'Finish setting up · StudyBuddy Admin';
 }
 
 function changePassword() {
@@ -152,11 +193,12 @@ function showShell() {
 
 // ───────── Routing ─────────
 let routeSeq = 0;
-async function route(force = false) {
+async function route() {
   if (!hasToken() || !admin) return;
   if (!shell) return;
   const { path, query } = parseHash();
   const match = ROUTES.map((r) => ({ r, m: path.match(r.pattern) })).find((x) => x.m);
+  closePopovers(); // a menu from the page being left must not float over the next one
   current?.destroy?.();
   current = null;
   clear(shell.main);
@@ -179,11 +221,12 @@ async function route(force = false) {
     }
     current = el;
     shell.main.append(el);
-    if (!force) {
-      window.scrollTo(0, 0);
-      shell.main.focus({ preventScroll: true });
-    }
+    window.scrollTo(0, 0);
+    shell.main.focus({ preventScroll: true });
   } catch (e) {
+    // Rules can change while signed in (another admin requires two-step sign-in, or resets this password).
+    if (e.code === 'two_factor_required') return showSetup(['twoFactor']);
+    if (e.code === 'password_change_required') return showSetup(['password']);
     shell.main.append(errorBlock(e, () => route()));
   }
 }
@@ -200,8 +243,7 @@ async function start() {
   if (!hasToken()) return showLogin();
   // The boot screen from index.html stays up until the shell replaces it.
   try {
-    admin = (await get('/auth/me')).admin;
-    showShell();
+    await enter((await get('/auth/me')).admin);
   } catch {
     // An expired token already routed to the login screen via onSessionExpired.
     if (!admin) {

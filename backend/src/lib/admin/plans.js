@@ -501,10 +501,16 @@ export async function deletePlan(req) {
 }
 
 // PUT /api/admin/trial-settings — { days: 1..90, plan } what a free trial grants and for how long. plan 'free' turns the trial off.
+// Optional `expect: { days, plan }` = what the admin saw when the form opened; a mismatch is 409 `stale`, so a tab left
+// open for hours cannot silently write old values back over another admin's change.
 export async function updateTrialSettings(req) {
   const body = req.body ?? {};
   let changed = [];
   await mutateCatalog(req, (doc) => {
+    const seen = body.expect;
+    if (seen && typeof seen === 'object' && (Number(seen.days) !== doc.trialDays || String(seen.plan) !== doc.trialPlan)) {
+      throw new HttpError(409, 'The free trial was changed since you opened this form. Close it and open it again to see the current setting.', 'stale');
+    }
     const days = body.days === undefined ? doc.trialDays : int(body.days, 'Trial length', [1, 90]);
     const plan = body.plan === undefined ? doc.trialPlan : String(body.plan);
     if (!doc.plans[plan]) throw badRequest('Pick a plan for the trial, or Free for no trial.', 'invalid_field');

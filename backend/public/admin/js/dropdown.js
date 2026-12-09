@@ -111,7 +111,7 @@ export function dropdown({ options, value, onChange, ariaLabel, id, name, filter
     document.addEventListener('mousedown', onOutside, true);
     window.addEventListener('resize', place);
     window.addEventListener('scroll', onScroll, true);
-    openMenu = { close };
+    openMenu = { close, alive: () => trigger.isConnected };
   }
 
   function close() {
@@ -129,7 +129,7 @@ export function dropdown({ options, value, onChange, ariaLabel, id, name, filter
   }
 
   function onOutside(e) {
-    if (menu && !menu.contains(e.target) && !trigger.contains(e.target)) close();
+    if (menu && (!trigger.isConnected || (!menu.contains(e.target) && !trigger.contains(e.target)))) close();
   }
   // If a scroll carried the trigger away from the menu, close; scrolling the list itself or an unrelated area is fine.
   function onScroll(e) {
@@ -197,13 +197,26 @@ export function dropdown({ options, value, onChange, ariaLabel, id, name, filter
 }
 
 /** Lets another popover (the date picker) take part in the one-open-at-a-time rule. close() is called when another one opens. */
-export function claimPopover(close) {
+export function claimPopover(close, alive) {
   if (openMenu?.close !== close) openMenu?.close();
-  openMenu = { close };
+  openMenu = { close, alive };
 }
 export function releasePopover(close) {
   if (openMenu?.close === close) openMenu = null;
 }
 
-/** True while a dropdown menu is open (dialogs use it so Escape closes the menu first). */
-export const dropdownOpen = () => openMenu !== null;
+/**
+ * True while a dropdown menu is open (dialogs use it so Escape closes the menu first). A menu whose trigger left the page
+ * (its dialog or page was replaced while it was open) is closed here instead of counting; otherwise it would swallow every
+ * later Escape and leave a clickable list floating over the next screen.
+ */
+export function dropdownOpen() {
+  if (openMenu?.alive && !openMenu.alive()) openMenu.close();
+  return openMenu !== null;
+}
+
+/** Closes whatever dropdown or popover is open. Dialogs and sheets call it as they close, so no menu outlives its form. */
+export function closePopovers() {
+  openMenu?.close();
+  openMenu = null;
+}

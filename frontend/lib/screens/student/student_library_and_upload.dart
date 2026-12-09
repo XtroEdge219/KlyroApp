@@ -636,7 +636,7 @@ class _DocTile extends StatelessWidget {
           ),
           child: Row(
             children: [
-              AppIconBadge(icon: docKindIcon(doc.kind), size: 44),
+              DocThumb(doc: doc),
               const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: Column(
@@ -700,6 +700,9 @@ class _FileItem {
   final QuizSourceFile file;
   IngestedMaterial? material;
   String? error;
+
+  /// False when the error is permanent (AI turned off): no Retry is offered.
+  bool retryable = true;
   bool loading = true;
 
   bool get ready => material != null;
@@ -707,10 +710,13 @@ class _FileItem {
 
 /// What will be added to the library for one piece of material.
 class _Draft {
-  const _Draft(this.title, this.material);
+  const _Draft(this.title, this.material, {this.picture});
 
   final String title;
   final IngestedMaterial material;
+
+  /// The photo or screenshot itself (image files only), kept for its preview.
+  final Uint8List? picture;
 }
 
 class UploadMaterialScreen extends StatefulWidget {
@@ -770,6 +776,12 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
   bool _titleTouched = false;
   bool _subjectTouched = false;
   bool _adding = false;
+
+  /// "Add to library" was tapped while something was missing: the missing
+  /// field shows its error and the page scrolls to it.
+  bool _triedAdd = false;
+  final GlobalKey _titleKey = GlobalKey();
+  final GlobalKey _subjectKey = GlobalKey();
 
   @override
   void initState() {
@@ -858,6 +870,7 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
             _Draft(
               ready.length == 1 ? _titleText : i.material!.title,
               i.material!,
+              picture: i.file.kind == QuizFileKind.image ? i.file.bytes : null,
             ),
         ];
       case UploadSource.text:
@@ -924,11 +937,70 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
     if (_showTitle && _titleText.length < 3) {
       return 'Give the material a title.';
     }
-    if (_subjectText.isEmpty) return 'Pick a subject, or enter your own.';
+    if (_subjectText.isEmpty) return 'Choose a subject below to add this.';
     if (_subjectText.length > SubjectCatalog.maxLength) {
       return 'Keep the subject under ${SubjectCatalog.maxLength} characters.';
     }
     return null;
+  }
+
+  /// Something is ready to add, so the button stays tappable; a tap with a
+  /// missing title or subject explains it instead of silently doing nothing.
+  /// A full library stays disabled: its hint and the meter's Upgrade say why.
+  bool _canTryAdd(AppState state) {
+    if (_adding || _anyLoading) return false;
+    final n = _drafts().length;
+    return n > 0 && n <= state.libraryRoom;
+  }
+
+  String? get _subjectError {
+    if (!_triedAdd) return null;
+    if (_subjectText.isEmpty) {
+      return _subject == _otherLabel
+          ? 'Type the subject name.'
+          : 'Choose a subject so you can find this later.';
+    }
+    if (_subjectText.length > SubjectCatalog.maxLength) {
+      return 'Keep the subject under ${SubjectCatalog.maxLength} characters.';
+    }
+    return null;
+  }
+
+  void _onAddPressed(AppState state) {
+    if (_valid(state)) {
+      _add();
+      return;
+    }
+    final hint = _missingHint(state);
+    setState(() {
+      _triedAdd = true;
+      if (_showTitle) _titleTouched = true;
+    });
+    final GlobalKey? target = _showTitle && _titleText.length < 3
+        ? _titleKey
+        : _subjectText.isEmpty ||
+              _subjectText.length > SubjectCatalog.maxLength
+        ? _subjectKey
+        : null;
+    final at = target?.currentContext;
+    if (at != null) {
+      Scrollable.ensureVisible(
+        at,
+        alignment: 0.15,
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+      );
+    }
+    if (hint != null) {
+      AppToast.show(
+        context,
+        hint,
+        icon: CupertinoIcons.exclamationmark_circle_fill,
+        iconColor: AppColors.warning,
+      );
+    }
   }
 
   // ───── auto-fill ─────
@@ -1079,6 +1151,7 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
         item.material = await ingestor.fromFile(item.file);
       } on MaterialException catch (e) {
         item.error = e.message;
+        item.retryable = e.retryable;
       } catch (_) {
         item.error = 'This file could not be read.';
       }
@@ -1316,12 +1389,14 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
     setState(() {
       item.loading = true;
       item.error = null;
+      item.retryable = true;
     });
     final ingestor = MaterialIngestor(QuizServicesScope.read(context));
     try {
       item.material = await ingestor.fromFile(item.file);
     } on MaterialException catch (e) {
       item.error = e.message;
+      item.retryable = e.retryable;
     } catch (_) {
       item.error =
           'This page could not be read. Check your connection and try again.';
@@ -1517,6 +1592,10 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
           content: MaterialIngestor.forStorage(text),
         ),
       );
+      final picture = d.picture;
+      if (picture != null) {
+        unawaited(state.saveDocPicture(added.last.id, picture));
+      }
       if (_autoCards) {
         cards += addStudyFlashcards(
           state,
@@ -1570,8 +1649,9 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
     final state = AppScope.of(context);
     final choices = _subjectChoices(state);
     final hint = _missingHint(state);
-    final valid = _valid(state);
+    final canTry = _canTryAdd(state);
     final count = _drafts().length;
+    final subjectError = _subjectError;
     final dup = _showTitle && _titleText.length >= 3
         ? state.findDuplicateDoc(title: _titleText)
         : null;
@@ -1597,7 +1677,7 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
           AppButton(
             label: count > 1 ? 'Add $count items to library' : 'Add to library',
             icon: CupertinoIcons.plus_circle_fill,
-            onPressed: valid && !_adding ? _add : null,
+            onPressed: canTry ? () => _onAddPressed(state) : null,
           ),
         ],
       ),
@@ -1622,6 +1702,7 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
         const SizedBox(height: AppSpacing.xl),
         if (_showTitle) ...[
           AppTextField(
+            key: _titleKey,
             label: 'Title',
             placeholder: 'e.g. Biology Chapter 3 notes',
             controller: _title,
@@ -1643,7 +1724,7 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
           ),
           const SizedBox(height: AppSpacing.xl),
         ],
-        Text('Subject', style: AppTypography.headline),
+        Text('Subject', key: _subjectKey, style: AppTypography.headline),
         const SizedBox(height: AppSpacing.sm),
         Wrap(
           spacing: AppSpacing.sm,
@@ -1667,6 +1748,13 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
             controller: _custom,
             textCapitalization: TextCapitalization.words,
             onChanged: (_) => _subjectTouched = true,
+          ),
+        ],
+        if (subjectError != null) ...[
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            subjectError,
+            style: AppTypography.caption.copyWith(color: AppColors.errorText),
           ),
         ],
         const SizedBox(height: AppSpacing.xl),
@@ -1951,24 +2039,25 @@ class _UploadMaterialScreenState extends State<UploadMaterialScreen> {
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            AppTap(
-              onTap: () => _retryScan(item),
-              child: Semantics(
-                button: true,
-                label: 'Try page $page again',
-                excludeSemantics: true,
-                child: Padding(
-                  padding: const EdgeInsets.all(AppSpacing.sm),
-                  child: Text(
-                    'Retry',
-                    style: AppTypography.bodySecondary.copyWith(
-                      color: AppColors.primary,
-                      fontWeight: FontWeight.w600,
+            if (item.retryable)
+              AppTap(
+                onTap: () => _retryScan(item),
+                child: Semantics(
+                  button: true,
+                  label: 'Try page $page again',
+                  excludeSemantics: true,
+                  child: Padding(
+                    padding: const EdgeInsets.all(AppSpacing.sm),
+                    child: Text(
+                      'Retry',
+                      style: AppTypography.bodySecondary.copyWith(
+                        color: AppColors.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
             remove,
           ],
         ),
@@ -2582,7 +2671,7 @@ class _ProcessingStatesScreenState extends State<ProcessingStatesScreen> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                AppIconBadge(icon: docKindIcon(doc.kind), size: 48),
+                DocThumb(doc: doc, size: 48),
                 const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: Column(

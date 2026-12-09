@@ -43,6 +43,9 @@ class AiVisionOcrEngine implements OcrEngine {
         maxTokens: AiBudget.ocrPage,
       );
     } on AiException catch (e) {
+      if (e.isBlocked) {
+        throw QuizException(QuizErrorKind.aiBlocked, e.message);
+      }
       throw QuizException(
         e.kind == AiErrorKind.notConfigured
             ? QuizErrorKind.aiNotConfigured

@@ -391,7 +391,16 @@ void main() {
         'absorbs light in the chloroplast. Plants release oxygen.',
       );
       await tester.pump();
-      expect(button().onPressed, isNull); // still no title / subject
+      // Something to add, but no subject yet: the tap explains instead of
+      // doing nothing, and nothing is added.
+      expect(button().onPressed, isNotNull);
+      await tester.tap(find.text('Add to library'));
+      await tester.pumpAndSettle();
+      expect(state.docs.length, before);
+      expect(
+        find.text('Choose a subject so you can find this later.'),
+        findsOneWidget,
+      );
 
       // Title validation.
       await tester.enterText(

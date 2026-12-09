@@ -14,7 +14,10 @@ import '../study_ai.dart';
 /// to show as-is.
 class MaterialException implements Exception {
   final String message;
-  const MaterialException(this.message);
+
+  /// False when trying again can never work (AI turned off for the account).
+  final bool retryable;
+  const MaterialException(this.message, {this.retryable = true});
 
   @override
   String toString() => 'MaterialException: $message';
@@ -57,7 +60,10 @@ class MaterialIngestor {
     try {
       out = await services.buildPipeline().extractor.extract(file);
     } on QuizException catch (e) {
-      throw MaterialException(e.message);
+      throw MaterialException(
+        e.message,
+        retryable: e.kind != QuizErrorKind.aiBlocked,
+      );
     }
     final title = titleFromFileName(file.name);
     return IngestedMaterial(

@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 
+import '../services/library/scan_image_ops.dart';
 import '../services/library/scan_session.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -14,6 +15,7 @@ import '../data/subject_catalog.dart';
 import '../services/api/api_client.dart';
 import '../services/api/auth_backend.dart';
 import '../services/api/codec.dart';
+import '../services/api/error_copy.dart';
 import '../services/classroom/assignments.dart';
 import '../services/quiz/saved_quiz_store.dart';
 import '../services/srs.dart';
@@ -54,6 +56,7 @@ class AppState extends ChangeNotifier {
            ) {
     if (seed) _seed();
     api?.onSessionExpired = _onSessionExpired;
+    api?.onAccountSuspended = _onAccountSuspended;
     this.subscription.addListener(notifyListeners);
     // Offline demo has no sign-in to load a plan from.
     if (api == null) unawaited(this.subscription.refresh());
@@ -133,7 +136,8 @@ class AppState extends ChangeNotifier {
           await Future<void>.delayed(Duration(seconds: 1 << attempt));
           continue;
         }
-        if (e.status == 401) return; // _onSessionExpired signs the user out
+        // _onSessionExpired / _onAccountSuspended sign the user out.
+        if (e.status == 401 || e.isAccountSuspended) return;
         _syncError = e.message;
         notifyListeners();
         return;
@@ -183,6 +187,8 @@ class AppState extends ChangeNotifier {
     _setAvatar(null);
     _avatarCache.clear();
     _notifications.clear();
+    _docPreviews.clear();
+    _previewRequested.clear();
     _docs.clear();
     _chats.clear();
     _cards.clear();
@@ -206,6 +212,20 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  String? _accountNotice;
+
+  /// Why the user was signed out behind their back (an admin suspended the
+  /// account); the sign-in flow shows it once, then calls [clearAccountNotice].
+  String? get accountNotice => _accountNotice;
+
+  void clearAccountNotice() => _accountNotice = null;
+
+  /// The server suspended the account mid-session: sign out and say why.
+  void _onAccountSuspended() {
+    _accountNotice = ErrorCopy.accountSuspendedMessage;
+    _onSessionExpired();
+  }
+
   /// Resumes the session saved by an earlier launch, if there is one.
   Future<void> restoreSession() async {
     final api = _api;
@@ -217,6 +237,7 @@ class AppState extends ChangeNotifier {
     } on ApiException catch (e) {
       // Offline: keep the tokens so the next launch can try again.
       if (!e.network) await api.clearSession();
+      if (e.isAccountSuspended) _accountNotice = ErrorCopy.accountSuspendedMessage;
     } finally {
       _restoring = false;
       notifyListeners();
@@ -289,7 +310,7 @@ class AppState extends ChangeNotifier {
         } on ApiException catch (e) {
           // No plan could be loaded, so there is nothing to offer a trial on.
           _trialOfferPending = false;
-          if (e.status != 401) {
+          if (e.status != 401 && !e.isAccountSuspended) {
             _syncError = e.message;
           }
           notifyListeners();
@@ -554,6 +575,7 @@ class AppState extends ChangeNotifier {
   /// Keeps the pictures of a scanned item in the account (server accounts only;
   /// the offline demo has nowhere to put them). Queued behind the item itself.
   void saveScanPages(String docId, List<Uint8List> pages) {
+    if (pages.isNotEmpty) unawaited(_makePreview(docId, pages.first));
     for (var i = 0; i < pages.length && i < 20; i++) {
       final bytes = pages[i];
       // The server takes up to 2 MB a page; the editor's JPEGs are far smaller.
@@ -562,6 +584,60 @@ class AppState extends ChangeNotifier {
       _sync((api) async {
         await api.putBytes('/api/docs/$docId/scans/$page', bytes);
       });
+    }
+  }
+
+  /// Keeps the picture of a photo or screenshot added from Files, stored like a
+  /// one-page scan. Big photos are re-encoded first (the server takes 2 MB).
+  Future<void> saveDocPicture(String docId, Uint8List picture) async {
+    var bytes = picture;
+    if (bytes.length > 512 * 1024) {
+      try {
+        bytes = await ScanImageOps.process(bytes, ScanEdit.none);
+      } on Object {
+        // Not decodable here: send it as it is if it fits.
+      }
+    }
+    saveScanPages(docId, [bytes]);
+  }
+
+  // Small previews (≤240 px JPEGs) of image items, by doc id. Made from the
+  // picture when it is added, or downloaded once from its first stored page.
+  final Map<String, Uint8List> _docPreviews = {};
+  final Set<String> _previewRequested = {};
+
+  /// Preview of an image item; null while it loads, for other kinds and for
+  /// items saved before pictures were kept (the row shows its icon then).
+  Uint8List? docPreview(LibraryDoc doc) {
+    final hit = _docPreviews[doc.id];
+    if (hit != null || doc.kind != DocKind.image) return hit;
+    final api = _api;
+    if (api != null && api.hasSession && _previewRequested.add(doc.id)) {
+      unawaited(() async {
+        try {
+          final bytes = await api.getBytes('/api/docs/${doc.id}/scans/1');
+          await _makePreview(doc.id, bytes);
+        } on ApiException {
+          // 404: no picture stored for this item.
+        }
+      }());
+    }
+    return null;
+  }
+
+  Future<void> _makePreview(String docId, Uint8List picture) async {
+    try {
+      final thumb = await ScanImageOps.process(
+        picture,
+        ScanEdit.none,
+        maxSide: 240,
+        quality: 80,
+      );
+      if (!_docs.any((d) => d.id == docId)) return;
+      _docPreviews[docId] = thumb;
+      notifyListeners();
+    } on Object {
+      // Undecodable picture: keep the icon.
     }
   }
 
@@ -576,6 +652,8 @@ class AppState extends ChangeNotifier {
 
   void removeDoc(String id) {
     _docs.removeWhere((d) => d.id == id);
+    _docPreviews.remove(id);
+    _previewRequested.remove(id);
     _chats.remove(id);
     _sync((api) => api.delete('/api/docs/$id'));
     notifyListeners();
@@ -1021,6 +1099,22 @@ class AppState extends ChangeNotifier {
     await _session.post('/api/me/password', {
       'currentPassword': current,
       'newPassword': next,
+    });
+  }
+
+  /// Sends a message to the StudyBuddy team (`POST /api/feedback`). Throws
+  /// [ApiException] with the server's reason (invalid text, rate limit).
+  Future<void> sendFeedback({
+    required String category,
+    required String message,
+    String? appVersion,
+    String? platform,
+  }) async {
+    await _session.post('/api/feedback', {
+      'category': category,
+      'message': message,
+      'appVersion': ?appVersion,
+      'platform': ?platform,
     });
   }
 

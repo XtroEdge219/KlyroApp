@@ -481,3 +481,63 @@ CREATE TABLE IF NOT EXISTS user_ai_settings (
   api_key_enc  text NOT NULL,
   updated_at   timestamptz NOT NULL DEFAULT now()
 );
+
+-- ───────── Admin security (src/lib/admin/twoFactor.js, src/lib/admin/admins.js, src/lib/admin/security.js) ─────────
+-- Two-step sign-in: an authenticator-app (TOTP) secret, AES-256-GCM encrypted like other stored secrets. A secret
+-- without totp_enabled_at is a setup that was started but not confirmed with a code yet. totp_last_step stops a
+-- code from being used twice. recovery_codes holds sha256 hashes of the one-time backup codes.
+ALTER TABLE admins ADD COLUMN IF NOT EXISTS totp_secret_enc text;
+ALTER TABLE admins ADD COLUMN IF NOT EXISTS totp_enabled_at timestamptz;
+ALTER TABLE admins ADD COLUMN IF NOT EXISTS totp_last_step bigint NOT NULL DEFAULT 0;
+ALTER TABLE admins ADD COLUMN IF NOT EXISTS recovery_codes jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE admins ADD COLUMN IF NOT EXISTS last_login_ip text NOT NULL DEFAULT '';
+ALTER TABLE admins ADD COLUMN IF NOT EXISTS created_by text NOT NULL DEFAULT '';
+-- Set when another admin created the account or reset its password: the panel asks for a new one at sign-in.
+ALTER TABLE admins ADD COLUMN IF NOT EXISTS must_change_password boolean NOT NULL DEFAULT false;
+
+-- ───────── Feedback from the app (src/lib/feedback.js, src/lib/admin/feedback.js) ─────────
+-- name/email/role are snapshots so the message still reads well after the account is deleted.
+CREATE TABLE IF NOT EXISTS feedback (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id      uuid REFERENCES users(id) ON DELETE SET NULL,
+  email        text NOT NULL DEFAULT '',
+  name         text NOT NULL DEFAULT '',
+  role         text NOT NULL DEFAULT '',
+  category     text NOT NULL CHECK (category IN ('bug','idea','question','other')),
+  message      text NOT NULL,
+  app_version  text NOT NULL DEFAULT '',
+  platform     text NOT NULL DEFAULT '',
+  status       text NOT NULL DEFAULT 'new' CHECK (status IN ('new','read','resolved')),
+  reply        text NOT NULL DEFAULT '',
+  replied_at   timestamptz,
+  replied_by   text NOT NULL DEFAULT '',
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  updated_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS feedback_created_idx ON feedback (created_at DESC);
+CREATE INDEX IF NOT EXISTS feedback_status_idx ON feedback (status, created_at DESC);
+
+-- ───────── Scheduled announcements ─────────
+-- status: scheduled (waits for scheduled_at) → sent, or cancelled. Rows from before scheduling existed were sent at once.
+ALTER TABLE admin_announcements ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'sent';
+ALTER TABLE admin_announcements ADD COLUMN IF NOT EXISTS scheduled_at timestamptz;
+ALTER TABLE admin_announcements ADD COLUMN IF NOT EXISTS sent_at timestamptz;
+ALTER TABLE admin_announcements ADD COLUMN IF NOT EXISTS user_id uuid;
+ALTER TABLE admin_announcements DROP CONSTRAINT IF EXISTS admin_announcements_status_check;
+ALTER TABLE admin_announcements ADD CONSTRAINT admin_announcements_status_check CHECK (status IN ('scheduled','sent','cancelled'));
+UPDATE admin_announcements SET sent_at = created_at WHERE status = 'sent' AND sent_at IS NULL;
+CREATE INDEX IF NOT EXISTS admin_announcements_due_idx ON admin_announcements (scheduled_at) WHERE status = 'scheduled';
+
+-- ───────── Housekeeping (src/lib/maintenance.js) ─────────
+-- When each background job last ran; the conditional UPDATE on this row is also the lock that keeps two
+-- server instances from running the same job at once.
+CREATE TABLE IF NOT EXISTS maintenance_runs (
+  job          text PRIMARY KEY,
+  last_run_at  timestamptz NOT NULL DEFAULT 'epoch',
+  last_result  jsonb NOT NULL DEFAULT '{}'
+);
+
+-- Refund amounts for the Revenue page (Stripe charge.refunded rows; minor units, e.g. cents). Null for other events.
+ALTER TABLE subscription_events ADD COLUMN IF NOT EXISTS amount_cents int;
+ALTER TABLE subscription_events ADD COLUMN IF NOT EXISTS currency text;
+CREATE INDEX IF NOT EXISTS subscription_events_created_idx ON subscription_events (created_at);

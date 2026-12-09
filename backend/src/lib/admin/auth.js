@@ -1,8 +1,9 @@
 import jwt from 'jsonwebtoken';
 import { config } from '../config.js';
 import { query } from '../db.js';
-import { unauthorized } from '../http.js';
+import { HttpError, unauthorized } from '../http.js';
 import { bearerToken } from '../security.js';
+import { assertIpAllowed, getSecuritySettings } from './security.js';
 
 // Admin tokens are a separate kind of JWT (`typ: 'admin'`): a user's access token is
 // refused here and an admin token is refused by authenticate(), even though both are signed
@@ -11,7 +12,16 @@ import { bearerToken } from '../security.js';
 export const MAX_FAILED_LOGINS = 5;
 export const LOCK_MINUTES = 15;
 
-export const publicAdmin = (a) => ({ id: a.id, email: a.email, name: a.name });
+export const publicAdmin = (a) => ({
+  id: a.id,
+  email: a.email,
+  name: a.name,
+  twoFactor: Boolean(a.totp_enabled_at),
+  mustChangePassword: Boolean(a.must_change_password),
+});
+
+// Paths an admin can still reach while the panel insists on a new password or on two-step sign-in being set up.
+const SETUP_PATHS = /^\/api\/admin\/auth\//;
 
 export function signAdminToken(admin) {
   return jwt.sign({ typ: 'admin', tv: admin.token_version }, config.jwtSecret, {
@@ -25,9 +35,12 @@ const expired = () => unauthorized('Your admin session has ended. Sign in again.
 
 /**
  * Verifies the admin token, then checks the database so that a disabled admin, a password
- * change or "sign out" takes effect on the very next request. Returns { id, email, name }.
+ * change or "sign out" takes effect on the very next request. Also applies the panel's sign-in rules
+ * (IP allowlist, required two-step sign-in, a temporary password that must be replaced).
+ * Returns publicAdmin(row).
  */
-export async function authenticateAdmin(req) {
+export async function authenticateAdmin(req, ip) {
+  await assertIpAllowed(ip);
   const token = bearerToken(req);
   if (!token) throw expired();
   let payload;
@@ -40,6 +53,15 @@ export async function authenticateAdmin(req) {
   const { rows } = await query('SELECT * FROM admins WHERE id = $1', [payload.sub]);
   const admin = rows[0];
   if (!admin || admin.disabled || admin.token_version !== payload.tv) throw expired();
+  const path = new URL(req.url).pathname;
+  if (!SETUP_PATHS.test(path)) {
+    if (admin.must_change_password) {
+      throw new HttpError(403, 'Choose a new password before using the panel.', 'password_change_required');
+    }
+    if (!admin.totp_enabled_at && (await getSecuritySettings()).requireTwoFactor) {
+      throw new HttpError(403, 'Set up two-step sign-in before using the panel.', 'two_factor_required');
+    }
+  }
   return publicAdmin(admin);
 }
 

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:studybuddy/core/services/api/error_copy.dart';
 import 'package:studybuddy/core/services/quiz/ai_settings.dart';
 import 'package:studybuddy/core/services/quiz/mcq_generation.dart';
 import 'package:studybuddy/core/services/quiz/quiz_errors.dart';
@@ -413,6 +414,23 @@ void main() {
     expect(find.text('Try again'), findsNothing);
     await _tapText(tester, 'Back');
     expect(find.text('Plants.pdf'), findsOneWidget, reason: 'files are kept');
+  });
+
+  testWidgets('AI turned off for the account: said plainly, no retry loop', (
+    tester,
+  ) async {
+    final h = await _pump(tester);
+    h.generator.failWith = const QuizException(
+      QuizErrorKind.aiBlocked,
+      ErrorCopy.aiBlockedMessage,
+    );
+    await _tapText(tester, 'Choose PDF or images');
+    await _tapText(tester, 'Generate 10 questions');
+
+    expect(find.text('AI is turned off'), findsOneWidget);
+    expect(find.text(ErrorCopy.aiBlockedMessage), findsOneWidget);
+    expect(find.text('Try again'), findsNothing);
+    expect(find.text('Build without AI'), findsOneWidget);
   });
 
   testWidgets('leaving a quiz mid-way asks for confirmation', (tester) async {

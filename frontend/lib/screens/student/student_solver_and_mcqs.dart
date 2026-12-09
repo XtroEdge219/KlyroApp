@@ -1,5 +1,3 @@
-import 'dart:ui' show PointerDeviceKind;
-
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 
@@ -23,6 +21,7 @@ import 'ai_quiz/ai_quiz_setup_screen.dart';
 import 'assigned_tests_screens.dart';
 import 'student_attempt_review.dart';
 import 'student_tests_and_profile.dart';
+import 'solver_keypad.dart';
 import 'subjects_screen.dart';
 
 String _letter(int i) => String.fromCharCode(65 + i);
@@ -105,7 +104,11 @@ class SolveProblemInputScreen extends StatefulWidget {
 
 class _SolveProblemInputScreenState extends State<SolveProblemInputScreen> {
   final TextEditingController _controller = TextEditingController();
+  final FocusNode _focus = FocusNode();
   bool _scanning = false;
+
+  /// The phone keyboard is used instead of the maths keypad.
+  bool _keyboard = false;
 
   @override
   void initState() {
@@ -118,6 +121,7 @@ class _SolveProblemInputScreenState extends State<SolveProblemInputScreen> {
   @override
   void dispose() {
     _controller.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -142,45 +146,76 @@ class _SolveProblemInputScreenState extends State<SolveProblemInputScreen> {
     );
   }
 
-  /// Types [text] at the cursor (or at the end when the field has no cursor).
-  void _insert(String text) {
+  TextSelection get _selection {
     final v = _controller.value;
-    final sel = v.selection.isValid
+    return v.selection.isValid
         ? v.selection
         : TextSelection.collapsed(offset: v.text.length);
-    final next = v.text.replaceRange(sel.start, sel.end, text);
-    final at = sel.start + text.length;
+  }
+
+  void _edit(String text, int cursor) {
     setState(
       () => _controller.value = TextEditingValue(
-        text: next,
-        selection: TextSelection.collapsed(offset: at),
+        text: text,
+        selection: TextSelection.collapsed(offset: cursor),
       ),
+    );
+    // Keeps the cursor visible while typing on the keypad.
+    if (!_keyboard && !_focus.hasFocus) _focus.requestFocus();
+  }
+
+  /// Types [text] over the selection (or at the end when the field has no
+  /// cursor) and leaves the cursor [caret] characters into it.
+  void _insert(String text, int caret) {
+    final sel = _selection;
+    final v = _controller.text;
+    // Words like "Solve " typed after other text get a separating space.
+    final spaced =
+        sel.start > 0 &&
+            RegExp(r'^[A-Za-z]{2}').hasMatch(text) &&
+            text.endsWith(' ') &&
+            !v.substring(0, sel.start).endsWith(' ')
+        ? ' $text'
+        : text;
+    final shift = spaced.length - text.length;
+    _edit(
+      v.replaceRange(sel.start, sel.end, spaced),
+      sel.start + shift + caret,
     );
   }
 
   void _backspace() {
-    final v = _controller.value;
-    final sel = v.selection.isValid
-        ? v.selection
-        : TextSelection.collapsed(offset: v.text.length);
-    if (sel.isCollapsed) {
-      if (sel.start == 0) return;
-      final next = v.text.replaceRange(sel.start - 1, sel.start, '');
-      setState(
-        () => _controller.value = TextEditingValue(
-          text: next,
-          selection: TextSelection.collapsed(offset: sel.start - 1),
-        ),
-      );
-    } else {
-      final next = v.text.replaceRange(sel.start, sel.end, '');
-      setState(
-        () => _controller.value = TextEditingValue(
-          text: next,
-          selection: TextSelection.collapsed(offset: sel.start),
-        ),
-      );
+    final sel = _selection;
+    final v = _controller.text;
+    if (!sel.isCollapsed) {
+      _edit(v.replaceRange(sel.start, sel.end, ''), sel.start);
+    } else if (sel.start > 0) {
+      // A whole character, never half of a surrogate pair.
+      final last = v.substring(0, sel.start).characters.last.length;
+      _edit(v.replaceRange(sel.start - last, sel.start, ''), sel.start - last);
     }
+  }
+
+  void _moveCursor(int delta) {
+    final sel = _selection;
+    final v = _controller.text;
+    if (!sel.isCollapsed) {
+      _edit(v, delta < 0 ? sel.start : sel.end);
+      return;
+    }
+    _edit(v, (sel.start + delta).clamp(0, v.length));
+  }
+
+  void _clear() => _edit('', 0);
+
+  /// Swaps between the maths keypad and the phone keyboard (for word
+  /// problems). The field is refocused so the new input type applies.
+  void _toggleKeyboard() {
+    setState(() => _keyboard = !_keyboard);
+    _focus.unfocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
   }
 
   void _toastError(String message) => AppToast.show(
@@ -290,6 +325,7 @@ class _SolveProblemInputScreenState extends State<SolveProblemInputScreen> {
   @override
   Widget build(BuildContext context) {
     final recents = MathSolver.recentProblems;
+    final aiReady = QuizServicesScope.read(context).aiReady;
     // Solver is a tab: Back returns to Home. Outside a tab shell (pushed, or
     // the screen catalog) the page's own back button applies.
     final tabs = TabNav.maybeOf(context);
@@ -311,7 +347,7 @@ class _SolveProblemInputScreenState extends State<SolveProblemInputScreen> {
       ),
       children: [
         Text(
-          'Type an equation or a short word problem and get a worked, step-by-step solution.',
+          'Enter any maths problem with the calculator keys, or a word problem with the keyboard, and get a worked, step-by-step solution.',
           style: AppTypography.bodySecondary,
         ),
         const SizedBox(height: AppSpacing.standard),
@@ -319,10 +355,15 @@ class _SolveProblemInputScreenState extends State<SolveProblemInputScreen> {
           children: [
             AppTextField(
               controller: _controller,
-              placeholder: 'e.g. 2x + 6 = 14',
+              focusNode: _focus,
+              placeholder: 'e.g. sin(30°) + log(100) or 2x + 6 = 14',
               minLines: 3,
               maxLines: 6,
-              keyboardType: TextInputType.multiline,
+              // With the keypad the field keeps its cursor but the phone
+              // keyboard stays down.
+              keyboardType: _keyboard
+                  ? TextInputType.multiline
+                  : TextInputType.none,
               textInputAction: TextInputAction.newline,
               onChanged: (_) => setState(() {}),
               // Keeps long lines from running under the Paste/Clear button.
@@ -382,8 +423,6 @@ class _SolveProblemInputScreenState extends State<SolveProblemInputScreen> {
           ],
         ),
         const SizedBox(height: AppSpacing.sm),
-        _MathKeypad(onKey: _insert, onBackspace: _backspace),
-        const SizedBox(height: AppSpacing.sm),
         Row(
           children: [
             Expanded(
@@ -406,6 +445,8 @@ class _SolveProblemInputScreenState extends State<SolveProblemInputScreen> {
                     child: Text(
                       _scanning
                           ? 'Reading your photo…'
+                          : aiReady
+                          ? 'Built-in solver first · AI solves the rest'
                           : 'Solved on your device · works offline',
                       style: AppTypography.caption.copyWith(
                         color: AppColors.textMuted,
@@ -457,7 +498,16 @@ class _SolveProblemInputScreenState extends State<SolveProblemInputScreen> {
             ),
           ],
         ),
-        const SizedBox(height: AppSpacing.sm),
+        const SizedBox(height: AppSpacing.md),
+        ScientificKeypad(
+          onInsert: _insert,
+          onBackspace: _backspace,
+          onClear: _clear,
+          onMoveCursor: _moveCursor,
+          keyboardMode: _keyboard,
+          onToggleKeyboard: _toggleKeyboard,
+        ),
+        const SizedBox(height: AppSpacing.lg),
         const _BlockHeader('Try an example'),
         Wrap(
           spacing: AppSpacing.sm,
@@ -502,258 +552,6 @@ class _SolveProblemInputScreenState extends State<SolveProblemInputScreen> {
   }
 }
 
-/// Symbol keys for what is awkward on a phone keyboard, in swipeable pages
-/// (dots below, ">" for the next page, delete pinned). Only things the
-/// solver understands.
-class _MathKeypad extends StatefulWidget {
-  final ValueChanged<String> onKey;
-  final VoidCallback onBackspace;
-
-  const _MathKeypad({required this.onKey, required this.onBackspace});
-
-  @override
-  State<_MathKeypad> createState() => _MathKeypadState();
-}
-
-class _MathKeypadState extends State<_MathKeypad> {
-  // (shown, typed), grouped: basics · operators · variables & powers ·
-  // calculus words · fractions & brackets. Chunked to fit the width.
-  static const _keys = <(String, String)>[
-    ('x', 'x'),
-    ('x²', '²'),
-    ('xⁿ', '^'),
-    ('√', '√('),
-    ('π', 'π'),
-    ('(', '('),
-    (')', ')'),
-    ('+', '+'),
-    ('−', '−'),
-    ('×', '×'),
-    ('÷', '÷'),
-    ('=', '='),
-    ('%', '%'),
-    ('/', '/'),
-    ('y', 'y'),
-    ('z', 'z'),
-    ('a', 'a'),
-    ('b', 'b'),
-    ('c', 'c'),
-    ('x³', '³'),
-    ('x⁴', '⁴'),
-    ('d/dx', 'derivative of '),
-    ('∫', 'integral of '),
-    ('of', ' of '),
-    ('from', ' from '),
-    ('to', ' to '),
-    (',', ', '),
-    ('.', '.'),
-    ('½', '½'),
-    ('¼', '¼'),
-    ('¾', '¾'),
-    ('[', '['),
-    (']', ']'),
-  ];
-
-  static const _gap = AppSpacing.xs;
-  static const _minKey = 32.0;
-
-  final PageController _controller = PageController();
-  int _perPage = 7;
-  int _page = 0;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  int get _pageCount => (_keys.length / _perPage).ceil();
-
-  void _goTo(int page) {
-    if (!_controller.hasClients) return;
-    _controller.animateToPage(
-      page,
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOut,
-    );
-  }
-
-  Widget _buildPage(int page) {
-    return Row(
-      children: [
-        for (var i = 0; i < _perPage; i++) ...[
-          if (i > 0) const SizedBox(width: _gap),
-          Expanded(
-            child: page * _perPage + i < _keys.length
-                ? _Key(
-                    compact: true,
-                    label: _keys[page * _perPage + i].$1,
-                    semantics: 'Insert ${_keys[page * _perPage + i].$2}',
-                    onTap: () => widget.onKey(_keys[page * _perPage + i].$2),
-                  )
-                : const SizedBox.shrink(),
-          ),
-        ],
-      ],
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox(
-          height: 44,
-          child: Row(
-            children: [
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, c) {
-                    final n = ((c.maxWidth + _gap) / (_minKey + _gap))
-                        .floor()
-                        .clamp(4, 7);
-                    if (n != _perPage) {
-                      // Width changed (rotation, resize): start over.
-                      _perPage = n;
-                      _page = 0;
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        if (!mounted) return;
-                        if (_controller.hasClients) _controller.jumpToPage(0);
-                        setState(() {});
-                      });
-                    }
-                    return ScrollConfiguration(
-                      behavior: ScrollConfiguration.of(context).copyWith(
-                        dragDevices: {
-                          PointerDeviceKind.touch,
-                          PointerDeviceKind.mouse,
-                          PointerDeviceKind.trackpad,
-                        },
-                      ),
-                      child: PageView.builder(
-                        controller: _controller,
-                        itemCount: _pageCount,
-                        onPageChanged: (i) => setState(() => _page = i),
-                        itemBuilder: (context, page) => _buildPage(page),
-                      ),
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(width: _gap),
-              _Key(
-                icon: CupertinoIcons.chevron_right,
-                semantics: 'More symbols',
-                onTap: () => _goTo((_page + 1) % _pageCount),
-              ),
-              // Always in reach, whichever page is showing.
-              const SizedBox(width: _gap),
-              _Key(
-                icon: CupertinoIcons.delete_left,
-                semantics: 'Delete',
-                onTap: widget.onBackspace,
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            for (var i = 0; i < _pageCount; i++)
-              Semantics(
-                button: true,
-                label: 'Symbols page ${i + 1} of $_pageCount',
-                selected: i == _page,
-                excludeSemantics: true,
-                child: AppTap(
-                  onTap: () => _goTo(i),
-                  child: SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: Center(
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 160),
-                        curve: Curves.easeOut,
-                        width: i == _page ? 16 : 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                          color: i == _page
-                              ? AppColors.textSecondary
-                              : AppColors.textMuted.withValues(alpha: 0.5),
-                          borderRadius: BorderRadius.circular(3),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-class _Key extends StatelessWidget {
-  final String? label;
-  final IconData? icon;
-  final String semantics;
-  final VoidCallback onTap;
-
-  /// Fills the width it is given (a paged key) instead of sizing to its label.
-  final bool compact;
-
-  const _Key({
-    this.label,
-    this.icon,
-    required this.semantics,
-    required this.onTap,
-    this.compact = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final text = label == null
-        ? null
-        : Text(
-            label!,
-            maxLines: 1,
-            style: AppTypography.body.copyWith(
-              fontWeight: FontWeight.w600,
-              color: AppColors.textPrimary,
-            ),
-          );
-    return Semantics(
-      button: true,
-      label: semantics,
-      excludeSemantics: true,
-      child: AppTap(
-        onTap: onTap,
-        child: Container(
-          constraints: BoxConstraints(
-            minWidth: compact ? 0 : 44,
-            minHeight: 44,
-          ),
-          alignment: Alignment.center,
-          padding: EdgeInsets.symmetric(horizontal: compact ? 2 : 12),
-          decoration: BoxDecoration(
-            color: AppColors.glass,
-            borderRadius: BorderRadius.circular(AppRadius.sm + 2),
-            border: Border.all(color: AppColors.glassEdge),
-          ),
-          child: icon != null
-              ? Icon(icon, size: 20, color: AppColors.textPrimary)
-              : compact
-              ? FittedBox(fit: BoxFit.scaleDown, child: text)
-              : text,
-        ),
-      ),
-    );
-  }
-}
-
 // ───────────────────────────── Solution ─────────────────────────────
 
 class ProblemSolutionScreen extends StatefulWidget {
@@ -782,6 +580,7 @@ class _ProblemSolutionScreenState extends State<ProblemSolutionScreen> {
   // Asking the AI about a problem the built-in solver cannot do.
   bool _aiBusy = false;
   String? _aiError;
+  bool _autoChecked = false;
 
   bool get _showAll => !_stepwise || _answerShown;
 
@@ -833,6 +632,23 @@ class _ProblemSolutionScreenState extends State<ProblemSolutionScreen> {
     );
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_autoChecked) return;
+    _autoChecked = true;
+    // Whatever the built-in solver does not recognise goes straight to the
+    // AI, so the student never has to ask twice.
+    if (_result.notRecognised &&
+        widget.problem.trim().isNotEmpty &&
+        QuizServicesScope.read(context).aiReady) {
+      _aiBusy = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _askAi();
+      });
+    }
+  }
+
   void _setStepwise(bool on) => setState(() {
     _stepwise = on;
     _revealed = 1;
@@ -842,6 +658,7 @@ class _ProblemSolutionScreenState extends State<ProblemSolutionScreen> {
   Future<void> _askAi() async {
     final client = QuizServicesScope.read(context).buildAiClient();
     if (client == null) {
+      setState(() => _aiBusy = false);
       await showAppAlert(
         context,
         title: 'AI isn’t available',
@@ -868,6 +685,12 @@ class _ProblemSolutionScreenState extends State<ProblemSolutionScreen> {
         _aiBusy = false;
         _aiError = e.message;
       });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _aiBusy = false;
+        _aiError = 'AI couldn’t solve that just now. Try again.';
+      });
     }
   }
 
@@ -887,8 +710,58 @@ class _ProblemSolutionScreenState extends State<ProblemSolutionScreen> {
       children: [
         _problemCard(r),
         const SizedBox(height: AppSpacing.standard),
-        if (!r.solved) ..._unsupported(r) else ..._solved(r),
+        if (r.solved)
+          ..._solved(r)
+        else if (_aiBusy)
+          _aiWorking()
+        else
+          ..._unsupported(r),
       ],
+    );
+  }
+
+  /// Shown while the AI works on a problem the built-in solver doesn't know.
+  Widget _aiWorking() {
+    return Semantics(
+      liveRegion: true,
+      label: 'Solving with AI',
+      child: GlassSurface(
+        width: double.infinity,
+        padding: const EdgeInsets.all(AppSpacing.standard),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const AppSpinner(size: 20),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Text('Solving with AI…', style: AppTypography.headline),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              'The built-in solver doesn’t cover this one, so AI is writing the steps. This takes a few seconds.',
+              style: AppTypography.bodySecondary,
+            ),
+            const SizedBox(height: AppSpacing.standard),
+            for (final w in const [1.0, 0.82, 0.6]) ...[
+              FractionallySizedBox(
+                widthFactor: w,
+                child: Container(
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: AppColors.inkSoft,
+                    borderRadius: BorderRadius.circular(AppRadius.full),
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+            ],
+          ],
+        ),
+      ),
     );
   }
 
@@ -961,7 +834,7 @@ class _ProblemSolutionScreenState extends State<ProblemSolutionScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'The built-in solver handles linear and quadratic equations, derivatives and integrals of polynomials, circles, Pythagoras, simple kinematics, percentages and arithmetic.',
+                    'The built-in solver handles linear and quadratic equations, derivatives and integrals of polynomials, scientific calculations (trig, logs, roots, n!, nCr), circles, Pythagoras, simple kinematics and percentages.',
                     style: AppTypography.bodySecondary.copyWith(
                       color: AppColors.amberBadgeText,
                     ),
@@ -1022,7 +895,7 @@ class _ProblemSolutionScreenState extends State<ProblemSolutionScreen> {
       if (ready) ...[
         const SizedBox(height: AppSpacing.md),
         AppButton(
-          label: 'Solve with AI',
+          label: _aiError != null ? 'Try again with AI' : 'Solve with AI',
           icon: CupertinoIcons.sparkles,
           loading: _aiBusy,
           onPressed: _aiBusy ? null : _askAi,

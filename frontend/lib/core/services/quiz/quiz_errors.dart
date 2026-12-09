@@ -8,6 +8,9 @@ enum QuizErrorKind {
   ocrFailed,
   aiNotConfigured,
   aiFailed,
+
+  /// An admin turned AI off for the account; retrying can never help.
+  aiBlocked,
   generationFailed,
   cancelled,
 }

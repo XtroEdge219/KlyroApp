@@ -379,9 +379,39 @@ const SUBSCRIPTION_EVENTS = new Set([
   'customer.subscription.resumed',
 ]);
 
+/**
+ * A card payment was refunded (fully or partly). Access is not changed here: Stripe follows a refund that
+ * should end the plan with its own customer.subscription.* event. This only records it for the Revenue page.
+ */
+async function recordRefund(event, charge) {
+  const customer = idOf(charge?.customer);
+  if (!customer) return { handled: false, reason: 'ignored' };
+  const { rows } = await query('SELECT user_id FROM subscriptions WHERE stripe_customer_id = $1', [customer]);
+  const userId = rows[0]?.user_id ?? null;
+  // amount_refunded is the charge's running total; previous_attributes has the total before this refund, so the
+  // row stores only what this refund gave back and the Revenue page can add rows up.
+  const total = Number.isInteger(charge.amount_refunded) ? charge.amount_refunded : null;
+  const before = event.data?.previous_attributes?.amount_refunded;
+  const amount = total === null ? null : total - (Number.isInteger(before) ? before : 0);
+  await query(
+    `INSERT INTO subscription_events (user_id, source, event_key, type, subtype, original_transaction_id, amount_cents, currency)
+     VALUES ($1,'stripe_event',$2,'charge.refunded',$3,$4,$5,$6) ON CONFLICT (source, event_key) DO NOTHING`,
+    [
+      userId,
+      event.id,
+      charge.refunded ? 'FULL' : 'PARTIAL',
+      idOf(charge.invoice?.subscription) ?? null,
+      amount,
+      typeof charge.currency === 'string' ? charge.currency.slice(0, 8) : null,
+    ],
+  );
+  return { handled: Boolean(userId), reason: userId ? undefined : 'unknown_user', userId };
+}
+
 /** Applies one verified Stripe event. Unknown event types are acknowledged and ignored. */
 export async function handleStripeEvent(event) {
   const obj = event.data?.object;
+  if (event.type === 'charge.refunded') return recordRefund(event, obj);
   let subscription = null;
   if (SUBSCRIPTION_EVENTS.has(event.type)) subscription = obj?.id;
   else if (event.type === 'checkout.session.completed') subscription = idOf(obj?.subscription);

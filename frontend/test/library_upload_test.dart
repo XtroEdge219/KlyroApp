@@ -296,6 +296,28 @@ void main() {
       expect(find.text('Practice'), findsOneWidget);
     });
 
+    testWidgets('a picture added from files shows its preview, not an icon', (
+      tester,
+    ) async {
+      final h = await _pump(
+        tester,
+        files: [PickedQuizFile.memory('Cell diagram.jpg', _photo())],
+        texts: {'Cell diagram.jpg': _bio},
+      );
+      await tester.tap(find.text('Choose files'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add to library'));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
+
+      final doc = h.state.docs.first;
+      expect(doc.kind, DocKind.image);
+      expect(h.state.docPreview(doc), isNotNull);
+      expect(find.byKey(const ValueKey('preview')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('^Picture of')), findsOneWidget);
+      await _drain(tester);
+    });
+
     testWidgets('a title the user typed is not overwritten by later files', (
       tester,
     ) async {
@@ -483,6 +505,45 @@ void main() {
       expect(doc.kind, DocKind.image);
       expect(doc.content, contains('mitochondria'));
       expect(doc.content, contains('nucleus'));
+      await tester.pump(const Duration(seconds: 4));
+    });
+
+    testWidgets('with no subject guessed, Add shows where to pick one', (
+      tester,
+    ) async {
+      // Handwritten notes with no clear subject: the photo of the bug report.
+      const notes =
+          'Monday plan\n\nFinish the reading, call Sara about the trip and '
+          'buy a new notebook before the weekend.';
+      final h = await _pump(
+        tester,
+        shots: 1,
+        size: const Size(390, 844),
+        texts: const {'Scan page 1.jpg': notes},
+      );
+      await tester.tap(find.text('Scan'));
+      await tester.pump();
+      await tester.tap(find.text('Scan a page'));
+      await usePage(tester);
+      expect(find.text('Page 1'), findsOneWidget);
+      expect(find.text('Choose a subject below to add this.'), findsOneWidget);
+
+      // The button is not dead: it explains and scrolls to the subjects.
+      expect(_addButton(tester).onPressed, isNotNull);
+      await tester.tap(find.text('Add to library'));
+      await tester.pumpAndSettle();
+      expect(h.state.docs, isEmpty);
+      final error = find.text('Choose a subject so you can find this later.');
+      expect(error, findsOneWidget);
+      final viewport = tester.getRect(find.byType(Scrollable).first);
+      expect(viewport.contains(tester.getCenter(error)), isTrue);
+
+      await tester.tap(find.byType(AppChip).first);
+      await tester.pump();
+      expect(error, findsNothing);
+      await tester.tap(find.text('Add to library'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(h.state.docs, hasLength(1));
       await tester.pump(const Duration(seconds: 4));
     });
 

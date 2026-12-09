@@ -70,6 +70,7 @@ export const get = (path, query) => request('GET', path, { query });
 export const post = (path, body = {}) => request('POST', path, { body });
 export const del = (path, body) => request('DELETE', path, { body });
 export const put = (path, body = {}) => request('PUT', path, { body });
+export const patch = (path, body = {}) => request('PATCH', path, { body });
 
 /** GET that returns a file: resolves to { blob, name }. */
 export async function download(path, query) {

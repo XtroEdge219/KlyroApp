@@ -43,6 +43,52 @@ IconData docKindIcon(DocKind kind) => switch (kind) {
   DocKind.link => CupertinoIcons.link,
 };
 
+/// Leading tile of a library item: the picture itself for photos, scans and
+/// screenshots (once its preview is ready), else the kind's icon.
+class DocThumb extends StatelessWidget {
+  final LibraryDoc doc;
+  final double size;
+  const DocThumb({super.key, required this.doc, this.size = 44});
+
+  @override
+  Widget build(BuildContext context) {
+    final preview = AppScope.of(context).docPreview(doc);
+    final radius = BorderRadius.circular(size * 0.28);
+    return AnimatedSwitcher(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 200),
+      child: preview == null
+          ? AppIconBadge(
+              key: const ValueKey('icon'),
+              icon: docKindIcon(doc.kind),
+              size: size,
+            )
+          : Container(
+              key: const ValueKey('preview'),
+              width: size,
+              height: size,
+              foregroundDecoration: BoxDecoration(
+                borderRadius: radius,
+                border: Border.all(color: AppColors.glassEdge, width: 0.5),
+              ),
+              child: ClipRRect(
+                borderRadius: radius,
+                child: Semantics(
+                  image: true,
+                  label: 'Picture of ${doc.title}',
+                  child: Image.memory(
+                    preview,
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
+}
+
 String docKindLabel(DocKind kind) => switch (kind) {
   DocKind.pdf => 'PDF',
   DocKind.image => 'Scan',
@@ -648,7 +694,7 @@ class _ContinueCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              AppIconBadge(icon: docKindIcon(d.kind), size: 44),
+              DocThumb(doc: d),
               const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: Column(

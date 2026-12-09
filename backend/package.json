@@ -13,6 +13,9 @@
     "start": "next start --port 4000",
     "migrate": "node --env-file-if-exists=.env scripts/migrate.mjs",
     "admin:create": "node --env-file-if-exists=.env scripts/create-admin.mjs",
+    "admin:security": "node --env-file-if-exists=.env scripts/admin-security.mjs",
+    "pretest": "node --env-file-if-exists=.env scripts/test-db.mjs ensure",
+    "testdb:stop": "node --env-file-if-exists=.env scripts/test-db.mjs stop",
     "test": "node --env-file-if-exists=.env --import ./test/setup.mjs --test --test-concurrency=1",
     "verify:live": "node --env-file-if-exists=.env scripts/verify-live.mjs"
   },

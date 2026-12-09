@@ -14,6 +14,7 @@ import '../../core/widgets/greeting_builder.dart';
 import '../../core/widgets/ios_widgets.dart';
 import '../../models/models.dart';
 import '../shared/account_access_screens.dart';
+import '../shared/feedback_screen.dart';
 import '../shared/profile_photo.dart';
 import '../shared/subscription_screens.dart';
 import 'teacher_lesson_and_assessment.dart';
@@ -1694,6 +1695,7 @@ class TeacherProfileScreen extends StatelessWidget {
             ),
           ],
         ),
+        const FeedbackSection(),
         AppSection(
           header: 'About',
           children: [

@@ -1,6 +1,6 @@
 import { btn } from './components.js';
 import { h } from './dom.js';
-import { dropdownOpen } from './dropdown.js';
+import { closePopovers, dropdownOpen } from './dropdown.js';
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
@@ -49,6 +49,7 @@ export function openSheet({ label, wide = false }) {
     close(result = false) {
       if (done || api.busy) return;
       done = true;
+      closePopovers(); // a menu left open over the sheet must not outlive it
       document.removeEventListener('keydown', onKey, true);
       document.body.classList.remove('has-dialog');
       backdrop.classList.add('is-closing');

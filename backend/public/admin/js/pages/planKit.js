@@ -1,8 +1,8 @@
-import { post, put, del } from '../api.js';
+import { ApiError, post, put, del } from '../api.js';
 import { badge, confirmDialog, formDialog, toast } from '../components.js';
 import { h, icon } from '../dom.js';
 import { fmtNum, fmtUsd, plural } from '../format.js';
-import { activePaidPlans, invalidate, planLabel } from '../plansStore.js';
+import { activePaidPlans, invalidate, loadPlans, planLabel } from '../plansStore.js';
 
 // Pieces shared by the Plans list and the plan page: how a limit reads, the badges, and the
 // archive / reset / delete / trial actions with their confirmations.
@@ -164,8 +164,19 @@ export function planMenuItems(p, done) {
 
 // ───────── Free trial ─────────
 
-/** Edit what the free trial grants: how many days, and which plan (Free = no trial). Resolves true once saved. */
-export async function trialDialog(trial) {
+/**
+ * Edit what the free trial grants: how many days, and which plan (Free = no trial). Resolves true once saved.
+ * The form always starts from the server's current setting (never the page's copy, which can be hours old), and the
+ * save says what it started from so the server refuses it if someone changed the trial in between.
+ */
+export async function trialDialog() {
+  let trial;
+  try {
+    trial = (await loadPlans({ fresh: true })).trial;
+  } catch (e) {
+    toast(e instanceof ApiError ? e.message : 'Could not load the trial setting. Try again.', 'error');
+    return false;
+  }
   const plans = [{ id: 'free', name: `${planLabel('free')} (no trial)` }, ...activePaidPlans()];
   const ok = await formDialog({
     title: 'Free trial',
@@ -175,7 +186,7 @@ export async function trialDialog(trial) {
       { name: 'plan', label: 'Plan during the trial', type: 'select', value: trial.plan, required: true, options: plans.map((p) => ({ value: p.id, label: p.name })), hint: 'Pick Free to turn the trial off: new accounts stay on Free and trials already running end. Only plans on sale can be given as a trial.' },
     ],
     submitLabel: 'Save trial',
-    onSubmit: (v) => mutate(() => put('/trial-settings', { days: Number(v.days), plan: v.plan })),
+    onSubmit: (v) => mutate(() => put('/trial-settings', { days: Number(v.days), plan: v.plan, expect: { days: trial.days, plan: trial.plan } })),
   });
   if (ok) toast('Free trial updated');
   return ok;

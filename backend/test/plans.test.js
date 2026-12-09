@@ -5,7 +5,7 @@ import { after, before, describe, test } from 'node:test';
 import { createApp } from './helpers/app.mjs';
 import { resetLimits } from '../src/lib/ratelimit.js';
 import { pool } from '../src/lib/db.js';
-import { DEFAULT_CATALOG, PLANS, loadPlans, publicCatalog } from '../src/lib/plans.js';
+import { DEFAULT_CATALOG, PLANS, loadPlans, publicCatalog, trialOffered } from '../src/lib/plans.js';
 import { hashPassword } from '../src/lib/security.js';
 import { trialKey } from '../src/lib/subscriptions.js';
 
@@ -247,7 +247,14 @@ describe('plans: create, edit, archive, delete', () => {
   });
 
   test('the trial plan is protected, and trial settings are validated', async () => {
-    assert.equal((await call('PUT', '/trial-settings', { plan: 'free' })).status, 400);
+    // Free as the trial plan switches the trial off: nobody can start one, and Free gets no trial badge.
+    const off = await call('PUT', '/trial-settings', { plan: 'free' });
+    assert.equal(off.status, 200, JSON.stringify(off.data));
+    assert.equal(off.data.trial.plan, 'free');
+    assert.equal(trialOffered(), false);
+    assert.ok(!off.data.plans.some((p) => p.isTrialPlan), 'no plan is marked as the trial plan');
+    assert.equal((await call('PUT', '/trial-settings', { plan: 'pro' })).status, 200);
+    assert.equal(trialOffered(), true);
     assert.equal((await call('PUT', '/trial-settings', { plan: 'nope' })).status, 400);
     assert.equal((await call('PUT', '/trial-settings', { days: 0 })).status, 400);
     assert.equal((await call('PUT', '/trial-settings', { plan: planId })).status, 400, 'archived plans cannot be the trial');
@@ -262,6 +269,16 @@ describe('plans: create, edit, archive, delete', () => {
     const back = await call('PUT', '/trial-settings', { plan: 'pro', days: 7 });
     assert.equal(back.status, 200);
     assert.deepEqual(back.data.trial, { days: 7, plan: 'pro' });
+
+    // A form opened on an older setting is refused instead of writing that old setting back.
+    const stale = await call('PUT', '/trial-settings', { plan: 'free', days: 7, expect: { days: 3, plan: 'pro' } });
+    assert.equal(stale.status, 409);
+    assert.equal(stale.data.error.code, 'stale');
+    assert.equal(trialOffered(), true, 'the refused save changed nothing');
+    const fresh = await call('PUT', '/trial-settings', { plan: 'pro', days: 5, expect: { days: 7, plan: 'pro' } });
+    assert.equal(fresh.status, 200);
+    assert.deepEqual(fresh.data.trial, { days: 5, plan: 'pro' });
+    assert.equal((await call('PUT', '/trial-settings', { days: 7 })).status, 200);
   });
 
   test('product ids stay unique, and cannot change under paying subscribers', async () => {

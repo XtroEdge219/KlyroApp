@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'core/navigation/tab_scaffolds.dart';
 import 'core/services/api/api_client.dart';
 import 'core/services/api/auth_backend.dart';
+import 'core/services/api/error_copy.dart';
 import 'core/services/error_reporter.dart';
 import 'core/services/perf/render_budget.dart';
 import 'core/services/quiz/quiz_services.dart';
@@ -16,6 +17,7 @@ import 'core/state/app_state.dart';
 import 'core/theme/app_theme.dart';
 import 'core/widgets/glass.dart';
 import 'core/widgets/app_loader.dart';
+import 'core/widgets/ios_widgets.dart' show showAppAlert;
 import 'models/models.dart';
 import 'screens/onboarding/onboarding_screens.dart';
 import 'screens/shared/subscription_screens.dart';
@@ -282,12 +284,29 @@ class _RootGateState extends State<_RootGate> {
     );
   }
 
+  /// An admin suspended the account while it was signed in (or at launch):
+  /// the user lands on Welcome, and this says why, once.
+  void _announceSuspension(AppState state) {
+    final notice = state.accountNotice;
+    if (notice == null) return;
+    state.clearAccountNotice();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      showAppAlert(
+        context,
+        title: ErrorCopy.accountSuspendedTitle,
+        message: notice,
+      );
+    });
+  }
+
   Widget _app(AppState state) {
     final user = state.user;
     if (user == null && state.restoring) {
       return const AppLoadingScreen();
     }
     if (user == null) {
+      _announceSuspension(state);
       // The splash already played at launch; after sign-out go straight to
       // the welcome page.
       return OnboardingFlow(

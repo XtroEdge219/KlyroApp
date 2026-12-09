@@ -1,6 +1,6 @@
 import { ApiError } from './api.js';
 import { h, icon, clear } from './dom.js';
-import { dropdown, dropdownOpen } from './dropdown.js';
+import { closePopovers, dropdown, dropdownOpen } from './dropdown.js';
 import { fmtNum, initials } from './format.js';
 
 // ───────── Buttons, badges, small pieces ─────────
@@ -265,6 +265,7 @@ export function formDialog({ title, description, fields = [], submitLabel = 'Con
 
     function close(result) {
       if (busy) return;
+      closePopovers(); // a menu left open over the form must not outlive it
       document.removeEventListener('keydown', onKey, true);
       backdrop.remove();
       document.body.classList.remove('has-dialog');

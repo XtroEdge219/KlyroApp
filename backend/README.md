@@ -214,7 +214,7 @@ is stored in `original_transaction_id`, plus `stripe_customer_id`). Code: `src/l
 
 Stripe dashboard setup: (1) Developers → Webhooks → add endpoint `https://<host>/api/stripe/webhook` with events
 `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`,
-`invoice.paid`, `invoice.payment_failed`; copy its signing secret. (2) Settings → Billing → Customer portal: save the configuration once
+`invoice.paid`, `invoice.payment_failed`, `charge.refunded` (feeds the admin Revenue page's refunds); copy its signing secret. (2) Settings → Billing → Customer portal: save the configuration once
 (and allow payment-method updates and invoice history). Local testing: `stripe listen --forward-to localhost:4000/api/stripe/webhook`.
 Tests (`test/stripe.test.js`) use an in-memory Stripe with real webhook signatures; nothing there proves Stripe's own behaviour, so run a
 test-mode purchase (card `4242 4242 4242 4242`) before going live.
@@ -230,8 +230,8 @@ npm run admin:create -- --email you@example.com --name "Your Name"   # prompts f
 npm run dev                                         # open http://localhost:4000/admin
 ```
 
-`npm run admin:create -- --email … --disable` turns an admin off. Admins are created only from the command line; there is no sign-up.
-Set `ADMIN_PANEL=false` to remove `/admin` and `/api/admin` entirely (for example on a public replica).
+`npm run admin:create -- --email … --disable` turns an admin off. The first admin comes from the command line; after that admins can
+add others on **Admins & security**. There is no sign-up. Set `ADMIN_PANEL=false` to remove `/admin` and `/api/admin` entirely (for example on a public replica).
 
 **What it can do**
 - **Overview**: totals, new accounts and AI usage per day, plan split, accounts needing attention, recent admin activity.
@@ -263,8 +263,46 @@ Set `ADMIN_PANEL=false` to remove `/admin` and `/api/admin` entirely (for exampl
   renewal, ends within 7/30 days; `GET /subscriptions?state=&plan=&source=&renewal=&ends=&q=&page=`) and a Change plan button per row
   (`POST /users/:id/subscription/set` `{plan, days? | forever?, note?}`). Someone paying through the App Store gets 409 `has_subscription`:
   Apple owns that plan. Plan limits themselves live in `src/lib/plans.json`, not in the panel. Billing stays in the App Store.
-- **Announcements**: in-app notification to everyone, a role, a plan group or one person (verified, non-suspended accounts only). Shows the reach before sending.
+- **Announcements**: in-app notification to everyone, a role, a plan group or one person (verified, non-suspended accounts only). Shows the reach
+  (`POST /announcements/preview {audience, userId?}` → `{recipients}`) and a phone-style preview before sending. Send now, or schedule with
+  `scheduledAt` (must be in the future, 400 otherwise); scheduled items are listed first (`GET /announcements?status=scheduled|sent|cancelled`) and
+  `DELETE /announcements/:id` cancels one (409 `not_scheduled` once sent or cancelled). The audience is counted when it is actually sent.
+- **Feedback**: messages people send from the app (`POST /api/feedback {category: bug|idea|question|other, message (5–2000), appVersion?, platform?}`,
+  10 per account per day). Inbox `GET /feedback?status=new|read|resolved&category=&q=&page=` with counts; opening a message marks it read;
+  `PATCH /feedback/:id {status}`; `POST /feedback/:id/reply {message}` puts "Reply to your feedback" in the person's in-app notifications and resolves it.
+  Messages survive account deletion (shown as "Account deleted", no reply possible).
+- **Revenue** (`GET /revenue?days=30|90|365`): paying now, MRR at list price (yearly ÷ 12), new paying customers, churn estimate, a daily chart
+  (new paying / cancelled renewal / access ended / refunds), trial → paid conversion, refunds, paying by plan and recent changes. Built from App
+  Store notifications and Stripe events; admin grants are left out.
+- **Admins & security**: your own two-step sign-in, panel rules, and the admin list (status, two-step, last sign-in + IP, who added them).
+  `GET/POST /admins`, `PATCH /admins/:id {name?, disabled?}`, `DELETE /admins/:id`, `POST /admins/:id/reset-password` (temporary password shown
+  once; the admin must change it at next sign-in), `/reset-2fa`, `/unlock`. Nobody can disable or remove themselves, and the last active admin stays.
+- **Maintenance**: AI-usage retention (`GET/PUT /maintenance {aiUsageDays}`, 35–3650 days or 0 = keep forever; default `AI_USAGE_RETENTION_DAYS`,
+  else 180), background-job status, "Run jobs now" (`POST /maintenance/run`) and **Delete test accounts** (`POST /maintenance/test-accounts {confirm:'DELETE'}`:
+  every user and admin with an `@studybuddy.test` email, except the admin doing it).
 - **Audit log**: every change an admin makes, with who, whom, details and IP.
+
+**Two-step sign-in (TOTP)**: RFC 6238 codes (SHA-1, 6 digits, 30 s, ±1 step, a code can't be reused) from any authenticator app, issuer
+"StudyBuddy Admin". Setup: `POST /auth/2fa/setup` → secret + `otpauth://` URL (the panel draws the QR itself), `POST /auth/2fa/enable {code}` →
+10 one-time recovery codes (stored hashed, shown once). `GET /auth/2fa` status; `POST /auth/2fa/recovery-codes` (new set) and `POST /auth/2fa/disable` both take
+`{password, code}` (disable is refused while 2FA is required for everyone). With 2FA on, `POST /auth/login` returns `{twoFactor: true, ticket}` (5 min) and
+`POST /auth/login/verify {ticket, code}` takes the 6 digits or a recovery code. The secret is encrypted like the AI key (`SETTINGS_ENCRYPTION_KEY`).
+
+**Panel rules** (`GET/PUT /security`, stored in `app_settings` key `admin_security`, cached 10 s): *Require two-step sign-in* (admins
+without it can only reach the setup screen; you must have it on yourself first) and an **IP allowlist** (addresses or CIDR ranges, max 50;
+empty = any network). A list that would shut out your current address is refused (409). `ADMIN_IP_ALLOWLIST` in the environment adds
+ranges the panel can't remove. Locked out? On a machine with database access:
+
+```bash
+npm run admin:security -- --clear-allowlist                # empty the panel's IP allowlist
+npm run admin:security -- --no-require-2fa                 # stop requiring two-step sign-in
+npm run admin:security -- --reset-2fa --email you@x.com    # lost phone: turn off one admin's 2FA
+npm run admin:security -- --unlock --email you@x.com       # clear the wrong-password lock
+```
+
+**Background jobs**: sending due scheduled announcements and deleting AI-usage rows past the retention. Vercel Cron calls
+`GET /api/cron/maintenance` (`vercel.json`, with `Authorization: Bearer $CRON_SECRET`); the Hobby plan allows one run a day, so the API
+also runs due jobs after normal requests, at most once a minute. Set `CRON_SECRET` on Vercel, otherwise the cron call is refused.
 
 **Security model**
 - Admins live in their own `admins` table, never mixed with app accounts. The token is `{typ:'admin', tv}` (HS256, 8 h), and
@@ -273,10 +311,17 @@ Set `ADMIN_PANEL=false` to remove `/admin` and `/api/admin` entirely (for exampl
 - Login is rate limited (20 per 15 min) and 5 failed attempts lock that admin for 15 minutes.
 - The browser keeps the token in `sessionStorage` (cleared when the tab closes). All data is rendered with `textContent`; the CSP stays strict.
 - An admin-granted plan is stored with `environment='admin'`, `auto_renew=false`.
-- Not built yet: 2FA, an IP allowlist, managing admins from the UI, a retention policy for chat rows in `ai_usage_events`.
+- Optional two-step sign-in per admin, a panel-wide "require it" switch and an IP allowlist (see above). A new admin gets a temporary
+  password and must choose their own at first sign-in.
 
-Tests: `npm test` includes `test/admin.test.js`. Tests preload `test/setup.mjs` (blanks `SMTP_HOST` so no real mail is sent); to run one
-file use `node --env-file=.env --import ./test/setup.mjs --test test/<file>`. The admin tests briefly write a test provider into `app_settings` and restore it.
+Tests: `npm test` includes `test/admin.test.js` and `test/admin-security.test.js` (2FA, admins, allowlist, feedback, revenue, scheduling,
+retention, cron, test-account cleanup). Tests preload `test/setup.mjs` (blanks `SMTP_HOST` so no real mail is sent); to run one
+file use `node --env-file-if-exists=.env --import ./test/setup.mjs --test test/<file>`. The admin tests briefly write a test provider into `app_settings` and restore it.
+
+**Test database**: tests create and delete `…@studybuddy.test` accounts, so they never run against the live database. `npm test` first runs
+`scripts/test-db.mjs ensure`, which uses `TEST_DATABASE_URL` (and, for a local cluster, `TEST_PG_DATA` = data folder; `PG_BIN` = PostgreSQL
+programs): it creates the cluster on first use (initdb, localhost only), starts it on the URL's port, creates the database and loads
+`db/schema.sql`. `npm run testdb:stop` stops it. `test/setup.mjs` refuses a non-localhost `DATABASE_URL` unless `ALLOW_SHARED_TEST_DB=1`.
 
 ## Running the app against it
 
@@ -289,7 +334,8 @@ flutter run --dart-define=API_BASE_URL=https://api.example.com
 
 1. Import the GitHub repository in Vercel, set **Root Directory** to `backend` (framework preset: Next.js; `vercel.json` is already there).
 2. Add the environment variables from `.env.example` for **Production** (at least `DATABASE_URL`, `JWT_SECRET`, `CORS_ORIGINS`, SMTP_*, `AI_API_KEY`; `GOOGLE_CLIENT_IDS`, `APPLE_*`, `STRIPE_*`, `SETTINGS_ENCRYPTION_KEY`, `LEGAL_*` as you use them). Never commit `.env`.
-3. Run `npm run migrate` once against the production database (it is idempotent; this release adds the `rate_limits` table) and create an admin with `npm run admin:create`.
+3. Run `npm run migrate` once against the production database (it is idempotent; recent releases added `rate_limits`, the admin 2FA columns,
+   `feedback`, announcement scheduling columns, `maintenance_runs` and refund amounts on `subscription_events`) and create an admin with `npm run admin:create`. Set `CRON_SECRET` for the daily housekeeping cron.
 4. Point the Apple notification URL and the Stripe webhook at `https://<host>/api/apple/notifications` and `https://<host>/api/stripe/webhook`.
 5. Check it: `npm run verify:live -- --url https://<host>` or open `/health`.
 

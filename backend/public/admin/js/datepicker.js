@@ -30,7 +30,7 @@ export function today() {
 }
 
 /** Moves a day by whole days. */
-function addDays(s, n) {
+export function addDays(s, n) {
   const d = utc(s);
   d.setUTCDate(d.getUTCDate() + n);
   return iso(d);
@@ -251,7 +251,7 @@ export function datePicker({ id, value = '', min = '', max = '', onChange, ariaL
 
   function open() {
     if (pop || trigger.disabled) return;
-    claimPopover(close);
+    claimPopover(close, () => trigger.isConnected);
     cursor = clamp(current || today());
     viewYear = parts(cursor).y;
     viewMonth = parts(cursor).m;

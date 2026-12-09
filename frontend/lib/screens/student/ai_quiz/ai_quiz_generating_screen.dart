@@ -244,6 +244,7 @@ class _AiQuizGeneratingScreenState extends State<AiQuizGeneratingScreen> {
     if (e == null || _offlineAttempt) return false;
     if (widget.job.hasImages) return false;
     return e.kind == QuizErrorKind.aiFailed ||
+        e.kind == QuizErrorKind.aiBlocked ||
         e.kind == QuizErrorKind.aiNotConfigured ||
         e.kind == QuizErrorKind.generationFailed;
   }
@@ -368,6 +369,10 @@ class _AiQuizGeneratingScreenState extends State<AiQuizGeneratingScreen> {
       QuizErrorKind.aiNotConfigured => (
         CupertinoIcons.sparkles,
         'AI is not set up',
+      ),
+      QuizErrorKind.aiBlocked => (
+        CupertinoIcons.nosign,
+        'AI is turned off',
       ),
       _ => (
         CupertinoIcons.exclamationmark_triangle_fill,

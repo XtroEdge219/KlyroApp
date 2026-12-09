@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 import '../api/api_client.dart';
+import '../api/error_copy.dart';
 import 'ai_settings.dart';
 
 enum AiErrorKind {
@@ -16,12 +17,18 @@ enum AiErrorKind {
   server,
   badResponse,
   rejected,
+
+  /// An admin turned AI off for this account (`403 ai_blocked`).
+  blocked,
 }
 
 class AiException implements Exception {
   final AiErrorKind kind;
   final String message;
   const AiException(this.kind, this.message);
+
+  /// AI is switched off for this account: retrying can never help.
+  bool get isBlocked => kind == AiErrorKind.blocked;
 
   bool get retryable =>
       kind == AiErrorKind.rateLimit ||
@@ -322,6 +329,9 @@ class AiClient {
 
   static AiException _mapServerError(ApiException e) {
     if (e.network) return AiException(AiErrorKind.network, e.message);
+    if (e.isAiBlocked) {
+      return const AiException(AiErrorKind.blocked, ErrorCopy.aiBlockedMessage);
+    }
     return switch (e.status) {
       401 => const AiException(AiErrorKind.auth, 'Sign in again to use AI.'),
       429 => AiException(AiErrorKind.rateLimit, e.message),

@@ -61,7 +61,11 @@ class AiSolver {
       'Arithmetic | Other", "steps": [{"explanation": "one short sentence", '
       '"expression": "the working for that step"}], "answer": "the final '
       'answer, short"}. Use at most $maxSteps steps. Write maths as plain '
-      'readable text (x², √, ½, π, ×, ÷) and never use LaTeX or markdown. If '
+      'readable text (x², √, ½, π, ×, ÷) and never use LaTeX or markdown. '
+      'The input comes from a calculator keypad: sin⁻¹ is inverse sine, log '
+      'is base 10, ln is natural log, root(n, x) is the nth root, abs() is '
+      'absolute value, nCr(n, r) and nPr(n, r) are combinations and '
+      'permutations, and angles are in degrees unless "rad" or π is used. If '
       'the problem is ambiguous or not a solvable problem, reply with '
       '{"error": "one sentence saying what is missing"}.';
 

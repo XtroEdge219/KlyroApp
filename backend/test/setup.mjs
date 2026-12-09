@@ -19,7 +19,14 @@ if (dbHost && !['localhost', '127.0.0.1', '::1'].includes(dbHost) && !process.en
 }
 
 process.env.SMTP_HOST = '';
+// AI tests stub the provider by URL and expect a chat-completions provider; the real one in .env must never be called.
+process.env.AI_BASE_URL = 'https://ai-provider.test/v1';
+process.env.AI_API_KEY = '';
+process.env.AI_MODEL = 'test-model';
 process.env.AUTH_RATE_LIMIT = '100000';
+// Background jobs (scheduled announcements, retention) would race the tests; tests call them directly.
+process.env.MAINTENANCE_AUTO = 'false';
+process.env.ADMIN_IP_ALLOWLIST = '';
 process.env.NODE_ENV ??= 'test';
 
 register('./alias-hooks.mjs', import.meta.url);

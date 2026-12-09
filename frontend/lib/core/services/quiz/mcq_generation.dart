@@ -327,9 +327,11 @@ $material
       );
     } on AiException catch (e) {
       throw QuizException(
-        e.kind == AiErrorKind.notConfigured
-            ? QuizErrorKind.aiNotConfigured
-            : QuizErrorKind.aiFailed,
+        switch (e.kind) {
+          AiErrorKind.notConfigured => QuizErrorKind.aiNotConfigured,
+          AiErrorKind.blocked => QuizErrorKind.aiBlocked,
+          _ => QuizErrorKind.aiFailed,
+        },
         e.message,
         retryable: e.retryable,
       );

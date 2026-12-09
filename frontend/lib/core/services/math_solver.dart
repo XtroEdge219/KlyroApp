@@ -3,6 +3,8 @@ import 'dart:math' as math;
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'solver/scientific_calc.dart';
+
 /// A tiny offline maths solver used by the "Solver" tab. It really solves the
 /// supported problem types (linear and quadratic equations, polynomial
 /// derivatives and integrals, circles, Pythagoras, basic kinematics,
@@ -67,9 +69,16 @@ class SolveResult {
        message = '',
        suggestions = const [];
 
+  /// The default [message]: the built-in solver did not recognise the
+  /// problem (as opposed to working it out and finding it undefined).
+  static const notUnderstood = "I can't solve that yet.";
+
+  /// Not recognised at all, so the AI is the next thing to try.
+  bool get notRecognised => !solved && message == notUnderstood;
+
   const SolveResult.unsupported(
     this.problem, {
-    this.message = "I can't solve that yet.",
+    this.message = notUnderstood,
   }) : solved = false,
        title = 'Not supported yet',
        topic = '',
@@ -555,6 +564,7 @@ class MathSolver {
     '2x + 6 = 14',
     'x² − 5x + 6 = 0',
     'Derivative of x³',
+    'sin(30°) + log(100)',
     'Area of circle r = 3',
     'v = u + at, u = 2, a = 3, t = 4',
   ];
@@ -634,6 +644,7 @@ class MathSolver {
         _circle,
         _pythagoras,
         _kinematics,
+        _scientific,
         _generic,
       ];
       for (final h in handlers) {
@@ -1385,6 +1396,76 @@ class MathSolver {
   }
 
   // ── equations / expressions ──
+
+  /// Calculator expressions with functions (sin, log, ln, √, n!, nCr…),
+  /// worked out offline. Anything with an unknown or an equation is left for
+  /// the other handlers (and then the AI).
+  static SolveResult? _scientific(String raw, String n) {
+    final t = raw
+        .trim()
+        .replaceFirst(
+          RegExp(
+            r'^(please\s+)?(evaluate|calculate|compute|find|work out|what is|what\x27s)\s*:?\s*',
+            caseSensitive: false,
+          ),
+          '',
+        )
+        .replaceFirst(RegExp(r'[\s=?]+$'), '');
+    if (t.isEmpty || t.contains('=') || !ScientificCalc.looksScientific(t)) {
+      return null;
+    }
+    final CalcResult r;
+    try {
+      r = ScientificCalc.evaluate(t);
+    } on CalcNotUnderstood {
+      return null;
+    } on CalcMathError catch (e) {
+      throw _SolveError(e.message);
+    }
+    final rounded = double.parse(r.value.toStringAsFixed(6));
+    final approx = (rounded - r.value).abs() > 1e-9;
+    final answer = '${approx ? '≈ ' : ''}${_fmt(r.value, digits: 6)}';
+    final unit = r.degrees && r.radians
+        ? ' (angles in degrees, or radians where π is used)'
+        : r.degrees
+        ? ' (angles in degrees)'
+        : r.radians
+        ? ' (angles in radians)'
+        : '';
+    final steps = <SolveStep>[SolveStep('Write the expression.', t)];
+    if (r.calls.isNotEmpty) {
+      steps.add(
+        SolveStep(
+          '${r.calls.length == 1 ? 'Work out the function' : 'Work out each function first'}$unit.',
+          [
+            for (final c in r.calls.take(8))
+              '${c.text} ${(double.parse(c.value.toStringAsFixed(6)) - c.value).abs() > 1e-9 ? '≈' : '='} ${_fmt(c.value, digits: 6)}${c.degreesOut ? '°' : ''}',
+          ].join('\n'),
+        ),
+      );
+    }
+    steps.add(
+      SolveStep(
+        r.calls.isEmpty
+            ? 'Evaluate, using the order of operations.'
+            : 'Finish the arithmetic: brackets, powers, × and ÷, then + and −.',
+        '${approx ? '≈' : '='} ${_fmt(r.value, digits: 6)}',
+      ),
+    );
+    return SolveResult(
+      problem: raw,
+      title: 'Scientific calculation',
+      topic: r.trig
+          ? 'Trigonometry'
+          : r.logs
+          ? 'Logarithms'
+          : 'Arithmetic',
+      practiceTopic: 'Algebra',
+      steps: steps,
+      answer: answer,
+      values: [r.value],
+    );
+  }
 
   static SolveResult? _generic(String raw, String n) {
     var t = n;

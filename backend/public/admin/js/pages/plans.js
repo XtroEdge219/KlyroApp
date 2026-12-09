@@ -2,7 +2,7 @@ import { asyncRegion, btn, card, dataTable, emptyState, pageHeader, statCard } f
 import { h, icon } from '../dom.js';
 import { fmtNum, fmtUsd, plural } from '../format.js';
 import { actionMenu } from '../menu.js';
-import { loadPlans } from '../plansStore.js';
+import { loadPlans, plansNow } from '../plansStore.js';
 import { openPlanForm } from './planForm.js';
 import { callout, LIMIT_GROUPS, limitCell, monthlyText, NOT_IN_APP_HELP, planBadges, planMenuItems, trialDialog, yearlyText } from './planKit.js';
 
@@ -128,7 +128,19 @@ export default function plansPage() {
                 h('span', null, trialUsers ? `${plural(trialUsers, 'person is', 'people are')} on a trial right now. New accounts start one automatically.` : 'Nobody is on a trial right now. New accounts start one automatically.'),
               ],
         ),
-        btn('Edit trial', { icon: 'pencil', onclick: () => trialDialog(d.trial).then((ok) => ok && refresh()) }),
+        btn('Edit trial', {
+          icon: 'pencil',
+          onclick: async (e) => {
+            const b = e.currentTarget;
+            if (b.disabled) return;
+            b.disabled = true; // the form fetches the current setting first; a second click must not open two
+            const before = `${d.trial.days}/${d.trial.plan}`;
+            const ok = await trialDialog();
+            b.disabled = false;
+            const now = plansNow()?.trial;
+            if (ok || (now && `${now.days}/${now.plan}` !== before)) refresh(); // saved, or this page was showing an old setting
+          },
+        }),
       ),
       card({ className: 'card-flush plans-card', title: 'All plans', subtitle: `${plural(plans.length, 'plan')}, in plan order` }, table),
       callout('info', h('span', null, h('strong', null, 'Live in the app. '), NOT_IN_APP_HELP, ' The app re-reads the catalogue whenever the plans screen opens or the app comes back to the foreground.')),
@@ -155,6 +167,16 @@ export default function plansPage() {
     }),
     region,
   );
-  el.destroy = () => region.dispose();
+  // Coming back to a tab that sat in the background re-reads the catalogue, so the page never shows (and edits) an old copy.
+  let hiddenAt = 0;
+  const onVisibility = () => {
+    if (document.hidden) hiddenAt = Date.now();
+    else if (hiddenAt && Date.now() - hiddenAt > 30_000 && !document.body.classList.contains('has-dialog')) refresh();
+  };
+  document.addEventListener('visibilitychange', onVisibility);
+  el.destroy = () => {
+    document.removeEventListener('visibilitychange', onVisibility);
+    region.dispose();
+  };
   return el;
 }

@@ -1,7 +1,7 @@
 import { post, setToken } from '../api.js';
 import { h, icon, svg } from '../dom.js';
 
-/** Sign-in screen. Calls [onSignedIn(admin)] on success. */
+/** Sign-in screen. Calls [onSignedIn(admin, session)] on success; asks for the authenticator code when the account uses two-step sign-in. */
 export default function loginPage({ onSignedIn, notice }) {
   const error = h('p', { class: 'form-error', role: 'alert', hidden: true });
   const email = h('input', { id: 'login-email', class: 'input', type: 'email', name: 'email', autocomplete: 'username', required: true, autofocus: true, spellcheck: 'false' });
@@ -35,6 +35,15 @@ export default function loginPage({ onSignedIn, notice }) {
   });
   paintTheme();
 
+  const SUB = 'Sign in with your admin account. Accounts are created by the server owner.';
+  const headTitle = h('h1', null, 'Welcome back');
+  const headSub = h('p', { class: 'page-sub' }, SUB);
+  const head = h('div', { class: 'login-head' }, headTitle, headSub);
+  const setHead = (title, sub) => {
+    headTitle.textContent = title;
+    headSub.textContent = sub;
+  };
+
   const point = (iconName, label, text) => h('li', null, h('span', { class: 'login-point-icon' }, icon(iconName, 18)), h('span', { class: 'login-point-body' }, h('span', { class: 'login-point-label' }, label), h('span', { class: 'login-point-text' }, text)));
 
   // Decorative contour lines: concentric ellipses, drawn once and faded out by CSS.
@@ -55,8 +64,12 @@ export default function loginPage({ onSignedIn, notice }) {
         submit.prepend(h('span', { class: 'spinner spinner-sm', 'aria-hidden': 'true' }));
         try {
           const r = await post('/auth/login', { email: email.value, password: password.value });
+          if (r.twoFactor) {
+            askCode(r.ticket);
+            return;
+          }
           setToken(r.token);
-          onSignedIn(r.admin);
+          onSignedIn(r.admin, r);
         } catch (err) {
           error.textContent = err.message;
           error.hidden = false;
@@ -74,6 +87,82 @@ export default function loginPage({ onSignedIn, notice }) {
     error,
     submit,
   );
+
+  // Step 2: the 6-digit code from the authenticator app, or a one-time recovery code.
+  function askCode(ticket) {
+    let recovery = false;
+    const codeError = h('p', { class: 'form-error', role: 'alert', hidden: true });
+    const code = h('input', { id: 'login-code', class: 'input input-code', name: 'code', required: true, spellcheck: 'false' });
+    const codeLabel = h('label', { for: 'login-code' });
+    const codeHint = h('p', { class: 'hint' });
+    const verify = h('button', { class: 'btn btn-primary btn-block', type: 'submit' }, h('span', null, 'Verify'), icon('arrowRight', 16));
+    const toggle = h('button', { class: 'link-btn', type: 'button' });
+    const paintMode = () => {
+      code.value = '';
+      codeError.hidden = true;
+      code.maxLength = recovery ? 11 : 7;
+      code.inputMode = recovery ? 'text' : 'numeric';
+      code.autocomplete = recovery ? 'off' : 'one-time-code';
+      code.classList.toggle('input-code-recovery', recovery);
+      codeLabel.textContent = recovery ? 'Recovery code' : 'Authentication code';
+      codeHint.textContent = recovery
+        ? 'Enter one of the recovery codes you saved when you turned on two-step sign-in, like k7m2p-x9q4r. Each one works once.'
+        : 'Open your authenticator app and enter the 6-digit code for StudyBuddy Admin.';
+      toggle.textContent = recovery ? 'Use the code from my app instead' : 'Lost your phone? Use a recovery code';
+      code.focus();
+    };
+    toggle.addEventListener('click', () => {
+      recovery = !recovery;
+      paintMode();
+    });
+    const backToPassword = (message) => {
+      codeForm.replaceWith(form);
+      setHead('Welcome back', SUB);
+      error.textContent = message ?? '';
+      error.hidden = !message;
+      password.value = '';
+      password.focus();
+    };
+    const back = h('button', { class: 'link-btn', type: 'button', onclick: () => backToPassword() }, 'Back');
+    const codeForm = h(
+      'form',
+      {
+        class: 'stack',
+        onsubmit: async (e) => {
+          e.preventDefault();
+          if (verify.disabled) return;
+          codeError.hidden = true;
+          verify.disabled = true;
+          verify.prepend(h('span', { class: 'spinner spinner-sm', 'aria-hidden': 'true' }));
+          try {
+            const r = await post('/auth/login/verify', { ticket, code: code.value });
+            setToken(r.token);
+            onSignedIn(r.admin, r);
+          } catch (err) {
+            if (err.code === 'ticket_expired') return backToPassword(err.message);
+            codeError.textContent = err.message;
+            codeError.hidden = false;
+            code.value = '';
+            code.focus();
+          } finally {
+            verify.disabled = false;
+            verify.querySelector('.spinner')?.remove();
+          }
+        },
+      },
+      h('div', { class: 'field' }, codeLabel, h('div', { class: 'input-lead' }, icon('key', 16), code), codeHint),
+      codeError,
+      verify,
+      h('div', { class: 'login-links' }, back, toggle),
+    );
+    // Six digits typed or pasted: verify straight away.
+    code.addEventListener('input', () => {
+      if (!recovery && /^\d{6}$/.test(code.value.replace(/\s/g, ''))) codeForm.requestSubmit();
+    });
+    form.replaceWith(codeForm);
+    setHead('Two-step sign-in', `Signing in as ${email.value.trim()}.`);
+    paintMode();
+  }
 
   return h(
     'main',
@@ -108,7 +197,7 @@ export default function loginPage({ onSignedIn, notice }) {
         { class: 'login-card' },
         h('div', { class: 'brand login-brand-sm' }, h('img', { class: 'brand-mark', src: '/admin/logo.png', alt: '', width: '32', height: '32' }), h('span', null, 'StudyBuddy Admin')),
         h('span', { class: 'login-badge' }, icon('shield', 22)),
-        h('div', { class: 'login-head' }, h('h1', null, 'Welcome back'), h('p', { class: 'page-sub' }, 'Sign in with your admin account. Accounts are created by the server owner.')),
+        head,
         form,
         h('p', { class: 'login-note' }, icon('log', 14), 'Every change you make is recorded in the audit log.'),
       ),

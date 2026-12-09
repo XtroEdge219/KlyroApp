@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'error_copy.dart';
+
 /// A failed API call, with a message that is safe to show the user.
 class ApiException implements Exception {
   final int? status;
@@ -26,6 +28,13 @@ class ApiException implements Exception {
     this.network = false,
     this.body = const {},
   });
+
+  /// An admin suspended this account (`403 account_suspended`).
+  bool get isAccountSuspended =>
+      status == 403 && code == ErrorCopy.accountSuspendedCode;
+
+  /// An admin turned AI off for this account (`403 ai_blocked`).
+  bool get isAiBlocked => status == 403 && code == ErrorCopy.aiBlockedCode;
 
   /// One-time code the server returns only in local development.
   String? get devCode => body['devCode'] as String?;
@@ -119,6 +128,15 @@ class ApiClient {
 
   /// Called when the refresh token is rejected and the user must sign in again.
   VoidCallback? onSessionExpired;
+
+  /// Called (instead of [onSessionExpired]) when the server answers
+  /// `account_suspended` to a signed-in session, which is ended locally.
+  VoidCallback? onAccountSuspended;
+
+  void _sessionEnded(ApiException e) {
+    final suspended = e.isAccountSuspended ? onAccountSuspended : null;
+    (suspended ?? onSessionExpired)?.call();
+  }
 
   bool get hasSession => _refresh != null;
 
@@ -270,12 +288,21 @@ class ApiClient {
     }
     final error = decoded['error'];
     final err = error is Map ? error : const {};
-    throw ApiException(
-      (err['message'] as String?) ?? 'Request failed (${response.statusCode}).',
+    final code = err['code'] as String?;
+    final failure = ApiException(
+      (response.statusCode == 403 ? ErrorCopy.forCode(code) : null) ??
+          (err['message'] as String?) ??
+          'Request failed (${response.statusCode}).',
       status: response.statusCode,
-      code: err['code'] as String?,
+      code: code,
       body: decoded,
     );
+    // A suspended account cannot keep a session: sign out locally.
+    if (failure.isAccountSuspended && auth && _refresh != null) {
+      await clearSession();
+      _sessionEnded(failure);
+    }
+    throw failure;
   }
 
   Map<String, Object?> _decode(http.Response r) {
@@ -309,9 +336,10 @@ class ApiClient {
       return true;
     } on ApiException catch (e) {
       // Offline is not a reason to sign the user out; a rejected token is.
-      if (!e.network && (e.status == 401 || e.status == 400)) {
+      if (!e.network &&
+          (e.status == 401 || e.status == 400 || e.isAccountSuspended)) {
         await clearSession();
-        onSessionExpired?.call();
+        _sessionEnded(e);
       }
       return false;
     }

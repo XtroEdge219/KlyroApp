@@ -42,6 +42,8 @@ class AutoPracticeQuiz {
     final text = doc.content.trim();
     final count = questionCount.clamp(1, subscription.limits.maxQuestionsPerQuiz);
     String? notice;
+    // AI is switched off for the account: asking again can never help.
+    var aiBlocked = false;
 
     Future<QuizBuild> run({required bool offline}) => services
         .buildPipeline(offline: offline)
@@ -83,6 +85,7 @@ class AutoPracticeQuiz {
               : e.message;
         } on QuizException catch (e) {
           notice = e.message;
+          aiBlocked = e.kind == QuizErrorKind.aiBlocked;
         } catch (_) {
           notice = 'AI questions could not be written right now.';
         }
@@ -131,7 +134,7 @@ class AutoPracticeQuiz {
           ? 'There isn’t enough text in this material to write questions '
                 'from. Add notes with a few full sentences and try again.'
           : (notice ?? 'Questions could not be written from this material.'),
-      retryable: text.length >= QuizPipeline.minChars,
+      retryable: text.length >= QuizPipeline.minChars && !aiBlocked,
     );
   }
 }

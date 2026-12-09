@@ -239,9 +239,11 @@ class GlassTabItem {
   const GlassTabItem(this.label, this.icon, this.activeIcon);
 }
 
-/// Floating, pill-shaped glass tab bar (iOS 26 style). The selected item sits
-/// in an emerald-tinted capsule.
-class GlassTabBar extends StatelessWidget {
+/// Floating, pill-shaped glass tab bar (iOS 26 style). Only the selected tab
+/// shows its name: it opens into an emerald-tinted capsule (icon + label) while
+/// the others shrink to their icons. Every tab keeps its name for VoiceOver,
+/// and each one has the key `ValueKey('tab:<label>')`.
+class GlassTabBar extends StatefulWidget {
   final List<GlassTabItem> items;
   final int currentIndex;
   final ValueChanged<int> onTap;
@@ -260,31 +262,82 @@ class GlassTabBar extends StatelessWidget {
   });
 
   @override
+  State<GlassTabBar> createState() => _GlassTabBarState();
+}
+
+class _GlassTabBarState extends State<GlassTabBar>
+    with SingleTickerProviderStateMixin {
+  // Width shares: a closed tab gets 100, the open one 100 + _extra.
+  static const int _closed = 100;
+  static const int _extra = 180; // "Practice" still fits on a 320 pt phone
+
+  late final AnimationController _move = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 300),
+    value: 1,
+  );
+
+  /// The tab that was open before the last change (closes as [_move] runs).
+  late int _from = widget.currentIndex;
+
+  @override
+  void didUpdateWidget(GlassTabBar old) {
+    super.didUpdateWidget(old);
+    if (old.currentIndex == widget.currentIndex) return;
+    _from = old.currentIndex;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _move.value = 1;
+    } else {
+      _move.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _move.dispose();
+    super.dispose();
+  }
+
+  /// 0 = icon only, 1 = fully open capsule.
+  double _open(int i) {
+    final t = Curves.easeOutCubic.transform(_move.value);
+    if (i == widget.currentIndex) return i == _from ? 1 : t;
+    if (i == _from) return 1 - t;
+    return 0;
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.standard),
       child: GlassSurface(
-        radius: height / 2,
+        radius: GlassTabBar.height / 2,
         blur: 30,
         tint: AppColors.glassStrong,
         child: SizedBox(
-          height: height,
+          height: GlassTabBar.height,
           child: Padding(
             padding: const EdgeInsets.all(6),
-            child: Row(
-              children: [
-                for (var i = 0; i < items.length; i++)
-                  Expanded(
-                    child: _GlassTab(
-                      item: items[i],
-                      selected: i == currentIndex,
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        onTap(i);
-                      },
+            child: AnimatedBuilder(
+              animation: _move,
+              builder: (context, _) => Row(
+                children: [
+                  for (var i = 0; i < widget.items.length; i++)
+                    Expanded(
+                      flex: _closed + (_extra * _open(i)).round(),
+                      child: _GlassTab(
+                        key: ValueKey('tab:${widget.items[i].label}'),
+                        item: widget.items[i],
+                        selected: i == widget.currentIndex,
+                        open: _open(i),
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          widget.onTap(i);
+                        },
+                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -296,17 +349,26 @@ class GlassTabBar extends StatelessWidget {
 class _GlassTab extends StatelessWidget {
   final GlassTabItem item;
   final bool selected;
+
+  /// 0 = icon only, 1 = capsule with the label (animated in between).
+  final double open;
   final VoidCallback onTap;
 
   const _GlassTab({
+    super.key,
     required this.item,
     required this.selected,
+    required this.open,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? AppColors.primaryDark : AppColors.textSecondary;
+    final color = Color.lerp(
+      AppColors.textSecondary,
+      AppColors.primaryDark,
+      open,
+    )!;
     return Semantics(
       button: true,
       selected: selected,
@@ -315,49 +377,53 @@ class _GlassTab extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
+        child: Container(
           decoration: BoxDecoration(
-            color: selected
-                ? AppColors.primary.withValues(
-                    alpha: AppColors.dark ? 0.26 : 0.16,
-                  )
-                : const Color(0x00000000),
+            color: AppColors.primary.withValues(
+              alpha: (AppColors.dark ? 0.26 : 0.16) * open,
+            ),
             borderRadius: BorderRadius.circular(GlassTabBar.height / 2),
             border: Border.all(
-              color: selected
-                  ? AppColors.glassRimBright.withValues(alpha: 0.5)
-                  : const Color(0x00000000),
+              color: AppColors.glassRimBright.withValues(alpha: 0.5 * open),
               width: 1,
             ),
           ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              AnimatedScale(
-                scale: selected ? 1.08 : 1,
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutBack,
-                child: Icon(
+          padding: EdgeInsets.symmetric(horizontal: 4 + 8 * open),
+          child: ClipRect(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
                   selected ? item.activeIcon : item.icon,
-                  size: 24,
+                  size: 23,
                   color: color,
                 ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                item.label,
-                maxLines: 1,
-                overflow: TextOverflow.clip,
-                style: AppTypography.caption.copyWith(
-                  fontSize: 10.5,
-                  height: 1.1,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: color,
-                ),
-              ),
-            ],
+                if (open > 0) ...[
+                  SizedBox(width: 6 * open),
+                  Flexible(
+                    child: Opacity(
+                      opacity: open,
+                      child: Text(
+                        item.label,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.fade,
+                        textScaler: MediaQuery.textScalerOf(
+                          context,
+                        ).clamp(maxScaleFactor: 1.25),
+                        style: AppTypography.caption.copyWith(
+                          fontSize: 13.5,
+                          height: 1.1,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.1,
+                          color: color,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
       ),
