@@ -150,7 +150,7 @@ fails if they drift). Entitlement is computed on the server from timestamps (`sr
 the client. Statuses: `free`, `trial`, `active`, `cancelled` (access until period end), `grace`, `billing_retry`,
 `expired`, `revoked`.
 
-- **Free trial.** 7 days of Starter, once per person, no card. Eligibility is keyed by an HMAC of the normalised email
+- **Free trial.** 3 days of Starter, once per person, no card. Eligibility is keyed by an HMAC of the normalised email
   (`trial_claims`), so deleting and re-registering the account does not give a second trial.
 - **Purchases.** StoreKit 2 signed transactions (JWS) are verified with `@apple/app-store-server-library`
   (`SignedDataVerifier`, Apple root certificates in `certs/apple/`). A purchase is bound to the account through
@@ -180,7 +180,7 @@ App Store Connect setup: subscription group `studybuddy_premium` with auto-renew
 group, highest first: Pro yearly, Pro monthly, Starter yearly, Starter monthly. Each plan has a monthly and a yearly product id in
 `plans.json` (`productId` / `productIdYearly`, `priceUsdMonthly` / `priceUsdYearly`); both grant the same limits, and
 `subscription.billing` (`monthly` | `yearly`) in the API tells the client which one the user is on. The admin dashboard counts a
-yearly subscriber as a twelfth of the yearly price in monthly revenue. Do **not** configure an Apple introductory offer: the 7-day trial is server-side.
+yearly subscriber as a twelfth of the yearly price in monthly revenue. Do **not** configure an Apple introductory offer: the 3-day trial is server-side.
 
 ### Card payments (Stripe) — web and non-iOS
 
@@ -196,7 +196,7 @@ is stored in `original_transaction_id`, plus `stripe_customer_id`). Code: `src/l
   someone already paying by card, the plan is switched in place with proration and the new state returned (`updated: true`).
   After paying, the app calls `POST /stripe/confirm {sessionId}`, which re-reads the subscription from Stripe — nothing is trusted
   from the client. The webhook does the same, so a plan unlocks even if the person never comes back.
-- Subscribing during the 7-day trial charges immediately and replaces the trial. A person already covered another way (App Store, a
+- Subscribing during the 3-day trial charges immediately and replaces the trial. A person already covered another way (App Store, a
   support grant) gets 409 `subscribed_elsewhere`; a second checkout paid in parallel is cancelled automatically (refund it by hand in
   the dashboard).
 - `POST /stripe/cancel` / `/resume` toggle `cancel_at_period_end` (access continues to the end of the paid period), `POST /stripe/portal`

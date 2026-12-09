@@ -312,7 +312,7 @@ void main() {
 
         resetPlanCatalog();
         expect(kPlans.keys.map((p) => p.name), ['free', 'pro', 'max']);
-        expect(kTrialDays, 7);
+        expect(kTrialDays, 3);
         expect(kTrialPlan, PlanId.pro);
       });
 
@@ -489,24 +489,24 @@ void main() {
       expect(c.allowsQuestions(11), isFalse);
     });
 
-    test('starting the trial unlocks Starter for exactly 7 days', () async {
+    test('starting the trial unlocks Starter for exactly 3 days', () async {
       await c.refresh();
       final r = await c.startTrial();
       expect(r.ok, isTrue);
       expect(c.plan, PlanId.pro);
       expect(c.info.status, SubscriptionStatus.trial);
       expect(c.info.trialStartedAt, clock.now);
-      expect(c.info.trialEndsAt, clock.now.add(const Duration(days: 7)));
-      expect(c.info.trialDaysLeft(clock.now), 7);
+      expect(c.info.trialEndsAt, clock.now.add(const Duration(days: 3)));
+      expect(c.info.trialDaysLeft(clock.now), 3);
       expect(c.allowsHard, isTrue);
       expect(c.allowsQuestions(20), isTrue);
       expect(c.canStartTrial, isFalse);
 
-      clock.advance(const Duration(days: 3));
-      expect(c.info.trialDaysLeft(clock.now), 4);
+      clock.advance(const Duration(days: 1));
+      expect(c.info.trialDaysLeft(clock.now), 2);
       expect(c.plan, PlanId.pro);
 
-      clock.advance(const Duration(days: 4, minutes: 1));
+      clock.advance(const Duration(days: 2, minutes: 1));
       expect(c.plan, PlanId.free, reason: 'trial is over');
       expect(c.allowsHard, isFalse);
       expect(c.trialJustEnded, isTrue, reason: 'time to show the upgrade prompt');
@@ -520,6 +520,16 @@ void main() {
       final again = await c.startTrial();
       expect(again.ok, isFalse);
       expect(again.message, contains('already used'));
+      expect(c.plan, PlanId.free);
+    });
+
+    test('a trial plan of Free means no trial is offered', () async {
+      addTearDown(resetPlanCatalog);
+      kTrialPlan = PlanId.free;
+      await c.refresh();
+      expect(c.canStartTrial, isFalse);
+      final r = await c.startTrial();
+      expect(r.ok, isFalse);
       expect(c.plan, PlanId.free);
     });
 

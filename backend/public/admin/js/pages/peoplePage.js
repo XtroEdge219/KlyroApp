@@ -148,6 +148,7 @@ export default function peoplePage(role) {
     const filtered = () => Boolean(state.q || state.status || state.plan || state.from || state.to);
     const region = asyncRegion({
       load: () => get(cfg.path, { ...state }),
+      label: `Loading ${cfg.noun}…`,
       emptyWhen: (d) => d.total === 0,
       empty: () => {
         cells.clear();

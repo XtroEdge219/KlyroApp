@@ -48,16 +48,21 @@ class ReminderScheduler {
     return planReminders(
       now: clock(),
       minutes: s.reminderMinutes,
-      practiced: s.studyReminders ? state.attempts.map((a) => a.date) : const [],
+      practiced: s.studyReminders
+          ? state.attempts.map((a) => a.date)
+          : const [],
       cards: s.studyReminders ? state.flashcards : const [],
       assignments: state.assignments,
       sessions: state.sessions,
+      greetings: s.studyReminders,
+      name: state.profile.firstName,
     );
   }
 
   Future<void> _apply() async {
     final plans = _plan();
-    final key = '${state.settings.notificationPermission}|'
+    final key =
+        '${state.settings.notificationPermission}|'
         '${plans.map((p) => p.key).join(';')}';
     if (key == _applied) return;
     _applied = key;

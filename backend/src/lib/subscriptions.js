@@ -7,7 +7,7 @@ import { createHmac } from 'node:crypto';
 import { config } from './config.js';
 import { query, tx } from './db.js';
 import { HttpError, notFound } from './http.js';
-import { billingForProduct, limitsFor, planForProduct, publicCatalog, TRIAL_DAYS, TRIAL_PLAN } from './plans.js';
+import { billingForProduct, limitsFor, planForProduct, publicCatalog, TRIAL_DAYS, TRIAL_PLAN, trialOffered } from './plans.js';
 import { stripeEnabled } from './stripe.js';
 
 export const MANAGE_URL = 'https://apps.apple.com/account/subscriptions';
@@ -42,7 +42,7 @@ export function hasPaidAccess(row, now = new Date()) {
 }
 
 export function hasTrialAccess(row, now = new Date()) {
-  return Boolean(row.trial_ends_at && new Date(row.trial_ends_at) > now);
+  return trialOffered() && Boolean(row.trial_ends_at && new Date(row.trial_ends_at) > now);
 }
 
 /**
@@ -130,7 +130,7 @@ async function usageCount(db, userId, now) {
 }
 
 async function trialEligible(db, row, email) {
-  if (row.trial_started_at || row.original_transaction_id || row.plan) return false;
+  if (!trialOffered() || row.trial_started_at || row.original_transaction_id || row.plan) return false;
   const { rowCount } = await db.query('SELECT 1 FROM trial_claims WHERE email_hash = $1', [trialKey(email)]);
   return rowCount === 0;
 }
@@ -165,6 +165,7 @@ export async function recordEvent(db, userId, source, key, type, subtype = null,
 // ───────── Free trial ─────────
 
 export async function startTrial(userId, email) {
+  if (!trialOffered()) throw new HttpError(409, 'There is no free trial right now.', 'trial_not_eligible');
   await tx(async (db) => {
     const row = await lockRow(db, userId);
     if (row.trial_started_at || row.plan || row.original_transaction_id) {

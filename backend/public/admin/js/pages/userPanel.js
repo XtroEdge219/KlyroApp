@@ -21,6 +21,7 @@ export function openUserPanel({ id, onChanged, onClose }) {
   const titleId = 'user-panel-title';
 
   const region = asyncRegion({
+    label: 'Loading account…',
     load: () => get(`/users/${id}`),
     view: (d) => body(d),
   });

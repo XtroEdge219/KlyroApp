@@ -5,7 +5,7 @@ enum SubscriptionStatus {
   /// No paid access (never subscribed, or the trial/subscription ended).
   free,
 
-  /// Inside the 7-day trial of premium features.
+  /// Inside the free trial of premium features.
   trial,
 
   /// Paid and renewing.

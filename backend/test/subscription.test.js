@@ -127,16 +127,16 @@ describe('free plan and trial', () => {
     assert.equal(b.data.subscription.appAccountToken, u.token);
   });
 
-  test('starting the trial unlocks premium limits for 7 days', async () => {
+  test('starting the trial unlocks premium limits for 3 days', async () => {
     const r = await u.post('/api/subscription/trial');
     assert.equal(r.status, 201);
     assert.equal(r.data.status, 'trial');
     assert.equal(r.data.plan, 'pro');
     assert.equal(r.data.trial.active, true);
-    assert.equal(r.data.trial.daysLeft, 7);
+    assert.equal(r.data.trial.daysLeft, 3);
     assert.equal(r.data.limits.maxQuestionsPerQuiz, 20);
     const span = new Date(r.data.trial.endsAt) - new Date(r.data.trial.startedAt);
-    assert.equal(Math.round(span / DAY), 7);
+    assert.equal(Math.round(span / DAY), 3);
     // Premium features work during the trial.
     const hard = await u.post('/api/subscription/usage/reserve', reserveBody({ questionCount: 20, difficulty: 3 }));
     assert.equal(hard.status, 201);

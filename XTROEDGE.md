@@ -193,6 +193,13 @@ Reports "Topic mastery" cards (`_TopicCard` in `teacher_analytics.dart`). `test/
 restores; matches the HTML boot screen in `web/index.html`, which has its own CSS spinner). Never use `CupertinoActivityIndicator` directly.
 Test: `test/app_loader_test.dart`.
 
+## Greetings (good morning / good evening)
+`lib/core/services/greeting.dart`: `greetingFor(t)` (05–12 morning, 12–17 afternoon, 17–05 evening), `greetingWithName`, `nextGreetingChange`.
+`GreetingBuilder` (`lib/core/widgets/greeting_builder.dart`, `clock` swappable) rebuilds at those boundaries/midnight and on app resume; used by the
+student Home header (eyebrow + date) and the teacher Home title. Notifications: `planReminders(greetings: true, name:)` adds "Good morning, <name>"
+at 8 AM and "Good evening, <name>" at 6 PM for 3 days (ids 4000+), skipped when that day's study nudge is within 2 h; tied to the Study reminders
+switch (students only, like all local reminders). Test: `test/greeting_test.dart`.
+
 ## Onboarding → account → free-trial flow
 Welcome → Role → Personalization (studies) → Permissions → `SignUpScreen` / `VerifyCodeScreen` (or Google) → `TrialOfferScreen` → Home.
 Questions come first and nothing is created until sign-up; the trial is tied to the account, so reinstalls/new phones never re-offer it.
@@ -281,8 +288,8 @@ Close buttons on both screens are `GlassBackButton(icon: xmark, label: 'Close �
 `_BarPill` Go Back / "10 Qs • 15m" / green Start test; the Practice tab uses `_StartPracticeBar` (green gradient pill, "START PRACTICE" + white
 "10 Qs • Mixed ▶" chip; semantics label stays "Start practice · N questions" — tests find it by label, not text).
 
-## Admin panel (web, `admin/` + `backend/src/admin`)
-Separate from the Flutter app: static vanilla-ES-module UI (folder `admin/` next to `backend/`) served by the backend at `/admin` (no build step) over `/api/admin/*`. Setup, security model and
+## Admin panel (web, `backend/public/admin/` + `backend/src/lib/admin`)
+Separate from the Flutter app: static vanilla-ES-module UI (folder `backend/public/admin/`) served by the backend at `/admin` (no build step) over `/api/admin/*`. Setup, security model and
 endpoints are in `backend/README.md` ("Admin panel"). Create an admin with `npm run admin:create -- --email … --name …`; `ADMIN_PANEL=false` removes it.
 - Admins are their own table (`admins`), JWT `{typ:'admin', tv}` 8 h, re-checked in the DB each request (`requireAdmin`); logout/password change bump `token_version`.
   Token lives in sessionStorage. Errors are `{error:{message, code}}`; 401 `admin_session_expired` sends the UI back to sign-in.
@@ -290,7 +297,7 @@ endpoints are in `backend/README.md` ("Admin panel"). Create an admin with `npm 
 - App-side effects: `users.suspended_at` blocks sign-in (403 `account_suspended`) and revokes refresh tokens; `users.ai_blocked` → 403 `ai_blocked` on `/api/ai/chat`.
   Admin plan grant = subscription row with `environment='admin'`, `auto_renew=false`. Announcements insert `notifications` rows `adm-<id>` (verified, non-suspended users).
   The Flutter app has no special copy yet for `account_suspended` / `ai_blocked` (shows the server message).
-- UI (`admin/`, top-level folder served by the backend at `/admin`; `ADMIN_UI_DIR` overrides): `js/app.js` shell + hash router (`#/users/:id?…`), `js/pages/*` (each exports `page({query, params})`), `js/components.js` (dialogs, tables, `asyncRegion`),
+- UI (`backend/public/admin/`, served at `/admin` — locally http://localhost:4000/admin while `npm run dev` runs): `js/app.js` shell + hash router (`#/users/:id?…`), `js/pages/*` (each exports `page({query, params})`), `js/components.js` (dialogs, tables, `asyncRegion`),
   `js/charts.js` (SVG bar charts with table toggle, keyboard and tooltip), `styles.css` tokens (light/dark via `html[data-theme]`, set by blocking `js/theme.js`).
   Render with `h()`/`textContent` only (never innerHTML with data); SVG colours via `el.style.fill` (CSP).
   Look mirrors the app's Liquid Glass: `--backdrop` sky→mint gradient + curved `body::before` wash, `--glass*` tokens on sidebar/cards/dialogs,
@@ -327,6 +334,10 @@ transaction under an advisory lock, then `adoptCatalog`. `subscriptions.plan` CH
   `publicCatalog()` (sent inside every `/api/subscription`) now lists ALL plans in rank order with `active`, `features`, plus `trialDays` and `trialPlan`; deleted plans are absent. The app replaces its plans with it (no app update needed).
 - Client: `SubscriptionInfo.fromJson` calls `applyServerCatalog(j['catalog'])`, which REPLACES `kPlans`, `kTrialDays` and `kTrialPlan` (built-in defaults are only the offline fallback; `resetPlanCatalog()` restores them). `PlanId` is a string-id value class, so custom plans work with no app update. The paywall and compare table draw one card/column per active plan and refresh on open and on app resume. Drift test compares defaults with `backend/src/lib/plans.json` (ignores features/description/active). Tests: `test/dynamic_plans_test.dart`.
 - UI: `admin/js/pages/plans*.js`, `admin/js/plansStore.js` (replaces hard-coded Pro/Max lists). Tests: `backend/test/plans.test.js`, "server catalog" group in `subscription_controller_test.dart`.
+- Plan drawer (`pages/planForm.js`) has a **Members** section (not for Free/disabled plans): search people (≥2 chars), pick an end date / "No end date",
+  and on save each person gets `POST /users/:id/subscription/set` (App Store payers fail with 409 and are listed in a toast). Edit mode lists who is on the plan now.
+- Trial length is **3 days** (user's decision 2026-12-09): set live via Plans › Edit trial (`app_settings` `plans`) and as the default in `plans.json` /
+  `kDefaultTrialDays`. Trials that already started keep their end date.
 
 ## Sign in with Apple
 Backend in `backend/README.md` ("Sign in with Apple"): `POST /api/auth/apple {identityToken, nonce, name?, role?}`, same `role_required` flow as Google.

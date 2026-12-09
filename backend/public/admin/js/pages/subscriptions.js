@@ -4,7 +4,7 @@ import { h, icon } from '../dom.js';
 import { filterChips, filterMenu } from '../filters.js';
 import { fmtDate, fmtDateTime, fmtNum, isForever, relTime } from '../format.js';
 import { actionMenu } from '../menu.js';
-import { paidFilterOptions, paidPlans } from '../plansStore.js';
+import { paidFilterOptions, paidPlans, planLabel } from '../plansStore.js';
 import { replaceQuery } from '../router.js';
 import { changePlanDialog, grantPlanDialog } from './planDialog.js';
 import { copyText } from './userActions.js';
@@ -61,6 +61,14 @@ function endsCell(r) {
   return h('span', { class: 'cell-2', title: fmtDateTime(r.expiresAt) }, h('span', null, `${verb} ${fmtDate(r.expiresAt)}`), h('small', null, relTime(r.expiresAt)));
 }
 
+// "Free trial" over "Starter plan": where the access comes from, and which plan it gives.
+function sourceCell(r) {
+  const env = r.environment && r.environment !== 'admin' && r.environment !== 'Production' ? ` (${r.environment})` : '';
+  const source = (SOURCE[r.source] ?? '—') + env;
+  if (!r.plan || r.plan === 'free') return source;
+  return h('span', { class: 'cell-2' }, h('span', null, source), h('small', null, `${planLabel(r.plan)} plan`));
+}
+
 function saveFile(blob, name) {
   const url = URL.createObjectURL(blob);
   const a = h('a', { href: url, download: name });
@@ -78,6 +86,7 @@ export default function subscriptionsPage({ query }) {
   const filtered = () => Boolean(state.q || FILTER_KEYS.some((k) => state[k]));
 
   const region = asyncRegion({
+    label: 'Loading subscriptions…',
     load: () => (events() ? get('/subscription-events', { page: state.page }) : get('/subscriptions', { ...state })),
     emptyWhen: (d) => d.total === 0,
     empty: () => (events() ? emptyState({ iconName: 'card', title: 'No billing events yet', text: 'Trials, App Store notifications and admin grants are logged here.' }) : emptyState({ iconName: 'card', title: 'No subscriptions here', text: filtered() ? 'Try a different search or filter.' : 'Nothing matches this view yet.' })),
@@ -105,7 +114,7 @@ export default function subscriptionsPage({ query }) {
                 { label: 'User', render: (r) => person(r.email, r.name, r.userId) },
                 { label: 'Plan', render: (r) => planBadge(r.plan) },
                 { label: 'Status', render: (r) => badge(...(STATUS[r.status] ?? [r.status, 'neutral'])) },
-                { label: 'Source', render: (r) => (SOURCE[r.source] ?? '—') + (r.environment && r.environment !== 'admin' && r.environment !== 'Production' ? ` (${r.environment})` : '') },
+                { label: 'Source', render: sourceCell },
                 { label: 'Ends / renews', render: endsCell },
                 {
                   label: 'Actions',

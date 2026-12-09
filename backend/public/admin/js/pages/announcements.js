@@ -117,6 +117,7 @@ export default function announcementsPage({ query = {} } = {}) {
   );
 
   const history = asyncRegion({
+    label: 'Loading announcements…',
     load: () => get('/announcements', { page }),
     emptyWhen: (d) => d.total === 0,
     empty: () => emptyState({ iconName: 'megaphone', title: 'Nothing sent yet', text: 'Announcements you send show up here.' }),

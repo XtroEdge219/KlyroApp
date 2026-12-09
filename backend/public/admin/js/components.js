@@ -155,8 +155,24 @@ export function skeletonBlock(kind = 'rows', label = 'Loading…') {
   }
   // stagger the entrance of the placeholder items
   [...root.children].filter((c) => !c.classList.contains('sr-only')).forEach((c, i) => c.style.setProperty('--i', String(i)));
+  // Tiles are small and sit next to a list that already shows one, so only lists/charts/forms get the centred loader.
+  if (kind !== 'stats') root.append(centerLoader(label));
   return root;
 }
+
+/** Logo in a spinning ring, title, caption and a sliding bar, centred over a loading area (mirrors the boot screen). Screen reader text lives on the parent. */
+export const centerLoader = (label = 'Loading…') =>
+  h(
+    'div',
+    { class: 'center-loader', 'aria-hidden': 'true' },
+    h(
+      'div',
+      { class: 'center-loader-card' },
+      h('span', { class: 'center-loader-mark' }, h('span', { class: 'center-loader-ring' }), h('img', { src: '/admin/logo.png', alt: '', width: 28, height: 28 })),
+      h('span', { class: 'center-loader-copy' }, h('strong', null, label.replace(/(…|\.\.\.)$/, '')), h('span', null, 'Fetching the latest data')),
+      h('span', { class: 'center-loader-bar' }),
+    ),
+  );
 
 export function emptyState({ iconName = 'inbox', title, text, action }) {
   return h('div', { class: 'state state-empty' }, h('span', { class: 'state-icon' }, icon(iconName, 22)), h('strong', null, title), text ? h('p', null, text) : null, action ?? null);
@@ -436,21 +452,30 @@ export function dataTable({ columns, rows, rowHref, onRowClick, caption }) {
  * Holds a list page's loading/error/empty/data states. `load()` returns data (or throws);
  * `view(data)` returns a Node. `skeleton` picks the loading placeholder (see skeletonBlock). Keeps the previous content (dimmed) while refetching.
  */
-export function asyncRegion({ load, view, emptyWhen, empty, skeleton = 'rows' }) {
+export function asyncRegion({ load, view, emptyWhen, empty, skeleton = 'rows', label = 'Loading…' }) {
   const root = h('div', { class: 'region', 'aria-live': 'polite' });
   let seq = 0;
   let disposed = false;
+  let busyLoader = null;
+  const settle = () => {
+    root.classList.remove('region-busy');
+    busyLoader = null;
+  };
   async function refresh() {
     const mine = ++seq;
     const fromSkeleton = () => Boolean(root.querySelector(':scope > .skeleton, :scope > .state-loading'));
-    if (!root.firstChild) root.append(skeletonBlock(skeleton));
-    else root.classList.add('region-busy');
+    if (!root.firstChild) root.append(skeletonBlock(skeleton, label));
+    else if (!busyLoader && !fromSkeleton()) {
+      // refetch: keep the old content dimmed underneath, with the same loader on top
+      root.classList.add('region-busy');
+      if (skeleton !== 'stats') root.append((busyLoader = centerLoader(label)));
+    }
     try {
       const data = await load();
       if (mine !== seq || disposed) return;
       const reveal = fromSkeleton(); // only the first paint fades in, not every refetch
       clear(root);
-      root.classList.remove('region-busy');
+      settle();
       const node = emptyWhen?.(data) ? empty(data) : view(data);
       if (reveal) node.classList?.add('reveal');
       root.append(node);
@@ -458,7 +483,7 @@ export function asyncRegion({ load, view, emptyWhen, empty, skeleton = 'rows' })
       if (mine !== seq || disposed) return;
       if (!(e instanceof ApiError)) console.error(e); // a rendering bug, not a server answer
       clear(root);
-      root.classList.remove('region-busy');
+      settle();
       root.append(errorBlock(e, refresh));
     }
   }

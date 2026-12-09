@@ -477,7 +477,34 @@ textarea.input { height: auto; padding: 8px 12px; resize: vertical; line-height:
 .skel-bar { transform-origin: bottom; animation: shimmer 1.5s ease-in-out infinite, grow 600ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) { .skel, .skel-row, .skel-card, .skel-field, .skel-bar, .reveal, .spinner::after, .state-loading > span:last-child { animation: none; } .spinner { animation-duration: 2.4s; } }
-.region-busy { opacity: 0.55; pointer-events: none; }
+.region > * { transition: opacity 140ms ease-out; }
+.region-busy { position: relative; pointer-events: none; }
+.region-busy > :not(.center-loader) { opacity: 0.55; }
+
+/* Centred loader over a loading list/chart/form (skeleton or a refetch). Shows after a short delay so fast loads don't flash it. */
+.skeleton:not(.skeleton-stats) { position: relative; min-height: 180px; }
+.center-loader { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; padding: 16px; pointer-events: none; animation: loader-in 220ms cubic-bezier(0.2, 0.7, 0.2, 1) 120ms both; }
+.region-busy > .center-loader { position: absolute; }
+/* No box behind it: the loader floats straight on the page, stacked and centred */
+.center-loader-card { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+/* logo inside a spinning ring, same as the boot screen */
+.center-loader-mark { position: relative; display: grid; place-items: center; flex: none; width: 56px; height: 56px; margin-bottom: 4px; }
+.center-loader-mark::before { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 3px solid color-mix(in srgb, var(--brand) 14%, transparent); }
+.center-loader-ring {
+  position: absolute; inset: 0; border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0deg 140deg, color-mix(in srgb, var(--brand) 35%, transparent) 220deg, var(--brand) 360deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+  animation: spin 900ms linear infinite;
+}
+.center-loader-mark img { position: relative; display: block; width: 34px; height: 34px; border-radius: 10px; box-shadow: 0 6px 14px -6px rgb(5 46 26 / 0.55); animation: boot-breathe 1.8s ease-in-out infinite; }
+.center-loader-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.center-loader-copy strong { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; color: var(--text); white-space: nowrap; }
+.center-loader-copy span { font-size: 13px; color: var(--text-3); white-space: nowrap; }
+/* indeterminate bar under the text */
+.center-loader-bar { position: relative; width: 120px; height: 4px; margin-top: 4px; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--brand) 14%, transparent); }
+.center-loader-bar::after { content: ''; position: absolute; inset: 0 auto 0 0; width: 40%; border-radius: inherit; background: var(--brand-fill); animation: boot-slide 1.3s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
+@keyframes loader-in { from { opacity: 0; transform: translateY(4px) scale(0.97); } to { opacity: 1; transform: none; } }
 .spinner { position: relative; width: 22px; height: 22px; flex: none; border-radius: 50%; border: 2.5px solid color-mix(in srgb, var(--brand) 18%, transparent); border-top-color: var(--brand); border-right-color: color-mix(in srgb, var(--brand) 55%, transparent); animation: spin 800ms cubic-bezier(0.5, 0.15, 0.5, 0.85) infinite; }
 .spinner::after { content: ''; position: absolute; inset: 3px; border-radius: 50%; background: color-mix(in srgb, var(--brand) 14%, transparent); animation: pulse-dot 1.6s ease-in-out infinite; }
 .spinner-sm::after { display: none; }
@@ -511,6 +538,10 @@ textarea.input { height: auto; padding: 8px 12px; resize: vertical; line-height:
 @media (prefers-reduced-motion: reduce) {
   .boot, .boot-mark img { animation: none !important; }
   .boot-ring, .spinner { animation: spin 2.4s linear infinite !important; }
+  .center-loader, .center-loader-mark img { animation: none !important; }
+  /* the in-page loader is the only sign that data is coming, so it keeps a calm spin and slide */
+  .center-loader-ring { animation: spin 1.6s linear infinite !important; }
+  .center-loader-bar::after { animation: boot-slide 2.4s ease-in-out infinite !important; }
   .boot-bar::after { width: 100%; transform: none; animation: breathe 1.6s ease-in-out infinite !important; }
 }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
@@ -1080,6 +1111,8 @@ body.has-panel { overflow: hidden; }
 .sheet-choice.is-selected { border-color: var(--brand); background: var(--brand-subtle); box-shadow: 0 0 0 1px var(--brand); }
 .sheet-choice.is-selected .sheet-radio { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
 .sheet-choice:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.sheet-choice-tag { align-self: flex-start; margin-bottom: 4px; padding: 1px 8px; border-radius: 999px; background: var(--brand); color: var(--on-brand); font-size: 11px; font-weight: 650; line-height: 18px; white-space: nowrap; }
+.sheet-choice.is-current:not(.is-selected) { border-style: dashed; border-color: var(--brand); }
 
 .chip-btn { height: 28px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface); color: var(--text-2); font-size: 13px; font-weight: 550; cursor: pointer; transition: background 140ms ease-out, border-color 140ms ease-out, color 140ms ease-out; }
 .chip-btn:hover { background: var(--surface-2); color: var(--text); }
@@ -1394,6 +1427,21 @@ body.has-panel { overflow: hidden; }
 .limit-list > .limit-switch:has(input:checked) { background: transparent; }
 .limit-switch > span { gap: 2px; }
 .limit-default { color: var(--warn); font-weight: 500; }
+/* members: who gets the plan */
+.plan-form .field-label:has(.counter) { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.member-results { margin-top: 4px; }
+.member-results .picker-item:disabled { cursor: default; opacity: 0.6; }
+.member-list { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--r-md); }
+.member-list[hidden] { display: none; }
+.member-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 8px 8px 12px; }
+.member-row + .member-row { border-top: 1px solid var(--border); }
+.member-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; color: inherit; text-decoration: none; }
+.member-text strong { font-weight: 600; }
+.member-text small { color: var(--text-3); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+a.member-text:hover strong { color: var(--brand-text); }
+.member-current { display: flex; flex-direction: column; gap: 8px; }
+.member-current:empty { display: none; }
+.plan-form .member-chips { justify-content: flex-start; margin: 8px 0 0; }
 @media (max-width: 560px) {
   .limit-row { flex-direction: column; gap: 8px; }
   .limit-row .input-unit { width: 100%; }

@@ -69,6 +69,7 @@ export default function aiPage({ query }) {
     });
 
   const users = asyncRegion({
+    label: 'Loading AI usage…',
     load: () => get('/ai/users', { ...state }),
     emptyWhen: (d) => d.total === 0,
     empty: () => {
@@ -98,6 +99,7 @@ export default function aiPage({ query }) {
   });
 
   const calls = asyncRegion({
+    label: 'Loading AI calls…',
     load: () => get('/ai/calls', { ...callState }),
     emptyWhen: (d) => d.total === 0,
     empty: () =>

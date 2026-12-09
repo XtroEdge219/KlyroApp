@@ -49,6 +49,7 @@ export default function usagePage({ query }) {
   const overview = asyncRegion({ load: () => get('/usage/overview', { days: state.days }), skeleton: 'stats', view: (o) => overviewView(o, state.role) });
 
   const people = asyncRegion({
+    label: 'Loading usage…',
     load: () => get('/usage/users', { ...state }),
     emptyWhen: (d) => d.total === 0,
     empty: () => emptyState({ iconName: 'users', title: filtered() ? 'No one matches those filters' : `No ${noun()} yet`, text: filtered() ? 'Try a different search or clear a filter.' : 'Accounts appear here as people sign up.' }),

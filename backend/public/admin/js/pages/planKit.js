@@ -2,7 +2,7 @@ import { post, put, del } from '../api.js';
 import { badge, confirmDialog, formDialog, toast } from '../components.js';
 import { h, icon } from '../dom.js';
 import { fmtNum, fmtUsd, plural } from '../format.js';
-import { activePaidPlans, invalidate } from '../plansStore.js';
+import { activePaidPlans, invalidate, planLabel } from '../plansStore.js';
 
 // Pieces shared by the Plans list and the plan page: how a limit reads, the badges, and the
 // archive / reset / delete / trial actions with their confirmations.
@@ -164,15 +164,15 @@ export function planMenuItems(p, done) {
 
 // ───────── Free trial ─────────
 
-/** Edit what the free trial grants: how many days, and which paid plan. Resolves true once saved. */
+/** Edit what the free trial grants: how many days, and which plan (Free = no trial). Resolves true once saved. */
 export async function trialDialog(trial) {
-  const plans = activePaidPlans();
+  const plans = [{ id: 'free', name: `${planLabel('free')} (no trial)` }, ...activePaidPlans()];
   const ok = await formDialog({
     title: 'Free trial',
     description: 'What a new account gets for free before it has to pay. A trial that already started keeps the plan and the end date it was given.',
     fields: [
       { name: 'days', label: 'Trial length (days)', type: 'number', value: String(trial.days), min: 1, max: 90, required: true, hint: 'Between 1 and 90 days.' },
-      { name: 'plan', label: 'Plan during the trial', type: 'select', value: trial.plan, required: true, options: plans.map((p) => ({ value: p.id, label: p.name })), hint: 'Only plans that are on sale can be given as a trial.' },
+      { name: 'plan', label: 'Plan during the trial', type: 'select', value: trial.plan, required: true, options: plans.map((p) => ({ value: p.id, label: p.name })), hint: 'Pick Free to turn the trial off: new accounts stay on Free and trials already running end. Only plans on sale can be given as a trial.' },
     ],
     submitLabel: 'Save trial',
     onSubmit: (v) => mutate(() => put('/trial-settings', { days: Number(v.days), plan: v.plan })),

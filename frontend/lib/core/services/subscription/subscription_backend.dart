@@ -245,7 +245,9 @@ class LocalSubscriptionBackend implements SubscriptionBackend {
 
   SubscriptionInfo _view() {
     final now = _clock().toUtc();
-    final onTrial = _trialEnd != null && _trialEnd!.isAfter(now);
+    // A trial plan of Free means the trial is switched off, like on the server.
+    final onTrial =
+        kTrialPlan.isPaid && _trialEnd != null && _trialEnd!.isAfter(now);
     final preview = _preview;
     final plan = preview ?? (onTrial ? kTrialPlan : PlanId.free);
     final limits = limitsFor(plan);
@@ -270,7 +272,7 @@ class LocalSubscriptionBackend implements SubscriptionBackend {
         'expiresAt': null,
       },
       'trial': {
-        'eligible': _trialStart == null && preview == null,
+        'eligible': kTrialPlan.isPaid && _trialStart == null && preview == null,
         'startedAt': _trialStart?.toIso8601String(),
         'endsAt': _trialEnd?.toIso8601String(),
         'days': kTrialDays,
@@ -284,6 +286,13 @@ class LocalSubscriptionBackend implements SubscriptionBackend {
 
   @override
   Future<SubscriptionInfo> startTrial() async {
+    if (!kTrialPlan.isPaid) {
+      throw const ApiException(
+        'There is no free trial right now.',
+        status: 409,
+        code: 'trial_not_eligible',
+      );
+    }
     if (_trialStart != null || _preview != null) {
       throw const ApiException(
         'You have already used your free trial.',

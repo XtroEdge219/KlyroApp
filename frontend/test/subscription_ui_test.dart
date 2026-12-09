@@ -230,11 +230,11 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('an eligible Free user is offered the 7-day trial', (
+    testWidgets('an eligible Free user is offered the 3-day trial', (
       tester,
     ) async {
       await _pump(tester, _local(_Clock()));
-      expect(find.text('Start 7-day free trial'), findsOneWidget);
+      expect(find.text('Start 3-day free trial'), findsOneWidget);
       expect(find.text('Current'), findsOneWidget); // Free pill
     });
 
@@ -244,10 +244,10 @@ void main() {
       final clock = _Clock();
       final sub = _local(clock);
       await _pump(tester, sub);
-      await _tapText(tester, 'Start 7-day free trial');
+      await _tapText(tester, 'Start 3-day free trial');
       expect(sub.plan, PlanId.pro);
       expect(sub.info.onTrial, isTrue);
-      expect(find.text('Start 7-day free trial'), findsNothing);
+      expect(find.text('Start 3-day free trial'), findsNothing);
       expect(find.text('End free trial'), findsOneWidget);
       expect(find.text('Trial'), findsWidgets);
       await _drain(tester, sub);
@@ -258,11 +258,11 @@ void main() {
     ) async {
       final sub = _local(_Clock());
       await _pump(tester, sub);
-      await _tapText(tester, 'Start 7-day free trial');
+      await _tapText(tester, 'Start 3-day free trial');
       await _tapText(tester, 'End free trial');
       await _tapDialog(tester, 'End trial');
       expect(sub.plan, PlanId.free);
-      expect(find.text('Start 7-day free trial'), findsNothing);
+      expect(find.text('Start 3-day free trial'), findsNothing);
       expect(sub.canStartTrial, isFalse);
       await _drain(tester, sub);
     });
@@ -281,7 +281,7 @@ void main() {
       tester,
     ) async {
       await _pump(tester, SubscriptionController.preview(PlanId.pro));
-      expect(find.text('Start 7-day free trial'), findsNothing);
+      expect(find.text('Start 3-day free trial'), findsNothing);
       expect(find.text('Manage subscription'), findsOneWidget);
       expect(find.text('Cancel subscription'), findsOneWidget);
       expect(find.text('Active'), findsWidgets);

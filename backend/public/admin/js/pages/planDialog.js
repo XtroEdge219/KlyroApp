@@ -157,6 +157,9 @@ function describeCurrent(c) {
   return bits.join(' • ');
 }
 
+// The tag on the tile of the plan the user has now (tiles are narrow, so it stays short).
+const currentTag = (c) => (c.source === 'trial' && c.plan !== 'free' ? 'Current · trial' : 'Current');
+
 function manage(sheet, { userId, email, name, current, onBack }) {
   const apple = current.source === 'apple' && !current.adminGranted;
   const choices = planChoices(current.plan);
@@ -210,7 +213,14 @@ function manage(sheet, { userId, email, name, current, onBack }) {
         paint();
       },
     });
-    const tile = h('label', { class: 'sheet-choice' }, input, h('span', { class: 'sheet-choice-body' }, h('strong', null, p.title), h('small', null, p.archived ? `Disabled. ${p.text}` : p.text)), h('span', { class: 'sheet-radio', 'aria-hidden': 'true' }, icon('check', 14)));
+    const held = p.value === initialPlan ? currentTag(current) : null;
+    const tile = h(
+      'label',
+      { class: `sheet-choice${held ? ' is-current' : ''}` },
+      input,
+      h('span', { class: 'sheet-choice-body' }, held ? h('span', { class: 'sheet-choice-tag' }, held) : null, h('strong', null, p.title), h('small', null, p.archived ? `Disabled. ${p.text}` : p.text)),
+      h('span', { class: 'sheet-radio', 'aria-hidden': 'true' }, icon('check', 14)),
+    );
     return { p, input, tile };
   });
   const tileGroup = h('div', { class: 'sheet-choices', role: 'radiogroup', 'aria-label': 'Plan' }, tiles.map((t) => t.tile));

@@ -1,5 +1,6 @@
 import '../../../models/models.dart';
 import '../classroom/assignments.dart';
+import '../greeting.dart';
 
 /// One local notification to schedule.
 class ReminderPlan {
@@ -31,6 +32,10 @@ class ReminderPlan {
 ///   to say get no notification.
 /// - Assignments still open: a heads-up a day before and again two hours
 ///   before the deadline.
+/// - With [greetings]: "Good morning, [name]" at 8 AM and "Good evening" at
+///   6 PM for the next [greetingDays] days. A greeting is left out when that
+///   day's study nudge is within two hours of it, so the phone never buzzes
+///   twice in a row.
 List<ReminderPlan> planReminders({
   required DateTime now,
   required int minutes,
@@ -39,6 +44,9 @@ List<ReminderPlan> planReminders({
   required Iterable<Assignment> assignments,
   Iterable<StudySession> sessions = const [],
   int days = 7,
+  bool greetings = false,
+  String name = '',
+  int greetingDays = 3,
 }) {
   DateTime day(DateTime t) => DateTime(t.year, t.month, t.day);
   final today = day(now);
@@ -91,9 +99,8 @@ List<ReminderPlan> planReminders({
     }
   }
 
-  final open =
-      assignments.where((a) => a.pending && a.dueAt != null).toList()
-        ..sort((a, b) => a.dueAt!.compareTo(b.dueAt!));
+  final open = assignments.where((a) => a.pending && a.dueAt != null).toList()
+    ..sort((a, b) => a.dueAt!.compareTo(b.dueAt!));
   var n = 0;
   for (final a in open) {
     if (n >= _maxAssignments) break;
@@ -166,6 +173,52 @@ List<ReminderPlan> planReminders({
     sessIdx++;
   }
 
+  // ───────── Good morning / good evening ─────────
+  if (greetings) {
+    final nudges = [
+      for (final p in plans)
+        if (p.id >= _studyId && p.id < _assignmentId) p.when,
+    ];
+    bool nearNudge(DateTime t) =>
+        nudges.any((n) => n.difference(t).abs() < const Duration(hours: 2));
+
+    for (var offset = 0; offset < greetingDays; offset++) {
+      final d = DateTime(today.year, today.month, today.day + offset);
+      // Rotates the line by day so it isn't the same text every morning.
+      final pick = d.difference(DateTime(2000)).inDays;
+
+      final morning = DateTime(d.year, d.month, d.day, _morningHour);
+      if (morning.isAfter(now) && !nearNudge(morning)) {
+        final due = cardList.where((c) => c.isDue(morning)).length;
+        plans.add(
+          ReminderPlan(
+            id: _greetingId + offset * 2,
+            when: morning,
+            title: greetingWithName(morning, name),
+            body: due > 0
+                ? '${_count(due, 'flashcard')} ${due == 1 ? 'is' : 'are'} '
+                      'ready. A short review is a great start to the day.'
+                : _morningLines[pick % _morningLines.length],
+          ),
+        );
+      }
+
+      final evening = DateTime(d.year, d.month, d.day, _eveningHour);
+      if (evening.isAfter(now) && !nearNudge(evening)) {
+        plans.add(
+          ReminderPlan(
+            id: _greetingId + offset * 2 + 1,
+            when: evening,
+            title: greetingWithName(evening, name),
+            body: offset == 0 && practicedToday
+                ? 'Nice work today. Rest well and pick it up tomorrow.'
+                : _eveningLines[pick % _eveningLines.length],
+          ),
+        );
+      }
+    }
+  }
+
   plans.sort((a, b) => a.when.compareTo(b.when));
   return plans;
 }
@@ -173,6 +226,21 @@ List<ReminderPlan> planReminders({
 const _studyId = 1000;
 const _assignmentId = 2000;
 const _sessionId = 3000;
+const _greetingId = 4000;
+const _morningHour = 8;
+const _eveningHour = 18;
+
+const _morningLines = [
+  'A few focused minutes now make the whole day easier.',
+  'Fresh mind, fresh start. What will you learn today?',
+  'Start small: one quick quiz is enough to get going.',
+];
+
+const _eveningLines = [
+  'How did today go? A 5-minute review helps it stick.',
+  'Wind down with a few flashcards before bed.',
+  'One short quiz tonight keeps your learning on track.',
+];
 const _maxAssignments = 12;
 const _maxSessions = 20;
 

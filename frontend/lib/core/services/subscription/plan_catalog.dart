@@ -224,7 +224,7 @@ class PlanInfo {
       '\$${(priceUsdYearly / 12).toStringAsFixed(2)}';
 }
 
-const kDefaultTrialDays = 7;
+const kDefaultTrialDays = 3;
 
 /// Length of the free trial. Updated from the server's catalog.
 int kTrialDays = kDefaultTrialDays;

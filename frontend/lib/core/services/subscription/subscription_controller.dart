@@ -146,7 +146,9 @@ class SubscriptionController extends ChangeNotifier {
   }
 
   /// A free-trial offer should be shown.
-  bool get canStartTrial => info.trialEligible && !info.onTrial;
+  /// False when the admin set the trial plan to Free (trial switched off).
+  bool get canStartTrial =>
+      info.trialEligible && !info.onTrial && kTrialPlan.isPaid;
 
   /// The trial ended and the user has not subscribed: time to offer an upgrade.
   bool get trialJustEnded =>

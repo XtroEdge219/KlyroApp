@@ -21,6 +21,7 @@ const STATUS_TEXT = {
 export default function userDetailPage({ params }) {
   const id = params.id;
   const region = asyncRegion({
+    label: 'Loading account…',
     load: () => get(`/users/${id}`),
     view: (d) => {
       const students = d.user.role !== 'teacher';

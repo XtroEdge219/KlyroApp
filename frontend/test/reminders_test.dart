@@ -213,6 +213,10 @@ void main() {
       await settle();
       expect(service.queued, isNotEmpty);
       expect(service.queued.first.title, 'Time for a quick review');
+      expect(
+        service.queued.map((p) => p.title),
+        contains('Good morning, Jane'),
+      );
     });
 
     test('an unchanged plan is not queued twice', () async {
@@ -249,8 +253,16 @@ void main() {
       state.updateSettings((s) => s.copyWith(reminderMinutes: 8 * 60 + 30));
       scheduler.start();
       await settle();
-      expect(service.queued.first.when.hour, 8);
-      expect(service.queued.first.when.minute, 30);
+      final nudge = service.queued.firstWhere(
+        (p) => !p.title.startsWith('Good '),
+      );
+      expect(nudge.when.hour, 8);
+      expect(nudge.when.minute, 30);
+      // The 8 AM greeting gives way to a nudge half an hour later.
+      expect(
+        service.queued.where((p) => p.title.startsWith('Good morning')),
+        isEmpty,
+      );
     });
 
     test('nothing is queued without system permission, then it retries', () async {

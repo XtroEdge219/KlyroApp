@@ -49,8 +49,8 @@ class StudyRemindersRow extends StatelessWidget {
       icon: CupertinoIcons.alarm_fill,
       title: 'Study reminders',
       subtitle: ReminderService.instance.supported
-          ? 'A nudge when your streak is at risk, cards are due or a test '
-                'closes soon'
+          ? 'Good morning and good evening messages, plus a nudge when your '
+                'streak is at risk, cards are due or a test closes soon'
           : 'Reminders arrive on the iPhone and Android apps',
       value: on,
       onChanged: (v) => _toggle(context, v),

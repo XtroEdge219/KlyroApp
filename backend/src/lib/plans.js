@@ -14,6 +14,8 @@ export const LIMIT_KEYS = Object.keys(DEFAULT_CATALOG.plans.free.limits);
 
 export let TRIAL_DAYS = DEFAULT_CATALOG.trialDays;
 export let TRIAL_PLAN = DEFAULT_CATALOG.trialPlan;
+/** A trial plan of 'free' means the trial is switched off: no one can start one and running ones give Free limits. */
+export const trialOffered = () => TRIAL_PLAN !== 'free';
 export let PLANS = {};
 export let PLAN_IDS = [];
 /** Every plan except Free, archived ones included (their subscribers still resolve). */
@@ -55,17 +57,10 @@ export const catalogDocument = () => ({
 
 setCatalog(DEFAULT_CATALOG);
 
-// A stored document must still hold Free and a usable trial plan; anything else falls back to defaults.
+// A stored document must still hold Free and a known trial plan ('free' = no trial); anything else falls back to defaults.
 function usable(doc) {
   const plans = doc?.plans;
-  return (
-    plans &&
-    typeof plans === 'object' &&
-    plans.free?.limits &&
-    Number.isInteger(doc.trialDays) &&
-    plans[doc.trialPlan] &&
-    doc.trialPlan !== 'free'
-  );
+  return plans && typeof plans === 'object' && plans.free?.limits && Number.isInteger(doc.trialDays) && plans[doc.trialPlan];
 }
 
 let loadedAt = null; // updated_at of the stored document in use

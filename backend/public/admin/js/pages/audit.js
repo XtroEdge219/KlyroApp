@@ -62,6 +62,7 @@ export default function auditPage({ query }) {
   const filtered = () => Boolean(state.q || state.action);
 
   const region = asyncRegion({
+    label: 'Loading audit log…',
     load: () => get('/audit', { ...state }),
     emptyWhen: (d) => d.total === 0,
     empty: () =>

@@ -5,10 +5,12 @@ import 'package:flutter/cupertino.dart';
 import '../../core/navigation/tab_nav.dart';
 import '../../core/services/api/api_client.dart';
 import '../../core/services/classroom/class_roster.dart';
+import '../../core/services/greeting.dart';
 import '../../core/state/app_state.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/app_loader.dart';
 import '../../core/widgets/glass.dart';
+import '../../core/widgets/greeting_builder.dart';
 import '../../core/widgets/ios_widgets.dart';
 import '../../models/models.dart';
 import '../shared/account_access_screens.dart';
@@ -21,13 +23,6 @@ import 'teacher_omr_and_grading.dart';
 // ───────────────────────────── Shared helpers ─────────────────────────────
 
 const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-
-String _greeting() {
-  final h = DateTime.now().hour;
-  if (h < 12) return 'Good morning';
-  if (h < 17) return 'Good afternoon';
-  return 'Good evening';
-}
 
 String _ago(DateTime t) {
   final d = DateTime.now().difference(t);
@@ -273,257 +268,264 @@ class TeacherHomeScreen extends StatelessWidget {
       ...classes.where((c) => !_meetsToday(c.schedule)),
     ];
 
-    return AppPage(
-      title: '${_greeting()}, ${state.profile.firstName}',
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
+    return GreetingBuilder(
+      builder: (context, now) => AppPage(
+        title: greetingWithName(now, state.profile.firstName),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AppNavIconButton(
+              icon: CupertinoIcons.bell,
+              badge: unread,
+              semanticLabel: unread == 0
+                  ? 'Notifications'
+                  : 'Notifications, $unread unread',
+              onPressed: () => _showNotifications(context, state),
+            ),
+            Semantics(
+              button: true,
+              label: 'Profile',
+              child: CupertinoButton(
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(44, 44),
+                onPressed: () =>
+                    pushPage(context, const TeacherProfileScreen()),
+                child: AppAvatar(
+                  state.profile.initials,
+                  size: 30,
+                  image: state.avatarImage,
+                ),
+              ),
+            ),
+          ],
+        ),
         children: [
-          AppNavIconButton(
-            icon: CupertinoIcons.bell,
-            badge: unread,
-            semanticLabel: unread == 0
-                ? 'Notifications'
-                : 'Notifications, $unread unread',
-            onPressed: () => _showNotifications(context, state),
-          ),
-          Semantics(
-            button: true,
-            label: 'Profile',
-            child: CupertinoButton(
-              padding: EdgeInsets.zero,
-              minimumSize: const Size(44, 44),
-              onPressed: () => pushPage(context, const TeacherProfileScreen()),
-              child: AppAvatar(
-                state.profile.initials,
-                size: 30,
-                image: state.avatarImage,
-              ),
-            ),
-          ),
-        ],
-      ),
-      children: [
-        // Hero action card
-        GlassSurface(
-          padding: const EdgeInsets.all(AppSpacing.standard),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const AppIconBadge(icon: CupertinoIcons.sparkles, size: 36),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(
-                    child: Text(
-                      'What are you preparing next?',
-                      style: AppTypography.title3,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              Text(
-                '${_plural(state.lessons.length, 'lesson plan')} and '
-                '${_plural(state.exams.length, 'exam')} so far. Demo AI drafts '
-                'them from your class and topic.',
-                style: AppTypography.bodySecondary,
-              ),
-              const SizedBox(height: AppSpacing.standard),
-              _ActionPair(
-                first: AppButton(
-                  label: 'New lesson',
-                  icon: CupertinoIcons.book,
-                  onPressed: () =>
-                      pushPage(context, const CreateLessonPlanScreen()),
-                ),
-                second: AppButton(
-                  label: 'Create exam',
-                  icon: CupertinoIcons.doc_text,
-                  style: AppButtonStyle.tinted,
-                  onPressed: () =>
-                      pushPage(context, const AssessmentGeneratorSetupScreen()),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: AppSpacing.standard),
-
-        // Stat tiles
-        Row(
-          children: [
-            Expanded(
-              child: AppTap(
-                onTap: () => nav.goTo(1),
-                child: AppStat(
-                  value: '${classes.length}',
-                  label: 'Classes',
-                  icon: CupertinoIcons.rectangle_stack,
-                ),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: AppTap(
-                onTap: () => nav.goTo(1),
-                child: AppStat(
-                  value: '${state.totalStudents}',
-                  label: 'Students',
-                  icon: CupertinoIcons.person_2,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.md),
-        Row(
-          children: [
-            Expanded(
-              child: AppTap(
-                onTap: () => nav.goTo(3),
-                child: AppStat(
-                  value: '${review.length}',
-                  label: 'Exams to review',
-                  icon: CupertinoIcons.doc_checkmark,
-                  color: review.isEmpty ? AppColors.primary : AppColors.warning,
-                ),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: AppTap(
-                onTap: () => nav.goTo(4),
-                child: AppStat(
-                  value: overallAvg == null ? '—' : '$overallAvg%',
-                  label: 'Average score',
-                  icon: CupertinoIcons.chart_bar,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.lg),
-
-        // Quick links
-        const AppSectionTitle('Quick links'),
-        Row(
-          children: [
-            Expanded(
-              child: _QuickLink(
-                icon: CupertinoIcons.rectangle_stack,
-                label: 'Classes',
-                onTap: () => nav.goTo(1),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: _QuickLink(
-                icon: CupertinoIcons.book,
-                label: 'Lessons',
-                onTap: () => nav.goTo(2),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: _QuickLink(
-                icon: CupertinoIcons.doc_text,
-                label: 'Exams',
-                onTap: () => nav.goTo(3),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: _QuickLink(
-                icon: CupertinoIcons.chart_bar_alt_fill,
-                label: 'Reports',
-                onTap: () => nav.goTo(4),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.lg),
-
-        // Awaiting review
-        AppSectionTitle(
-          'Awaiting review',
-          actionLabel: review.isEmpty ? null : 'All exams',
-          onAction: () => nav.goTo(3),
-        ),
-        if (review.isEmpty)
+          // Hero action card
           GlassSurface(
             padding: const EdgeInsets.all(AppSpacing.standard),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const AppIconBadge(
-                  icon: CupertinoIcons.checkmark_seal_fill,
-                  size: 36,
+                Row(
+                  children: [
+                    const AppIconBadge(icon: CupertinoIcons.sparkles, size: 36),
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(
+                      child: Text(
+                        'What are you preparing next?',
+                        style: AppTypography.title3,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: AppSpacing.md),
-                Expanded(
-                  child: Text(
-                    'All caught up. Scanned papers that need a second look will appear here.',
-                    style: AppTypography.bodySecondary,
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  '${_plural(state.lessons.length, 'lesson plan')} and '
+                  '${_plural(state.exams.length, 'exam')} so far. Demo AI drafts '
+                  'them from your class and topic.',
+                  style: AppTypography.bodySecondary,
+                ),
+                const SizedBox(height: AppSpacing.standard),
+                _ActionPair(
+                  first: AppButton(
+                    label: 'New lesson',
+                    icon: CupertinoIcons.book,
+                    onPressed: () =>
+                        pushPage(context, const CreateLessonPlanScreen()),
+                  ),
+                  second: AppButton(
+                    label: 'Create exam',
+                    icon: CupertinoIcons.doc_text,
+                    style: AppButtonStyle.tinted,
+                    onPressed: () => pushPage(
+                      context,
+                      const AssessmentGeneratorSetupScreen(),
+                    ),
                   ),
                 ),
               ],
             ),
-          )
-        else
-          AppSection(
-            margin: EdgeInsets.zero,
+          ),
+          const SizedBox(height: AppSpacing.standard),
+
+          // Stat tiles
+          Row(
             children: [
-              for (final e in review)
-                AppRow(
-                  icon: CupertinoIcons.doc_checkmark,
-                  iconColor: AppColors.warning,
-                  title: e.title,
-                  subtitle:
-                      '${e.submissions.where((s) => s.needsReview).length} of '
-                      '${e.submissions.length} papers need review',
-                  chevron: true,
-                  onTap: () => pushFullScreen(
-                    context,
-                    ExamSubmissionsAiGradingScreen(examId: e.id),
+              Expanded(
+                child: AppTap(
+                  onTap: () => nav.goTo(1),
+                  child: AppStat(
+                    value: '${classes.length}',
+                    label: 'Classes',
+                    icon: CupertinoIcons.rectangle_stack,
                   ),
                 ),
-            ],
-          ),
-        const SizedBox(height: AppSpacing.lg),
-
-        // Classes
-        AppSectionTitle(
-          'Today’s classes',
-          actionLabel: classes.isEmpty ? null : 'See all',
-          onAction: () => nav.goTo(1),
-        ),
-        if (classes.isEmpty)
-          AppEmptyState(
-            icon: CupertinoIcons.rectangle_stack,
-            title: 'No classes yet',
-            message: 'Create your first class to see your timetable here.',
-            actionLabel: 'Create class',
-            onAction: () => _createClassFlow(context),
-          )
-        else
-          AppSection(
-            margin: EdgeInsets.zero,
-            footer: 'Classes meeting today are listed first.',
-            children: [
-              for (final c in ordered)
-                AppRow(
-                  icon: CupertinoIcons.book,
-                  title: _classTitle(c),
-                  subtitle: _classSubtitle(c),
-                  trailing: _meetsToday(c.schedule)
-                      ? const AppPill('Today', tone: AppTone.success)
-                      : null,
-                  chevron: true,
-                  onTap: () =>
-                      pushPage(context, ClassDetailScreen(classId: c.id)),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: AppTap(
+                  onTap: () => nav.goTo(1),
+                  child: AppStat(
+                    value: '${state.totalStudents}',
+                    label: 'Students',
+                    icon: CupertinoIcons.person_2,
+                  ),
                 ),
+              ),
             ],
           ),
-      ],
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            children: [
+              Expanded(
+                child: AppTap(
+                  onTap: () => nav.goTo(3),
+                  child: AppStat(
+                    value: '${review.length}',
+                    label: 'Exams to review',
+                    icon: CupertinoIcons.doc_checkmark,
+                    color: review.isEmpty
+                        ? AppColors.primary
+                        : AppColors.warning,
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: AppTap(
+                  onTap: () => nav.goTo(4),
+                  child: AppStat(
+                    value: overallAvg == null ? '—' : '$overallAvg%',
+                    label: 'Average score',
+                    icon: CupertinoIcons.chart_bar,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.lg),
+
+          // Quick links
+          const AppSectionTitle('Quick links'),
+          Row(
+            children: [
+              Expanded(
+                child: _QuickLink(
+                  icon: CupertinoIcons.rectangle_stack,
+                  label: 'Classes',
+                  onTap: () => nav.goTo(1),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: _QuickLink(
+                  icon: CupertinoIcons.book,
+                  label: 'Lessons',
+                  onTap: () => nav.goTo(2),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: _QuickLink(
+                  icon: CupertinoIcons.doc_text,
+                  label: 'Exams',
+                  onTap: () => nav.goTo(3),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: _QuickLink(
+                  icon: CupertinoIcons.chart_bar_alt_fill,
+                  label: 'Reports',
+                  onTap: () => nav.goTo(4),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.lg),
+
+          // Awaiting review
+          AppSectionTitle(
+            'Awaiting review',
+            actionLabel: review.isEmpty ? null : 'All exams',
+            onAction: () => nav.goTo(3),
+          ),
+          if (review.isEmpty)
+            GlassSurface(
+              padding: const EdgeInsets.all(AppSpacing.standard),
+              child: Row(
+                children: [
+                  const AppIconBadge(
+                    icon: CupertinoIcons.checkmark_seal_fill,
+                    size: 36,
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Text(
+                      'All caught up. Scanned papers that need a second look will appear here.',
+                      style: AppTypography.bodySecondary,
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            AppSection(
+              margin: EdgeInsets.zero,
+              children: [
+                for (final e in review)
+                  AppRow(
+                    icon: CupertinoIcons.doc_checkmark,
+                    iconColor: AppColors.warning,
+                    title: e.title,
+                    subtitle:
+                        '${e.submissions.where((s) => s.needsReview).length} of '
+                        '${e.submissions.length} papers need review',
+                    chevron: true,
+                    onTap: () => pushFullScreen(
+                      context,
+                      ExamSubmissionsAiGradingScreen(examId: e.id),
+                    ),
+                  ),
+              ],
+            ),
+          const SizedBox(height: AppSpacing.lg),
+
+          // Classes
+          AppSectionTitle(
+            'Today’s classes',
+            actionLabel: classes.isEmpty ? null : 'See all',
+            onAction: () => nav.goTo(1),
+          ),
+          if (classes.isEmpty)
+            AppEmptyState(
+              icon: CupertinoIcons.rectangle_stack,
+              title: 'No classes yet',
+              message: 'Create your first class to see your timetable here.',
+              actionLabel: 'Create class',
+              onAction: () => _createClassFlow(context),
+            )
+          else
+            AppSection(
+              margin: EdgeInsets.zero,
+              footer: 'Classes meeting today are listed first.',
+              children: [
+                for (final c in ordered)
+                  AppRow(
+                    icon: CupertinoIcons.book,
+                    title: _classTitle(c),
+                    subtitle: _classSubtitle(c),
+                    trailing: _meetsToday(c.schedule)
+                        ? const AppPill('Today', tone: AppTone.success)
+                        : null,
+                    chevron: true,
+                    onTap: () =>
+                        pushPage(context, ClassDetailScreen(classId: c.id)),
+                  ),
+              ],
+            ),
+        ],
+      ),
     );
   }
 }

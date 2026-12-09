@@ -226,6 +226,7 @@ export default function planDetailPage({ params }) {
   }
 
   region = asyncRegion({
+    label: 'Loading plan…',
     load: async () => {
       try {
         const [plan, catalog] = await Promise.all([get(`/plans/${id}`), loadPlans({ fresh: true })]);

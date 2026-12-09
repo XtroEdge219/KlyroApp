@@ -183,8 +183,8 @@ function summarize(id, usage, { trialUsers = 0, trialPlan = TRIAL_PLAN } = {}) {
     productIdYearly: p.productIdYearly,
     sellable: Boolean(p.productId) && p.active,
     limits: p.limits,
-    isTrialPlan: id === trialPlan,
-    trialUsers: id === trialPlan ? trialUsers : 0,
+    isTrialPlan: id === trialPlan && id !== 'free',
+    trialUsers: id === trialPlan && id !== 'free' ? trialUsers : 0,
     subscribers: u,
     canDelete: block === null,
     deleteBlockedReason: block,
@@ -288,8 +288,8 @@ function assertCatalog(doc) {
     for (const pid of [p.productId, p.productIdYearly]) if (pid) clash(products, pid, `Product id ${pid}`);
   }
   const trial = doc.plans[doc.trialPlan];
-  if (!trial || doc.trialPlan === 'free' || trial.active === false) {
-    throw badRequest('The free trial needs an active paid plan to grant.', 'invalid_field');
+  if (!trial || trial.active === false) {
+    throw badRequest('The free trial needs an active plan to grant, or Free to turn it off.', 'invalid_field');
   }
 }
 
@@ -500,14 +500,14 @@ export async function deletePlan(req) {
   return { ok: true };
 }
 
-// PUT /api/admin/trial-settings — { days: 1..90, plan } what a free trial grants and for how long.
+// PUT /api/admin/trial-settings — { days: 1..90, plan } what a free trial grants and for how long. plan 'free' turns the trial off.
 export async function updateTrialSettings(req) {
   const body = req.body ?? {};
   let changed = [];
   await mutateCatalog(req, (doc) => {
     const days = body.days === undefined ? doc.trialDays : int(body.days, 'Trial length', [1, 90]);
     const plan = body.plan === undefined ? doc.trialPlan : String(body.plan);
-    if (!doc.plans[plan] || plan === 'free') throw badRequest('Pick a paid plan for the trial.', 'invalid_field');
+    if (!doc.plans[plan]) throw badRequest('Pick a plan for the trial, or Free for no trial.', 'invalid_field');
     changed = [days !== doc.trialDays && 'days', plan !== doc.trialPlan && 'plan'].filter(Boolean);
     doc.trialDays = days;
     doc.trialPlan = plan;

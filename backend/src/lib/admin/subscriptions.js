@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { query, tx } from '../db.js';
 import { HttpError, notFound } from '../http.js';
-import { PAID_PLAN_IDS, assignablePlanIds, planNames } from '../plans.js';
+import { PAID_PLAN_IDS, assignablePlanIds, planNames, trialOffered } from '../plans.js';
 import {
   getView,
   hasPaidAccess,
@@ -350,6 +350,9 @@ export async function revokeSubscription(req) {
 export async function extendTrial(req) {
   const id = uuidParam(req.params.id);
   const days = intField(req.body.days, 'Days', { min: 1, max: 90 });
+  if (!trialOffered()) {
+    throw new HttpError(409, 'The free trial is turned off (its plan is Free). Pick a trial plan on the Plans page, or give a plan instead.', 'trial_off');
+  }
   await tx(async (db) => {
     const user = await loadUser(db, id);
     const row = await lockRow(db, id);

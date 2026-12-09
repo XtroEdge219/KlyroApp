@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 
 import 'package:studybuddy/core/navigation/tab_nav.dart';
+import 'package:studybuddy/core/services/greeting.dart';
 import 'package:studybuddy/core/services/library/material_ingest.dart';
 import 'package:studybuddy/core/services/library/scan_camera.dart';
 import 'package:studybuddy/core/services/permissions/device_permissions.dart';
@@ -20,6 +21,7 @@ import 'package:studybuddy/core/state/app_state.dart';
 import 'package:studybuddy/core/theme/app_theme.dart';
 import 'package:studybuddy/core/widgets/common_widgets.dart';
 import 'package:studybuddy/core/widgets/glass.dart';
+import 'package:studybuddy/core/widgets/greeting_builder.dart';
 import 'package:studybuddy/core/widgets/ios_widgets.dart';
 import 'package:studybuddy/core/widgets/progress_widgets.dart';
 import 'package:studybuddy/models/models.dart';
@@ -302,12 +304,6 @@ class StudentHomeScreen extends StatelessWidget {
     'December',
   ];
 
-  String _greeting(DateTime now) => now.hour < 12
-      ? 'Good morning'
-      : now.hour < 18
-      ? 'Good afternoon'
-      : 'Good evening';
-
   String _dateLine(DateTime now) =>
       '${_weekdays[now.weekday - 1]}, ${now.day} ${_months[now.month - 1]}';
 
@@ -337,15 +333,17 @@ class StudentHomeScreen extends StatelessWidget {
       showNavigationBar: false,
       onRefresh: state.refreshAssignments,
       children: [
-        _HomeHeader(
-          eyebrow: _greeting(now),
-          name: state.profile.firstName,
-          initials: state.profile.initials,
-          image: state.avatarImage,
-          date: _dateLine(now),
-          unread: state.unreadCount,
-          onProfile: () => TabNav.of(context).goTo(4),
-          onBell: () => showStudentNotificationsSheet(context),
+        GreetingBuilder(
+          builder: (context, now) => _HomeHeader(
+            eyebrow: greetingFor(now),
+            name: state.profile.firstName,
+            initials: state.profile.initials,
+            image: state.avatarImage,
+            date: _dateLine(now),
+            unread: state.unreadCount,
+            onProfile: () => TabNav.of(context).goTo(4),
+            onBell: () => showStudentNotificationsSheet(context),
+          ),
         ),
         const SizedBox(height: AppSpacing.xl),
         const AssignedToYouSection(),

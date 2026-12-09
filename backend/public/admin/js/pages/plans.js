@@ -121,8 +121,12 @@ export default function plansPage() {
         h(
           'div',
           { class: 'trial-text' },
-          h('strong', null, `Free trial · ${plural(d.trial.days, 'day')} of ${trialPlan?.name ?? d.trial.plan}`),
-          h('span', null, trialUsers ? `${plural(trialUsers, 'person is', 'people are')} on a trial right now. New accounts start one automatically.` : 'Nobody is on a trial right now. New accounts start one automatically.'),
+          d.trial.plan === 'free'
+            ? [h('strong', null, 'Free trial · Off'), h('span', null, `New accounts start on ${trialPlan?.name ?? 'Free'}. Pick a trial plan to offer one again.`)]
+            : [
+                h('strong', null, `Free trial · ${plural(d.trial.days, 'day')} of ${trialPlan?.name ?? d.trial.plan}`),
+                h('span', null, trialUsers ? `${plural(trialUsers, 'person is', 'people are')} on a trial right now. New accounts start one automatically.` : 'Nobody is on a trial right now. New accounts start one automatically.'),
+              ],
         ),
         btn('Edit trial', { icon: 'pencil', onclick: () => trialDialog(d.trial).then((ok) => ok && refresh()) }),
       ),
@@ -133,6 +137,7 @@ export default function plansPage() {
   }
 
   region = asyncRegion({
+    label: 'Loading plans…',
     load: () => loadPlans({ fresh: true }),
     view,
     emptyWhen: (d) => !d.plans.length,

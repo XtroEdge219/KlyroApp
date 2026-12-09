@@ -649,7 +649,7 @@ void _showSubscriptionTerms(BuildContext context, {required bool privacy}) {
 // ───────────────────────────── Free-trial page ─────────────────────────────
 
 /// Shown once, right after a new account is created and before the home
-/// screen: "Start your 7-day FREE trial to continue".
+/// screen: "Start your 3-day FREE trial to continue".
 ///
 /// The trial is created and timed by the server and belongs to the account, so
 /// reinstalling the app or signing in on another phone never loses it and

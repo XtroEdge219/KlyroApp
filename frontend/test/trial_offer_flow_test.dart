@@ -77,7 +77,7 @@ void main() {
     expect(find.text('Quick actions'), findsNothing);
     expect(state.subscription.info.onTrial, isFalse);
 
-    await _tap(tester, 'Start my 7-day free trial');
+    await _tap(tester, 'Start my 3-day free trial');
     expect(find.byType(TrialOfferScreen), findsNothing);
     expect(state.trialOfferPending, isFalse);
     expect(state.subscription.info.onTrial, isTrue);
@@ -126,7 +126,7 @@ void main() {
         ),
       );
       await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('Start my 7-day free trial'), findsOneWidget);
+      expect(find.text('Start my 3-day free trial'), findsOneWidget);
       expect(tester.takeException(), isNull, reason: '$size');
     }
   });
