@@ -3,6 +3,7 @@ import { badRequest, cleanEmail, HttpError, notFound } from '../http.js';
 import { exposeDevCodes, sendCodeEmail, sendInviteEmail } from '../mailer.js';
 import { describeDevice } from '../devices.js';
 import { createOtp, revokeAllRefreshTokens, revokeSession } from '../security.js';
+import { cancelStripeForUser } from '../stripeBilling.js';
 import { getView } from '../subscriptions.js';
 import {
   containsPattern,
@@ -384,17 +385,27 @@ export async function revokeUserSession(req) {
   return { ok: true };
 }
 
-// DELETE /api/admin/users/:id — { confirmEmail }. Removes the account and all its data.
+// DELETE /api/admin/users/:id — { confirmEmail }. Removes the account and all its data. A card subscription is
+// cancelled first (like DELETE /api/me); an App Store one can only be cancelled by the user, so `appStoreRenews`
+// tells the panel to say so.
 export async function deleteUser(req) {
   const user = await loadUser(uuidParam(req.params.id));
   if (String(req.body?.confirmEmail ?? '').trim().toLowerCase() !== user.email.toLowerCase()) {
-    throw badRequest('Type the account’s email to confirm deleting it.', 'confirm_mismatch');
+    throw badRequest(`That email doesn’t match. Type ${user.email} to confirm.`, 'confirm_mismatch');
   }
+  const { rows } = await query(
+    `SELECT provider = 'apple' AND original_transaction_id IS NOT NULL AND auto_renew
+            AND status IN ('active','grace','billing_retry') AS apple_renews
+       FROM subscriptions WHERE user_id = $1`,
+    [user.id],
+  );
+  const appStoreRenews = Boolean(rows[0]?.apple_renews);
+  await cancelStripeForUser(user.id); // stop card billing before the row that links it is gone
   await tx(async (db) => {
     await db.query('DELETE FROM users WHERE id = $1', [user.id]); // cascades to all data
-    await audit(req, 'user.delete', target(user, { role: user.role }), db);
+    await audit(req, 'user.delete', target(user, { role: user.role, ...(appStoreRenews ? { appStoreRenews } : {}) }), db);
   });
-  return { ok: true };
+  return { ok: true, appStoreRenews };
 }
 
 // ───────── Data export (access request) ─────────

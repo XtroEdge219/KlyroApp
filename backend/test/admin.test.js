@@ -301,12 +301,30 @@ describe('suspending and deleting', () => {
   test('delete needs the exact email and removes the account', async () => {
     const u = await signUp('gone');
     assert.equal((await api('DELETE', `/users/${u.id}`, { confirmEmail: 'someone@else.test' })).status, 400);
-    assert.equal((await api('DELETE', `/users/${u.id}`, { confirmEmail: u.email.toUpperCase() })).status, 200);
+    const gone = await api('DELETE', `/users/${u.id}`, { confirmEmail: ` ${u.email.toUpperCase()} ` });
+    assert.equal(gone.status, 200);
+    assert.equal(gone.data.appStoreRenews, false);
     assert.equal((await api('GET', `/users/${u.id}`)).status, 404);
     assert.equal((await call('GET', '/api/me', undefined, u.token)).status, 401);
     // the audit trail keeps the email even though the account is gone
     const log = await api('GET', `/audit?action=user.delete&q=${encodeURIComponent(u.email)}`);
     assert.equal(log.data.items[0].targetLabel, u.email);
+  });
+
+  test('deleting an App Store subscriber says the subscription still renews', async () => {
+    const u = await signUp('apple-gone');
+    await pool.query(
+      `INSERT INTO subscriptions (user_id, plan, status, provider, original_transaction_id, auto_renew, access_until)
+       VALUES ($1, 'pro', 'active', 'apple', $2, true, now() + interval '20 days')
+       ON CONFLICT (user_id) DO UPDATE SET plan = 'pro', status = 'active', provider = 'apple',
+         original_transaction_id = EXCLUDED.original_transaction_id, auto_renew = true, access_until = EXCLUDED.access_until`,
+      [u.id, `test-${u.id}`],
+    );
+    const res = await api('DELETE', `/users/${u.id}`, { confirmEmail: u.email });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.appStoreRenews, true);
+    const log = await api('GET', `/audit?action=user.delete&q=${encodeURIComponent(u.email)}`);
+    assert.equal(log.data.items[0].details.appStoreRenews, true);
   });
 });
 

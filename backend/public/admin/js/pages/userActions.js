@@ -1,4 +1,4 @@
-import { get, post } from '../api.js';
+import { del, get, post } from '../api.js';
 import { attempt, confirmDialog, formDialog, toast } from '../components.js';
 import { changePlanDialog } from './planDialog.js';
 
@@ -24,6 +24,31 @@ export async function suspendUser({ id, email }) {
     onSubmit: (v) => post(`/users/${id}/suspend`, { reason: v.reason }),
   });
   if (ok) toast('Account suspended');
+  return ok;
+}
+
+const DELETES = {
+  teacher: 'their classes (students lose access to them), exams and results, lesson plans, question papers',
+  student: 'their library, quizzes, flashcards, test results, class memberships',
+};
+
+/** Permanently removes the account after the admin types its email. The server cancels a card subscription first. */
+export async function deleteUser({ id, email, role }) {
+  let appStoreRenews = false;
+  const ok = await formDialog({
+    title: 'Delete this account?',
+    description: `This permanently removes ${email} and everything in it: ${DELETES[role] ?? DELETES.student} and the subscription record. A card subscription is cancelled. It can’t be undone; suspend the account instead if you may need it back.`,
+    fields: [{ name: 'confirmEmail', label: 'Type the account’s email to confirm', type: 'email', required: true, placeholder: email, maxlength: 254 }],
+    submitLabel: 'Delete permanently',
+    danger: true,
+    onSubmit: async (v) => {
+      appStoreRenews = (await del(`/users/${id}`, { confirmEmail: v.confirmEmail.trim() })).appStoreRenews;
+    },
+  });
+  if (ok) {
+    toast('Account deleted');
+    if (appStoreRenews) toast('Their App Store subscription keeps renewing until they cancel it in their Apple ID settings.', 'error');
+  }
   return ok;
 }
 

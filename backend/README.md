@@ -237,7 +237,8 @@ add others on **Admins & security**. There is no sign-up. Set `ADMIN_PANEL=false
 - **Overview**: totals, new accounts and AI usage per day, plan split, accounts needing attention, recent admin activity.
 - **Users**: search plus a Filters panel (role, plan, status, sign-in method, joined, last active; applied filters show as removable chips;
   `GET /users?q=&role=&plan=&status=&signin=&joined=&active=&sort=`), detail page, suspend/reinstate (revokes sessions, blocks sign-in with 403 `account_suspended`), sign a
-  device or every device out, unlock a locked login, delete (typed email), change plan (Free/Starter/Pro, with a length or no end date), start/extend/reset a trial.
+  device or every device out, unlock a locked login, delete (`DELETE /users/:id {confirmEmail}`, 400 `confirm_mismatch`; cancels a Stripe
+  subscription first, then cascades all data; `appStoreRenews: true` in the response and audit when an App Store subscription keeps renewing), change plan (Free/Starter/Pro, with a length or no end date), start/extend/reset a trial.
   The list page has four headline tiles (`GET /users/summary`: total, active, unverified, Pro; clicking one filters the table), quick pills, row
   checkboxes, a "⋯" menu per row and a **User Details** side panel (click a row: change plan, reset password, suspend/reinstate, last audit entries).
   **Export CSV** (`GET /users/export?<list filters>&ids=a,b`, max 5000 rows, formula-safe, audited as `users.export`) downloads the filtered or selected rows.

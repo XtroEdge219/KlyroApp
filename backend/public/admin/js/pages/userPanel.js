@@ -4,7 +4,7 @@ import { h, icon } from '../dom.js';
 import { dropdownOpen } from '../dropdown.js';
 import { actionLabel, describeDetails, fmtDate, fmtNum, relTime, ROLE_LABEL } from '../format.js';
 import { learningTitle, learningView } from './learning.js';
-import { changePlanFor, reinstateUser, sendPasswordReset, suspendUser } from './userActions.js';
+import { changePlanFor, deleteUser, reinstateUser, sendPasswordReset, suspendUser } from './userActions.js';
 import { planBadge } from './users.js';
 
 let current = null; // one panel at a time
@@ -12,10 +12,10 @@ let current = null; // one panel at a time
 /**
  * Side panel with a quick view of one account and its most common actions.
  * `onChanged()` is called after anything that changes the account, so the list can refresh;
- * `onClose()` once the panel is gone.
+ * `onDeleted()` after the account was deleted from the panel (falls back to `onChanged`), `onClose()` once the panel is gone.
  * Returns { close }.
  */
-export function openUserPanel({ id, onChanged, onClose }) {
+export function openUserPanel({ id, onChanged, onDeleted, onClose }) {
   current?.close();
   const previous = document.activeElement;
   const titleId = 'user-panel-title';
@@ -67,6 +67,11 @@ export function openUserPanel({ id, onChanged, onClose }) {
   function reload() {
     region.refresh();
     onChanged?.();
+  }
+  async function remove(target) {
+    if (!(await deleteUser(target))) return;
+    close();
+    (onDeleted ?? onChanged)?.();
   }
 
   function body(d) {
@@ -121,6 +126,7 @@ export function openUserPanel({ id, onChanged, onClose }) {
         user.suspended
           ? tone(btn('Reinstate Account', { variant: 'secondary', icon: 'shield', onclick: () => run(() => reinstateUser(target)) }), 'brand')
           : tone(btn('Suspend Account', { variant: 'secondary', icon: 'ban', onclick: () => run(() => suspendUser(target)) }), 'danger'),
+        tone(btn('Delete Account', { variant: 'secondary', icon: 'trash', onclick: () => remove({ ...target, role: user.role }) }), 'danger'),
         h('a', { class: 'panel-link', href: `#/users/${user.id}`, onclick: () => close() }, 'Open full profile', icon('external', 14)),
       ),
       h(

@@ -5,6 +5,7 @@ import { actionLabel, describeDetails, fmtDate, fmtDateTime, isForever, fmtMs, f
 import { planLabel, plansNow } from '../plansStore.js';
 import { changePlanDialog } from './planDialog.js';
 import { learningTitle, learningView } from './learning.js';
+import { deleteUser } from './userActions.js';
 import { planBadge } from './users.js';
 
 const STATUS_TEXT = {
@@ -74,18 +75,8 @@ function view(d, reload) {
       }
     });
   const remove = () =>
-    formDialog({
-      title: 'Delete this account?',
-      description: 'This permanently removes the account and everything in it: library, quizzes, flashcards, classes and subscription record. It can’t be undone.',
-      fields: [{ name: 'confirmEmail', label: `Type ${user.email} to confirm`, required: true, type: 'email' }],
-      submitLabel: 'Delete permanently',
-      danger: true,
-      onSubmit: (v) => del(`/users/${id}`, { confirmEmail: v.confirmEmail }),
-    }).then((ok) => {
-      if (ok) {
-        toast('Account deleted');
-        location.hash = user.role === 'teacher' ? '#/teachers' : '#/students';
-      }
+    deleteUser({ id, email: user.email, role: user.role }).then((ok) => {
+      if (ok) location.hash = user.role === 'teacher' ? '#/teachers' : '#/students';
     });
 
   const changePlan = () =>

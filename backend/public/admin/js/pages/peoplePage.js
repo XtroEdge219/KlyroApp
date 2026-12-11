@@ -8,7 +8,7 @@ import { actionMenu } from '../menu.js';
 import { planFilterOptions } from '../plansStore.js';
 import { replaceQuery } from '../router.js';
 import { dash, scoreCell } from './learning.js';
-import { changePlanFor, copyText, reinstateUser, sendPasswordReset, suspendUser } from './userActions.js';
+import { changePlanFor, copyText, deleteUser, reinstateUser, sendPasswordReset, suspendUser } from './userActions.js';
 import { closeUserPanel, openUserPanel } from './userPanel.js';
 import { planBadge } from './users.js';
 
@@ -129,13 +129,21 @@ export default function peoplePage(role) {
       for (const [id, cell] of cells) cell.closest('tr')?.classList.toggle('is-open', id === openId);
     };
     function openPanel(id) {
-      openUserPanel({ id, onChanged: reload, onClose: () => { openId = null; paintOpen(); } });
+      openUserPanel({ id, onChanged: reload, onDeleted: () => removed(id), onClose: () => { openId = null; paintOpen(); } });
       openId = id;
       paintOpen();
     }
 
     const reload = () => {
       region.refresh();
+      stats.refresh();
+    };
+    // After a delete: close its panel and reload; a now-empty last page steps back one.
+    const removed = (id) => {
+      if (openId === id) closeUserPanel();
+      const rows = cells.size;
+      if (rows === 1 && state.page > 1) change({ page: state.page - 1 });
+      else region.refresh();
       stats.refresh();
     };
 
@@ -197,6 +205,7 @@ export default function peoplePage(role) {
                       p.suspended
                         ? { label: 'Reinstate account', icon: 'shield', onSelect: () => reinstateUser({ id: p.id, email: p.email }).then((ok) => ok && reload()) }
                         : { label: 'Suspend account', icon: 'ban', danger: true, onSelect: () => suspendUser({ id: p.id, email: p.email }).then((ok) => ok && reload()) },
+                      { label: 'Delete account', icon: 'trash', danger: true, onSelect: () => deleteUser({ id: p.id, email: p.email, role }).then((ok) => ok && removed(p.id)) },
                     ],
                   }),
               },

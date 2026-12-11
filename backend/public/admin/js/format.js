@@ -192,6 +192,7 @@ export function detailParts(action, d = {}) {
   if (d.recipients !== undefined) parts.push(`${fmtNum(d.recipients)} recipients`);
   if (d.released !== undefined) parts.push(`${fmtNum(d.released)} given back`);
   if (d.role && (action === 'user.delete' || action === 'user.invite')) parts.push(d.role);
+  if (action === 'user.delete' && d.appStoreRenews) parts.push('App Store subscription still renews');
   if (action === 'subscriptions.export' && d.count !== undefined) parts.push(`${fmtNum(d.count)} rows`);
   if (action === 'audit.export' && d.count !== undefined) parts.push(`${fmtNum(d.count)} rows`);
   if (action === 'usage.export' && d.count !== undefined) parts.push(`${fmtNum(d.count)} ${d.role ?? 'person'}s · last ${d.days} days`);

@@ -393,7 +393,7 @@ endpoints are in `backend/README.md` ("Admin panel"). Create an admin with `npm 
   and only delete them in `after()`, so a killed run leaves them behind. `setup.mjs` therefore uses `TEST_DATABASE_URL` and **refuses a non-localhost
   `DATABASE_URL`** (the live Neon DB the admin panel shows) unless `ALLOW_SHARED_TEST_DB=1`. Test DB (2026-12-09): a local Postgres cluster in `H:/pgtest/data`
   (`TEST_PG_DATA`), `TEST_DATABASE_URL=…localhost:5544/studybuddy_test`; `npm test`'s `pretest` (`scripts/test-db.mjs ensure`) starts it, creates the DB and
-  loads `db/schema.sql`; `npm run testdb:stop`. 301/301 pass against it. To click through the panel without the live DB, run a second `next dev --webpack`
+  loads `db/schema.sql`; `npm run testdb:stop`. 302/302 pass against it. To click through the panel without the live DB, run a second `next dev --webpack`
   from a copy of `backend/` with `DATABASE_URL` set to the test URL (a second `next dev` in the same folder is refused).
   2026-12-07 cleanup of the live DB: 114 test users, 23 test admins, 259 test audit rows, 10 announcements, 30 fake Apple notifications (txn `900000000999`),
   9 orphan trial claims, rate-limit rows. Left: 2 real users, 1 admin.
@@ -436,7 +436,11 @@ endpoints are in `backend/README.md` ("Admin panel"). Create an admin with `npm 
   (`pages/learning.js`) links to the filtered lists (`?owner=` / `?teacher=`); teacher tile "Results published" = `exams.status='published'`,
   not handed out. Overview shows their counts too. Sheets close on route change (`sheet.js`).
   CSS gotchas: `.table-cards` right-aligns `.cell-wrap` only under 720 px (first cell stays left); `.page-tabs .segmented` is `max-width: none`
-  so the pill covers every tab while `.page-tabs` scrolls on phones. Tests: 301/301 (`npm test`).
+  so the pill covers every tab while `.page-tabs` scrolls on phones. Tests: 302/302 (`npm test`).
+- Delete account (2026-12-11): Students/Teachers row ⋯ menu, the side panel ("Delete Account") and the account page all call `deleteUser` in
+  `pages/userActions.js` (type the account's email, case-insensitive; role-specific list of what goes). Server `deleteUser` (`src/lib/admin/users.js`)
+  cancels a Stripe subscription first (`cancelStripeForUser`), cascades the delete and returns `appStoreRenews` (Apple can't be cancelled
+  server-side → red toast, audit detail "App Store subscription still renews"). Tests in `admin.test.js`.
 - Scrollbars (2026-12-11, `styles.css` tokens `--scroll-thumb*`/`--scroll-track`): slim rounded thumb, no arrow buttons, thicker on hover, green
   while dragged. Chrome ignores `::-webkit-scrollbar` on any element that sets `scrollbar-width`/`scrollbar-color` and draws the system bar
   with arrows (that was the sidebar bug), so use those two only in the Firefox `@supports` block (or as `scrollbar-width: none` for hidden
