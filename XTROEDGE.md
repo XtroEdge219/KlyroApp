@@ -169,6 +169,10 @@ user-safe). Title/subject autofill until the user edits them (`StudyAi.guessSubj
     above 512 KB). `DocThumb` (`student_home_and_chat.dart`; library rows, Home recents, processing header) shows `AppState.docPreview(doc)`, a
     ≤240 px JPEG made on add or downloaded once from `GET /api/docs/:id/scans/1`. It is kept in memory only, and items without a stored picture
     (added before this change, or in offline demo after a restart) keep the icon. Test: "a picture added from files shows its preview" in `library_upload_test.dart`.
+    2026-12-11: a network error while downloading the preview is retried (2/4/8 s, `AppState.previewRetryDelay`) and then again on the next
+    visit; only a 404 is final. Home's "Continue studying" thumb is 56 pt. The user's two "Screenshot 20261117…" items (added 2026-12-09
+    morning) have no stored picture on the server, so they can only show the icon; re-adding the picture fixes it. Test: `test/doc_preview_test.dart`.
+  - `AppRow` titles stop at 2 lines with an ellipsis (`titleLines`, default 2; null = whole title), e.g. long file names in Recent activity.
   - Test hooks: `ScanImageOps.useIsolates = false`, `ScanSessionStore.memory = {}` (set in `test/flutter_test_config.dart`). Tests: scan group in
     `test/library_upload_test.dart`, `test/scan_services_test.dart`, "quiz from scanned text" in `test/ai_quiz_flow_test.dart`, `backend/test/doc-scans.test.js`.
 - **Auto generate** switches (Summary on, Flashcards on, Practice Quiz off by default): flashcards go straight to the deck.
@@ -487,7 +491,7 @@ Supports attached files/photos (`attached:` list of `LibraryDoc`s): attached tex
   reading speed Slow/Normal/Fast (`SpeechService.rate`, `voice_chat_rate_v1`, restored on close). Header shows `aiName` ("Demo AI" without an account).
   Tests: `test/voice_chat_test.dart` (fake voice + fake speech; the screen animates forever, so tests `pump` in steps instead of `pumpAndSettle`).
 - "Attachments are simulated in this demo" / "Attached scan: … (simulated)" on a phone = an APK built before commit `4632068`. The fix is a fresh build
-  (`build apk --release --dart-define-from-file=env/prod.json`), copied to the gitignored repo-root `StudyBuddy.apk` (rebuilt 2026-12-11 as **1.4.8+13**: question sets, question papers, bank; same signing cert as 1.4.7, so it installs as an update).
+  (`build apk --release --dart-define-from-file=env/prod.json`), copied to the gitignored repo-root `StudyBuddy.apk` (rebuilt 2026-12-11 as **1.4.9+14**: question sets, question papers, bank, 2-line row titles, preview retry; same signing cert as 1.4.7, so it installs as an update).
   A version bump touches four places: `pubspec.yaml`, `ErrorReporter.appVersion`, the Profile "Version" row/toast in `student_tests_and_profile.dart`,
   and its expectation in `test/student_tests_profile_test.dart`. Check a build with `aapt2 dump badging <apk>` (`C:\Android\Sdk\build-tools\37.0.0`). To check an APK:
   `unzip -p <apk> lib/arm64-v8a/libapp.so | grep -a -c "Attachments are simulated"` must print 0.

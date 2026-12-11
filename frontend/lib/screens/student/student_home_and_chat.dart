@@ -694,7 +694,7 @@ class _ContinueCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              DocThumb(doc: d),
+              DocThumb(doc: d, size: 56),
               const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: Column(

@@ -623,17 +623,34 @@ class AppState extends ChangeNotifier {
     if (hit != null || doc.kind != DocKind.image) return hit;
     final api = _api;
     if (api != null && api.hasSession && _previewRequested.add(doc.id)) {
-      unawaited(() async {
-        try {
-          final bytes = await api.getBytes('/api/docs/${doc.id}/scans/1');
-          await _makePreview(doc.id, bytes);
-        } on ApiException {
-          // 404: no picture stored for this item.
-        }
-      }());
+      unawaited(_loadPreview(api, doc.id));
     }
     return null;
   }
+
+  /// Downloads an item's first stored picture. A weak connection is retried
+  /// (2, 4, 8 s) and, if it still fails, tried again the next time the item is
+  /// shown; a 404 (no picture stored) is final for this session.
+  Future<void> _loadPreview(ApiClient api, String docId) async {
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        final bytes = await api.getBytes('/api/docs/$docId/scans/1');
+        await _makePreview(docId, bytes);
+        return;
+      } on ApiException catch (e) {
+        if (!e.network) return;
+      }
+      if (previewRetryDelay > Duration.zero) {
+        await Future<void>.delayed(previewRetryDelay * (1 << attempt));
+      }
+      if (!_docs.any((d) => d.id == docId)) return;
+    }
+    _previewRequested.remove(docId);
+  }
+
+  /// First wait between preview download attempts (tests set zero).
+  @visibleForTesting
+  static Duration previewRetryDelay = const Duration(seconds: 2);
 
   Future<void> _makePreview(String docId, Uint8List picture) async {
     try {

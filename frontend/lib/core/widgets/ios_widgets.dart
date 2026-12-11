@@ -488,6 +488,10 @@ class AppRow extends StatefulWidget {
   final VoidCallback? onTap;
   final int subtitleLines;
 
+  /// Long titles (file names, document titles) end in an ellipsis after this
+  /// many lines; null shows the whole title.
+  final int? titleLines;
+
   const AppRow({
     super.key,
     this.icon,
@@ -501,6 +505,7 @@ class AppRow extends StatefulWidget {
     this.destructive = false,
     this.onTap,
     this.subtitleLines = 2,
+    this.titleLines = 2,
   });
 
   @override
@@ -537,6 +542,8 @@ class _AppRowState extends State<AppRow> {
               children: [
                 Text(
                   widget.title,
+                  maxLines: widget.titleLines,
+                  overflow: widget.titleLines == null ? null : TextOverflow.ellipsis,
                   style: AppTypography.body.copyWith(
                     fontSize: 16,
                     color: widget.destructive
