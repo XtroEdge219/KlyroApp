@@ -283,7 +283,7 @@ Server-verified ID token flow; details + Cloud Console setup in `backend/README.
   `GOOGLE_CLIENT_IDS` (Web client id) is set on the Vercel `klyro-app` project (Production) and in `backend/.env`; live `/api/auth/google` no longer
   returns `google_not_configured`. `klyro-web` was rebuilt with `GOOGLE_CLIENT_ID` and deployed from `frontend/site/` (gitignored staging dir; `vercel link --project klyro-web`,
   `vercel deploy --prod`, root `vercel.json` without the build/output fields). Ids for mobile builds are in the gitignored `frontend/env/prod.json` and `ios/Flutter/Google.xcconfig`.
-  Still to do: add the production web origin `https://klyro-web-liart.vercel.app` to the Web client (unverified), a **release** SHA-1 once a keystore exists, and
+  Still to do: add the production web origin `https://klyro-web-livid.vercel.app` to the Web client (unverified), a **release** SHA-1 once a keystore exists, and
   publish the consent screen (or add test users). Not yet tested on a real phone sign-in end to end.
 
 ## Student subjects (select / add / rename / remove)
@@ -586,9 +586,12 @@ blockers are done (sections above). Remaining, from reading the code:
 
 ## Web deploy (Vercel `klyro-web`)
 The `klyro-web` project is **not git-connected**: pushing does not redeploy it (the backend project `klyro-app` does). Deploy by building
-(`flutter build web --release --no-tree-shake-icons --base-href /app/ --dart-define=API_BASE_URL=https://klyro-app-ochre.vercel.app`; under Git Bash
+(`flutter build web --release --no-tree-shake-icons --base-href /app/ --dart-define=API_BASE_URL=https://klyro-app-omega.vercel.app`; under Git Bash
 set `MSYS_NO_PATHCONV=1` or the base href gets mangled), copy the output to `site/app`, add `landing/*` and a `vercel.json` with the `/app/:path*` rewrite,
 then `vercel link --project klyro-web` + `vercel deploy --prod` from `site/`. A stale deploy served an old build for hours.
+2026-12-11: both Vercel projects had been deleted and were recreated by CLI. They are now NOT git-connected: deploy the API with `vercel deploy --prod`
+from `backend/` too. API: `https://klyro-app-omega.vercel.app` (`klyro-app.vercel.app` belongs to someone else; env vars copied from `backend/.env`
+plus a new `CRON_SECRET`). App: `https://klyro-web-livid.vercel.app/app/`.
 Machines without a GPU (VMs, remote desktops: WebGL renderer "Basic Render Driver"/SwiftShader) take seconds per frame, so taps look dead.
 `web/index.html` sets `window.__softwareRendering`; `RenderBudget.watch()` (via `software_rendering*.dart`) then starts in lite mode (no blur, instant pages).
 

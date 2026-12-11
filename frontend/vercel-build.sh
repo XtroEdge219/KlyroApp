@@ -6,7 +6,7 @@
 #   FLUTTER_VERSION  git tag/branch of Flutter to use (default: stable)
 set -euo pipefail
 
-API_BASE_URL="${API_BASE_URL:-https://klyro-app-ochre.vercel.app}"
+API_BASE_URL="${API_BASE_URL:-https://klyro-app-omega.vercel.app}"
 FLUTTER_VERSION="${FLUTTER_VERSION:-stable}"
 
 git config --global --add safe.directory '*'

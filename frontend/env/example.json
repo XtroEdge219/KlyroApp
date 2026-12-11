@@ -1,5 +1,5 @@
 {
-  "API_BASE_URL": "https://klyro-app-ochre.vercel.app",
+  "API_BASE_URL": "https://klyro-app-omega.vercel.app",
   "GOOGLE_CLIENT_ID": "<WEB OAuth client id>.apps.googleusercontent.com",
   "GOOGLE_IOS_CLIENT_ID": "<iOS OAuth client id>.apps.googleusercontent.com"
 }
