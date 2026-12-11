@@ -17,6 +17,8 @@ import '../shared/account_access_screens.dart';
 import '../shared/feedback_screen.dart';
 import '../shared/profile_photo.dart';
 import '../shared/subscription_screens.dart';
+import 'papers/question_bank_screen.dart';
+import 'papers/question_papers_screen.dart';
 import 'teacher_lesson_and_assessment.dart';
 import 'teacher_lessons.dart';
 import 'teacher_omr_and_grading.dart';
@@ -490,6 +492,39 @@ class TeacherHomeScreen extends StatelessWidget {
                   ),
               ],
             ),
+          const SizedBox(height: AppSpacing.lg),
+
+          // Question papers
+          AppSectionTitle(
+            'Question papers',
+            actionLabel: 'New paper',
+            onAction: () => createPaper(context),
+          ),
+          AppSection(
+            margin: EdgeInsets.zero,
+            children: [
+              AppRow(
+                icon: CupertinoIcons.doc_richtext,
+                iconColor: AppColors.primary,
+                title: 'Paper builder',
+                subtitle: state.papers.isEmpty
+                    ? 'MCQ, short and long questions · AI drafts · PDF'
+                    : '${_plural(state.papers.length, 'paper')} · answer keys as PDF',
+                chevron: true,
+                onTap: () => pushPage(context, const QuestionPapersScreen()),
+              ),
+              AppRow(
+                icon: CupertinoIcons.tray_full,
+                iconColor: AppColors.info,
+                title: 'Question bank',
+                subtitle: state.bank.isEmpty
+                    ? 'By subject, chapter and topic'
+                    : '${_plural(state.bank.length, 'question')} saved',
+                chevron: true,
+                onTap: () => pushPage(context, const QuestionBankScreen()),
+              ),
+            ],
+          ),
           const SizedBox(height: AppSpacing.lg),
 
           // Classes

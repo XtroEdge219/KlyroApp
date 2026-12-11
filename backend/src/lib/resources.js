@@ -196,4 +196,63 @@ export const RESOURCES = {
       ts('createdAt', 'created_at'),
     ],
   },
+  // Student question sets: MCQ + short + long questions generated from uploaded pages, with the
+  // AI's answers, the student's own answers ({ [itemId]: { choice?, text? } }) and the AI's
+  // marking of them ({ [itemId]: { marks, max, feedback } }).
+  qsets: {
+    roles: ['student'],
+    table: 'question_sets',
+    order: 'created_at DESC',
+    fields: [
+      text('title', 'title', { required: true, max: 300 }),
+      text('subject', 'subject', { max: 120 }),
+      list('sourceNames', 'source_names'),
+      text('sourceText', 'source_text', { max: 60_000 }),
+      list('items', 'items', { maxBytes: 1_500_000 }),
+      oneOf('mode', 'mode', ['none', 'ai', 'manual']),
+      json('studentAnswers', 'student_answers', { maxBytes: 500_000 }),
+      json('evaluation', 'evaluation', { maxBytes: 300_000 }),
+      ts('submittedAt', 'submitted_at', { nullable: true, immutable: false }),
+      ts('createdAt', 'created_at'),
+    ],
+  },
+  // Teacher question papers built from sections of MCQ / short / long questions with marks.
+  papers: {
+    roles: ['teacher'],
+    table: 'question_papers',
+    order: 'created_at DESC',
+    fields: [
+      text('title', 'title', { required: true, max: 300 }),
+      text('subject', 'subject', { max: 120 }),
+      text('grade', 'grade', { max: 120 }),
+      text('chapter', 'chapter', { max: 200 }),
+      text('schoolName', 'school_name', { max: 200 }),
+      int('durationMinutes', 'duration_minutes', { max: 1000, default: 60 }),
+      text('instructions', 'instructions', { max: 4000 }),
+      list('items', 'items', { maxBytes: 1_000_000 }),
+      oneOf('status', 'status', ['draft', 'final']),
+      ts('createdAt', 'created_at'),
+    ],
+  },
+  // Teacher question bank: one row per question, filed by subject → chapter → topic.
+  bank: {
+    roles: ['teacher'],
+    table: 'bank_questions',
+    order: 'created_at DESC, id ASC',
+    fields: [
+      oneOf('type', 'type', ['mcq', 'short', 'long']),
+      text('text', 'text', { required: true, max: 4000 }),
+      list('options', 'options', { maxBytes: 8000 }),
+      int('correct', 'correct', { max: 9 }),
+      text('answer', 'answer', { max: 8000 }),
+      text('explanation', 'explanation', { max: 4000 }),
+      text('subject', 'subject', { max: 120 }),
+      text('chapter', 'chapter', { max: 200 }),
+      text('topic', 'topic', { max: 200 }),
+      int('difficulty', 'difficulty', { min: 1, max: 3, default: 2 }),
+      int('marks', 'marks', { max: 100, default: 1 }),
+      oneOf('origin', 'origin', ['manual', 'ai']),
+      ts('createdAt', 'created_at'),
+    ],
+  },
 };

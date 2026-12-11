@@ -226,6 +226,8 @@ describe('data collections', () => {
       ['classes', 'c1', { name: 'Physics', subject: 'Physics', section: 'A', room: '1', schedule: 'Mon', students: [{ id: 's1', name: 'Ann', average: 90, attendance: 95 }] }],
       ['lessons', 'l1', { classId: 'c1', title: 'Waves', subject: 'Physics', grade: '11', durationMinutes: 50, objectives: ['o'], sections: [{ title: 't', minutes: 5, body: 'b' }], createdAt: '2026-01-01T00:00:00Z' }],
       ['exams', 'e1', { classId: 'c1', title: 'Midterm', subject: 'Physics', status: 'grading', schoolName: 'N', durationMinutes: 60, questions: [q], submissions: [{ id: 'sub0' }], createdAt: '2026-01-01T00:00:00Z' }],
+      ['papers', 'p1', { title: 'Term paper', subject: 'Physics', grade: '10', chapter: 'Waves', schoolName: 'N', durationMinutes: 90, instructions: 'Answer all', items: [{ id: 'i1', type: 'long', text: 'Explain', marks: 5 }], status: 'final', createdAt: '2026-01-01T00:00:00Z' }],
+      ['bank', 'b1', { type: 'mcq', text: 'Unit of force?', options: ['N', 'J', 'W', 'Pa'], correct: 0, answer: '', explanation: 'Newton', subject: 'Physics', chapter: 'Forces', topic: 'Units', difficulty: 1, marks: 1, origin: 'ai', createdAt: '2026-01-01T00:00:00Z' }],
     ];
     for (const [name, id, body] of puts) {
       const r = await call('PUT', `/api/${name}/${id}`, body);
@@ -241,6 +243,14 @@ describe('data collections', () => {
     assert.equal(boot.data.classes[0].students[0].name, 'Ann');
     assert.equal(boot.data.exams[0].status, 'grading');
     assert.equal(boot.data.lessons[0].classId, 'c1');
+    assert.equal(boot.data.papers[0].items[0].marks, 5);
+    assert.equal(boot.data.papers[0].status, 'final');
+    assert.equal(boot.data.bank[0].options[0], 'N');
+    assert.equal(boot.data.bank[0].origin, 'ai');
+    // Question sets are a student feature.
+    assert.deepEqual(boot.data.qsets, []);
+    assert.equal((await call('PUT', '/api/qsets/s1', { title: 'x' })).status, 403);
+    assert.equal((await call('PUT', '/api/bank/b2', { text: 'x', type: 'essay' })).status, 400);
     assert.equal(boot.data.attempts[0].questions[0].text, 'Q?');
     assert.equal(boot.data.attempts[0].negativeMarking, true);
     assert.equal(boot.data.attempts[0].hideExplanations, true);
@@ -255,6 +265,36 @@ describe('data collections', () => {
     assert.equal(fresh.dueAt, null);
     assert.equal(fresh.easeX100, 250);
     assert.equal((await call('PUT', '/api/flashcards/f2', { front: 'N', back: 'M', easeX100: 20 })).status, 400);
+  });
+
+  test('students keep question sets with answers and marking', async () => {
+    const other = `test+qset${Date.now()}@studybuddy.test`;
+    try {
+      const reg = await call('POST', '/api/auth/register', { email: other, password, name: 'Stu', role: 'student' });
+      const ver = await call('POST', '/api/auth/verify-email', { email: other, code: reg.data.devCode });
+      const t = ver.data.accessToken;
+      const body = {
+        title: 'Cells',
+        subject: 'Biology',
+        sourceNames: ['cells.pdf'],
+        sourceText: 'Cells are the unit of life.',
+        items: [{ id: 'i1', type: 'short', text: 'What is a cell?', answer: 'The unit of life.' }],
+        mode: 'manual',
+        studentAnswers: { i1: { text: 'Smallest unit of life' } },
+        evaluation: { i1: { marks: 2, max: 2, feedback: 'Good' } },
+        submittedAt: '2026-01-02T00:00:00Z',
+      };
+      assert.equal((await call('PUT', '/api/qsets/s1', body, t)).status, 200);
+      const boot = await call('GET', '/api/bootstrap', undefined, t);
+      assert.equal(boot.data.qsets[0].studentAnswers.i1.text, 'Smallest unit of life');
+      assert.equal(boot.data.qsets[0].evaluation.i1.marks, 2);
+      assert.equal(boot.data.qsets[0].submittedAt, '2026-01-02T00:00:00.000Z');
+      assert.equal((await call('PUT', '/api/qsets/s1', { ...body, mode: 'guess' }, t)).status, 400);
+      assert.equal((await call('PUT', '/api/papers/p9', { title: 'x' }, t)).status, 403);
+      assert.equal((await call('DELETE', '/api/qsets/s1', undefined, t)).status, 200);
+    } finally {
+      await pool.query('DELETE FROM users WHERE lower(email) = $1', [other]);
+    }
   });
 
   test("one user can't see or touch another user's rows", async () => {

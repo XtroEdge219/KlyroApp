@@ -17,6 +17,8 @@ import '../services/api/auth_backend.dart';
 import '../services/api/codec.dart';
 import '../services/api/error_copy.dart';
 import '../services/classroom/assignments.dart';
+import '../services/papers/paper_store.dart';
+import '../services/papers/question_models.dart';
 import '../services/quiz/saved_quiz_store.dart';
 import '../services/srs.dart';
 import '../services/subscription/store_gateway.dart';
@@ -162,6 +164,11 @@ class AppState extends ChangeNotifier {
     _cards.addAll(parseAll(out['flashcards'], flashcardFromApi));
     _attempts.addAll(parseAll(out['attempts'], attemptFromApi));
     _savedQuizzes.addAll(parseAll(out['quizzes'], SavedQuiz.fromJson));
+    _questionSets.addAll(parseAll(out['qsets'], QuestionSet.fromJson));
+    _papers.addAll(parseAll(out['papers'], QuestionPaper.fromJson));
+    _bank.addAll(parseAll(out['bank'], QuestionItem.fromJson));
+    _questionSets.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    _papers.sort((a, b) => b.createdAt.compareTo(a.createdAt));
     _loadOwnAvatar(api, u['avatarUpdatedAt'] != null);
     _classes.addAll(parseAll(out['classes'], classFromApi));
     _enrollments.addAll(parseAll(out['enrollments'], enrollmentFromApi));
@@ -194,6 +201,9 @@ class AppState extends ChangeNotifier {
     _cards.clear();
     _attempts.clear();
     _savedQuizzes.clear();
+    _questionSets.clear();
+    _papers.clear();
+    _bank.clear();
     _classes.clear();
     _members.clear();
     _enrollments.clear();
@@ -842,6 +852,132 @@ class AppState extends ChangeNotifier {
     final updated = _savedQuizzes[i] = _savedQuizzes[i].withAttempt(answers);
     _persistQuizzes();
     _syncQuiz(updated);
+    notifyListeners();
+  }
+
+  // ───────────── Question sets (student) · papers & bank (teacher) ─────────────
+
+  PaperStore? _paperStore;
+  final List<QuestionSet> _questionSets = [];
+  final List<QuestionPaper> _papers = [];
+  final List<QuestionItem> _bank = [];
+
+  /// A student's question sets, newest first.
+  List<QuestionSet> get questionSets => List.unmodifiable(_questionSets);
+
+  /// A teacher's question papers, newest first.
+  List<QuestionPaper> get papers => List.unmodifiable(_papers);
+
+  /// A teacher's question bank, newest first.
+  List<QuestionItem> get bank => List.unmodifiable(_bank);
+
+  QuestionSet? questionSetById(String id) {
+    for (final s in _questionSets) {
+      if (s.id == id) return s;
+    }
+    return null;
+  }
+
+  QuestionPaper? paperById(String id) {
+    for (final p in _papers) {
+      if (p.id == id) return p;
+    }
+    return null;
+  }
+
+  /// Connects offline persistence and restores what earlier sessions saved.
+  Future<void> attachPaperStore(PaperStore store) async {
+    _paperStore = store;
+    void merge<T>(List<T> into, List<T> loaded, String Function(T) id) {
+      final known = {for (final e in into) id(e)};
+      into.addAll(loaded.where((e) => !known.contains(id(e))));
+    }
+
+    merge(_questionSets, [
+      for (final j in await store.load(PaperStore.sets)) QuestionSet.fromJson(j),
+    ], (s) => s.id);
+    merge(_papers, [
+      for (final j in await store.load(PaperStore.papers))
+        QuestionPaper.fromJson(j),
+    ], (p) => p.id);
+    merge(_bank, [
+      for (final j in await store.load(PaperStore.bank)) QuestionItem.fromJson(j),
+    ], (q) => q.id);
+    _questionSets.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    _papers.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    notifyListeners();
+  }
+
+  void _persistPapers(String key) {
+    final store = _paperStore;
+    if (store == null || isRemote) return;
+    store.save(key, switch (key) {
+      PaperStore.sets => [for (final s in _questionSets) s.toJson()],
+      PaperStore.papers => [for (final p in _papers) p.toJson()],
+      _ => [for (final q in _bank) q.toJson()],
+    });
+  }
+
+  static void _upsert<T>(List<T> list, T item, bool Function(T) same) {
+    final i = list.indexWhere(same);
+    if (i >= 0) {
+      list[i] = item;
+    } else {
+      list.insert(0, item);
+    }
+  }
+
+  /// Stores [set] (replacing one with the same id) and returns it.
+  QuestionSet saveQuestionSet(QuestionSet set) {
+    _upsert(_questionSets, set, (s) => s.id == set.id);
+    _persistPapers(PaperStore.sets);
+    _sync((api) => api.put('/api/qsets/${set.id}', set.toJson()));
+    notifyListeners();
+    return set;
+  }
+
+  void deleteQuestionSet(String id) {
+    _questionSets.removeWhere((s) => s.id == id);
+    _persistPapers(PaperStore.sets);
+    _sync((api) => api.delete('/api/qsets/$id'));
+    notifyListeners();
+  }
+
+  QuestionPaper savePaper(QuestionPaper paper) {
+    _upsert(_papers, paper, (p) => p.id == paper.id);
+    _persistPapers(PaperStore.papers);
+    _sync((api) => api.put('/api/papers/${paper.id}', paper.toJson()));
+    notifyListeners();
+    return paper;
+  }
+
+  void deletePaper(String id) {
+    _papers.removeWhere((p) => p.id == id);
+    _persistPapers(PaperStore.papers);
+    _sync((api) => api.delete('/api/papers/$id'));
+    notifyListeners();
+  }
+
+  /// Adds or updates bank questions (each keeps its id).
+  void saveToBank(Iterable<QuestionItem> items) {
+    final list = items.toList();
+    if (list.isEmpty) return;
+    for (final q in list) {
+      _upsert(_bank, q, (b) => b.id == q.id);
+      _sync((api) => api.put('/api/bank/${q.id}', q.toBankJson()));
+    }
+    _persistPapers(PaperStore.bank);
+    notifyListeners();
+  }
+
+  void deleteFromBank(Iterable<String> ids) {
+    final set = ids.toSet();
+    if (set.isEmpty) return;
+    _bank.removeWhere((q) => set.contains(q.id));
+    for (final id in set) {
+      _sync((api) => api.delete('/api/bank/$id'));
+    }
+    _persistPapers(PaperStore.bank);
     notifyListeners();
   }
 

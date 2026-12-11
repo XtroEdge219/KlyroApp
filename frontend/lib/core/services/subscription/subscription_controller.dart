@@ -590,6 +590,7 @@ class SubscriptionController extends ChangeNotifier {
     required int difficulty,
     required List<UploadSpec> files,
     bool regenerate = false,
+    bool questionSet = false,
   }) async {
     try {
       final ticket = await _backend.reserve(
@@ -597,6 +598,7 @@ class SubscriptionController extends ChangeNotifier {
         difficulty: difficulty,
         files: files,
         regenerate: regenerate,
+        questionSet: questionSet,
       );
       _set(
         _raw.copyWith(

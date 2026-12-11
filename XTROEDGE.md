@@ -329,6 +329,37 @@ Close buttons on both screens are `GlassBackButton(icon: xmark, label: 'Close �
 `_BarPill` Go Back / "10 Qs • 15m" / green Start test; the Practice tab uses `_StartPracticeBar` (green gradient pill, "START PRACTICE" + white
 "10 Qs • Mixed ▶" chip; semantics label stays "Start practice · N questions" — tests find it by label, not text).
 
+## Exam question sets (student) and question papers (teacher) — added 2026-12-11
+Shared core in `lib/core/services/papers/`: `question_models.dart` (`QuestionType` mcq/short/long, `QuestionItem` with marks/answer/
+subject/chapter/topic/difficulty 1–3, `QuestionSet`, `QuestionPaper` with `sections` A/B/C, `totalMarks`, `durationMinutes`), `question_ai.dart`,
+`duplicates.dart` (`DuplicateDetector`: normalised wording + token similarity; `groups`, `findIn`), `paper_pdf.dart` (`PaperPdf.questionSet`,
+`questionPaper`, `answerKey`; DejaVu fonts in `assets/fonts/` so ², √, Greek etc. print), `pdf_saver.dart`, `paper_store.dart` (device copies
+`question_sets_v1` / `question_papers_v1` / `question_bank_v1`). Shared UI: `lib/screens/shared/question_widgets.dart` (`QuestionView`,
+`AnswerPanel` — its label renders UPPERCASE, so tests look for 'YOUR ANSWER · 2/2'; `CountTile`, `QuestionTypeFilter`, `exportPdf`).
+- **No fixed question limit.** `QuestionSetGenerator` splits the material with `QuestionChunker` and asks each part for as many questions as it
+  supports (`SetBudget.bounds`: per 1k chars ≈3 MCQ / 2 short / 0.8 long, capped per call so output stays under 3,600 tokens), runs parts in
+  parallel (4 on `priorityAi`, else 2), dedupes across parts. A long PDF therefore yields 50–100+ questions. Material read = 3× `maxContextChars`.
+- **Quota:** one generation ticket per run (`reserveGeneration(kind: 'set')`; server `reserveGeneration` skips the per-quiz question cap and the
+  files requirement for `kind === 'set'`). Solve / answer key / improve / marking do not reserve. Released on failure or cancel.
+- **Student** (Practice tab → "Exam questions from my files" in `student_solver_and_mcqs.dart`): `question_sets/` setup (files + which types)
+  → generating (extract → parts → save) → `QuestionSetScreen` (answers hidden until solved; "Solve with AI" = `QuestionSolver`, "Solve manually" =
+  `QuestionSetSolveScreen`, MCQs auto-marked, written answers marked by `AnswerEvaluator`) → results show **Your answer** and **AI answer** as
+  separate panels. PDF download with MCQ / short / long sections, optionally with answers. `QuestionSetsListScreen` lists saved sets.
+- **Teacher** (`lib/screens/teacher/papers/`; entry: Home "Question papers" section + Exams tab row): `QuestionPapersScreen` hub, `createPaper`
+  → `PaperDetailsScreen` (title, subject, grade, chapter, school, duration, instructions) → `PaperEditorScreen` (paper builder: write MCQ/short/long
+  in `question_editor_screen.dart` (+ "Improve with AI", `QuestionImprover`), "Generate with AI" = `ai_question_generator_screen.dart`
+  (`TopicQuestionGenerator` from subject/chapter/topics, Easy/Medium/Hard, every suggestion approve/edit/discard; repeats of the paper dropped),
+  from the bank; per-section marks with auto total, reorder, sort easy→hard, duplicate warning + "Remove repeats", "Write with AI" fills the
+  answer key, Ready/Draft, separate PDFs for paper and answer key). `QuestionBankScreen` groups subject › chapter › topic with search, filters and
+  "Find duplicates". `AnswerCheckScreen`: teacher types a student's answers, MCQs auto-score, AI suggests marks + feedback for written ones (half
+  steps, never overwrites a mark the teacher set).
+- Sync: `AppState.saveQuestionSet/savePaper/saveToBank` upsert (newest first) and mirror to `PUT /api/qsets|papers|bank/:id` (tables
+  `question_sets`, `question_papers`, `bank_questions` in `db/schema.sql` — **run `npm run migrate` against the live DB before release**).
+  The bank is newest first, so "Delete repeats" keeps the copy listed first.
+- Tests: `test/question_tools_test.dart` (models, duplicates, chunker, AI parsing with `MockClient`, AppState, widget flows for paper builder,
+  answer check, student solve, AI generator, bank), `test/papers_pdf_test.dart` (`PDF_OUT=<dir>` keeps the PDFs), `backend/test/api.test.js`,
+  `backend/test/subscription.test.js`. Horizontal chip rows in tests need `ensureVisible` before tapping (chips past 390 px miss the hit test).
+
 ## Admin panel (web, `backend/public/admin/` + `backend/src/lib/admin`)
 Separate from the Flutter app: static vanilla-ES-module UI (folder `backend/public/admin/`) served by the backend at `/admin` (no build step) over `/api/admin/*`. Setup, security model and
 endpoints are in `backend/README.md` ("Admin panel"). Create an admin with `npm run admin:create -- --email … --name …`; `ADMIN_PANEL=false` removes it.

@@ -79,6 +79,9 @@ flutter:
 
   assets:
     - assets/brand/
+    # DejaVu Sans (Bitstream Vera licence, free to bundle): Unicode text and
+    # maths symbols in exported PDFs. Not used for on-screen text.
+    - assets/fonts/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

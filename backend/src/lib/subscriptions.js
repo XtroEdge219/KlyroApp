@@ -408,7 +408,11 @@ const planLimit = (message) => new HttpError(402, message, 'plan_limit');
  * The AI call itself runs on the device, so this is where the quota is enforced.
  */
 export async function reserveGeneration(userId, request) {
-  const { questionCount, difficulty, files, regenerate = false } = request;
+  const { questionCount, difficulty, files, regenerate = false, kind = 'quiz' } = request;
+  // A question set (MCQ + short + long, sized by the material) or a teacher's AI questions
+  // from a topic counts as one generation like a quiz, but its length follows the content,
+  // so the per-quiz question cap does not apply. Topic-based sets carry no files.
+  const isSet = kind === 'set';
   return tx(async (db) => {
     const blocked = await db.query('SELECT ai_blocked FROM users WHERE id = $1', [userId]);
     if (blocked.rows[0]?.ai_blocked) {
@@ -426,7 +430,7 @@ export async function reserveGeneration(userId, request) {
     const list = regenerate === true ? (files ?? []) : files;
     if (
       !Array.isArray(list) ||
-      (regenerate !== true && !list.length) ||
+      (regenerate !== true && !isSet && !list.length) ||
       list.some((f) => !['pdf', 'image'].includes(f?.kind) || !(f?.bytes >= 0))
     ) {
       throw new HttpError(400, 'Add at least one file.', 'invalid_field');
@@ -434,7 +438,7 @@ export async function reserveGeneration(userId, request) {
     if (regenerate === true && !limits.canRegenerate) {
       throw planLimit('Generating new questions from the same material is available on Starter and Pro.');
     }
-    if (questionCount > limits.maxQuestionsPerQuiz) {
+    if (!isSet && questionCount > limits.maxQuestionsPerQuiz) {
       throw planLimit(`Your plan allows up to ${limits.maxQuestionsPerQuiz} questions per quiz.`);
     }
     if (difficulty === 3 && !limits.maxHardDifficulty) {

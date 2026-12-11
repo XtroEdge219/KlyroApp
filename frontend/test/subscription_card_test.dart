@@ -113,6 +113,7 @@ class _CardServer implements SubscriptionBackend {
     required int difficulty,
     required List<UploadSpec> files,
     bool regenerate = false,
+    bool questionSet = false,
   }) async => const GenerationTicket('t');
 
   @override

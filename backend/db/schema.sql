@@ -158,6 +158,60 @@ CREATE TABLE IF NOT EXISTS exams (
   PRIMARY KEY (user_id, id)
 );
 
+-- Student question sets (MCQ / short / long from uploaded pages) with AI and own answers.
+CREATE TABLE IF NOT EXISTS question_sets (
+  user_id          uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  id               text NOT NULL,
+  title            text NOT NULL,
+  subject          text NOT NULL DEFAULT '',
+  source_names     jsonb NOT NULL DEFAULT '[]',
+  source_text      text NOT NULL DEFAULT '',
+  items            jsonb NOT NULL DEFAULT '[]',
+  mode             text NOT NULL DEFAULT 'none' CHECK (mode IN ('none','ai','manual')),
+  student_answers  jsonb NOT NULL DEFAULT '{}',
+  evaluation       jsonb NOT NULL DEFAULT '{}',
+  submitted_at     timestamptz,
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, id)
+);
+
+-- Teacher question papers (sections of MCQ / short / long questions with marks).
+CREATE TABLE IF NOT EXISTS question_papers (
+  user_id           uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  id                text NOT NULL,
+  title             text NOT NULL,
+  subject           text NOT NULL DEFAULT '',
+  grade             text NOT NULL DEFAULT '',
+  chapter           text NOT NULL DEFAULT '',
+  school_name       text NOT NULL DEFAULT '',
+  duration_minutes  int NOT NULL DEFAULT 60,
+  instructions      text NOT NULL DEFAULT '',
+  items             jsonb NOT NULL DEFAULT '[]',
+  status            text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','final')),
+  created_at        timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, id)
+);
+
+-- Teacher question bank, one row per question (subject → chapter → topic).
+CREATE TABLE IF NOT EXISTS bank_questions (
+  user_id      uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  id           text NOT NULL,
+  type         text NOT NULL DEFAULT 'mcq' CHECK (type IN ('mcq','short','long')),
+  text         text NOT NULL,
+  options      jsonb NOT NULL DEFAULT '[]',
+  correct      int NOT NULL DEFAULT 0,
+  answer       text NOT NULL DEFAULT '',
+  explanation  text NOT NULL DEFAULT '',
+  subject      text NOT NULL DEFAULT '',
+  chapter      text NOT NULL DEFAULT '',
+  topic        text NOT NULL DEFAULT '',
+  difficulty   int NOT NULL DEFAULT 2 CHECK (difficulty BETWEEN 1 AND 3),
+  marks        int NOT NULL DEFAULT 1,
+  origin       text NOT NULL DEFAULT 'manual' CHECK (origin IN ('manual','ai')),
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, id)
+);
+
 -- ───────── Authorization ─────────
 
 -- Sessions: one row per signed-in device. The refresh token rotates in place, so

@@ -13,6 +13,7 @@ import 'core/services/perf/render_budget.dart';
 import 'core/services/quiz/quiz_services.dart';
 import 'core/services/reminders/reminder_scheduler.dart';
 import 'core/services/quiz/saved_quiz_store.dart';
+import 'core/services/papers/paper_store.dart';
 import 'core/state/app_state.dart';
 import 'core/theme/app_theme.dart';
 import 'core/widgets/glass.dart';
@@ -158,6 +159,7 @@ class _StudyBuddyAppState extends State<StudyBuddyApp>
     final params = Uri.base.queryParameters;
     if (api == null) {
       _state.attachQuizStore(PrefsSavedQuizStore());
+      _state.attachPaperStore(PrefsPaperStore());
     } else if (params['step'] != 'main') {
       // Signed-in accounts keep their data on the server.
       _state.restoreSession();

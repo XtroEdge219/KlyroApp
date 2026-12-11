@@ -19,6 +19,7 @@ import '../../core/widgets/app_loader.dart';
 import '../../models/models.dart';
 import '../shared/photo_capture.dart';
 import 'ai_quiz/ai_quiz_setup_screen.dart';
+import 'question_sets/question_set_setup_screen.dart';
 import 'assigned_tests_screens.dart';
 import 'student_attempt_review.dart';
 import 'student_tests_and_profile.dart';
@@ -1288,6 +1289,15 @@ class _GenerateMcqsSetupScreenState extends State<GenerateMcqsSetupScreen> {
                   : '${state.savedQuizzes.length} saved quizzes',
               chevron: true,
               onTap: () => pushPage(context, const AiQuizSetupScreen()),
+            ),
+            AppRow(
+              icon: CupertinoIcons.doc_text_search,
+              title: 'Exam questions from my files',
+              subtitle: state.questionSets.isEmpty
+                  ? 'MCQs, short and long · solve or download PDF'
+                  : '${state.questionSets.length} saved question sets',
+              chevron: true,
+              onTap: () => pushPage(context, const QuestionSetSetupScreen()),
             ),
             AppRow(
               icon: CupertinoIcons.doc_checkmark,

@@ -217,6 +217,22 @@ describe('Free plan limits', () => {
     assert.equal((await u.view()).usage.used, 0);
   });
 
+  test('a question set is sized by its material: no per-quiz cap, still one generation', async () => {
+    const s = await newUser();
+    const big = await s.post('/api/subscription/usage/reserve', reserveBody({ questionCount: 120, kind: 'set' }));
+    assert.equal(big.status, 201);
+    assert.equal(big.data.used, 1);
+    // Teacher-style topic sets carry no files.
+    const topic = await s.post('/api/subscription/usage/reserve', reserveBody({ questionCount: 40, kind: 'set', files: [] }));
+    assert.equal(topic.status, 201);
+    // Plan caps other than the question count still apply.
+    const hard = await s.post('/api/subscription/usage/reserve', reserveBody({ kind: 'set', difficulty: 3 }));
+    assert.equal(hard.status, 402);
+    const plain = await s.post('/api/subscription/usage/reserve', reserveBody({ questionCount: 120 }));
+    assert.equal(plain.status, 402);
+    assert.equal((await s.view()).usage.used, 2);
+  });
+
   test('allows exactly the monthly quota, then blocks; releasing gives one back', async () => {
     const ids = [];
     for (let i = 0; i < 3; i++) {

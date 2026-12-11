@@ -85,11 +85,16 @@ abstract class SubscriptionBackend {
 
   /// Checks the request against the plan and counts it. Throws
   /// [PlanLimitException] when it is not allowed.
+  ///
+  /// [questionSet]: MCQ + short + long questions whose number follows the
+  /// material, so the per-quiz question cap does not apply; it still counts
+  /// as one generation. Topic-based sets (teachers) carry no files.
   Future<GenerationTicket> reserve({
     required int questionCount,
     required int difficulty,
     required List<UploadSpec> files,
     bool regenerate = false,
+    bool questionSet = false,
   });
 
   Future<void> release(GenerationTicket ticket);
@@ -189,9 +194,11 @@ class RemoteSubscriptionBackend implements SubscriptionBackend {
     required int difficulty,
     required List<UploadSpec> files,
     bool regenerate = false,
+    bool questionSet = false,
   }) async {
     try {
       final out = await api.post('/api/subscription/usage/reserve', {
+        if (questionSet) 'kind': 'set',
         'questionCount': questionCount,
         'difficulty': difficulty,
         'files': [
@@ -351,10 +358,11 @@ class LocalSubscriptionBackend implements SubscriptionBackend {
     required int difficulty,
     required List<UploadSpec> files,
     bool regenerate = false,
+    bool questionSet = false,
   }) async {
     final limits = _view().limits;
     PlanLimitException cap(String m) => PlanLimitException(m);
-    if (questionCount > limits.maxQuestionsPerQuiz) {
+    if (!questionSet && questionCount > limits.maxQuestionsPerQuiz) {
       throw cap(
         'Your plan allows up to ${limits.maxQuestionsPerQuiz} questions per quiz.',
       );

@@ -6,6 +6,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/glass.dart';
 import '../../core/widgets/ios_widgets.dart';
 import '../../models/models.dart';
+import 'papers/question_papers_screen.dart';
 import 'teacher_omr_and_grading.dart';
 
 // ───────────────────────────── Shared helpers ─────────────────────────────
@@ -323,6 +324,20 @@ class _ExamsListScreenState extends State<ExamsListScreen> {
         onPressed: _newExam,
       ),
       children: [
+        AppSection(
+          margin: EdgeInsets.zero,
+          children: [
+            AppRow(
+              icon: CupertinoIcons.doc_richtext,
+              iconColor: AppColors.primary,
+              title: 'Question papers',
+              subtitle: 'MCQ, short and long questions · answer key · PDF',
+              chevron: true,
+              onTap: () => pushPage(context, const QuestionPapersScreen()),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.standard),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
