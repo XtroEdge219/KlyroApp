@@ -595,3 +595,9 @@ CREATE TABLE IF NOT EXISTS maintenance_runs (
 ALTER TABLE subscription_events ADD COLUMN IF NOT EXISTS amount_cents int;
 ALTER TABLE subscription_events ADD COLUMN IF NOT EXISTS currency text;
 CREATE INDEX IF NOT EXISTS subscription_events_created_idx ON subscription_events (created_at);
+
+-- ───────── App errors in the admin panel (src/lib/admin/appErrors.js) ─────────
+-- Reports are grouped by message; resolving a group stamps every report in it. A new report of the same
+-- error arrives unresolved, so the group opens again by itself.
+ALTER TABLE client_errors ADD COLUMN IF NOT EXISTS resolved_at timestamptz;
+ALTER TABLE client_errors ADD COLUMN IF NOT EXISTS resolved_by text NOT NULL DEFAULT '';

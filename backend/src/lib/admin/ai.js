@@ -18,11 +18,12 @@ export async function aiOverview(req) {
 
   const [totals, byDay, top, blocked, health, byModel] = await Promise.all([
     query(
-      `SELECT count(*) FILTER (WHERE kind = 'quiz' AND NOT released AND created_at >= $1)::int AS quiz_today,
+      `SELECT count(*) FILTER (WHERE kind IN ('quiz','set') AND NOT released AND created_at >= $1)::int AS quiz_today,
               count(*) FILTER (WHERE kind = 'chat' AND created_at >= $1)::int AS chat_today,
-              count(*) FILTER (WHERE kind = 'quiz' AND NOT released)::int AS quiz_month,
+              count(*) FILTER (WHERE kind IN ('quiz','set') AND NOT released)::int AS quiz_month,
               count(*) FILTER (WHERE kind = 'chat')::int AS chat_month,
-              count(*) FILTER (WHERE kind = 'quiz' AND released)::int AS quiz_released,
+              count(*) FILTER (WHERE kind = 'set' AND NOT released)::int AS sets_month,
+              count(*) FILTER (WHERE kind IN ('quiz','set') AND released)::int AS quiz_released,
               count(DISTINCT user_id)::int AS users_month
          FROM ai_usage_events WHERE created_at >= $2`,
       [today, month],
@@ -30,7 +31,7 @@ export async function aiOverview(req) {
     query(
       `SELECT to_char(d AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
               (SELECT count(*)::int FROM ai_usage_events e
-                WHERE e.kind = 'quiz' AND NOT e.released AND e.created_at >= d AND e.created_at < d + interval '24 hours') AS quiz,
+                WHERE e.kind IN ('quiz','set') AND NOT e.released AND e.created_at >= d AND e.created_at < d + interval '24 hours') AS quiz,
               (SELECT count(*)::int FROM ai_usage_events e
                 WHERE e.kind = 'chat' AND e.created_at >= d AND e.created_at < d + interval '24 hours') AS chat
          FROM generate_series($1::timestamptz, $1::timestamptz + interval '${DAYS - 1} days', interval '1 day') d
@@ -40,7 +41,7 @@ export async function aiOverview(req) {
     query(
       `SELECT u.id, u.email, u.name, u.ai_blocked, ${planBucketSql()} AS plan, m.quiz, m.chat
          FROM (SELECT user_id,
-                      count(*) FILTER (WHERE kind = 'quiz' AND NOT released)::int AS quiz,
+                      count(*) FILTER (WHERE kind IN ('quiz','set') AND NOT released)::int AS quiz,
                       count(*) FILTER (WHERE kind = 'chat')::int AS chat
                  FROM ai_usage_events WHERE created_at >= $1 GROUP BY user_id) m
          JOIN users u ON u.id = m.user_id LEFT JOIN subscriptions s ON s.user_id = u.id
@@ -80,7 +81,8 @@ export async function aiOverview(req) {
     provider: cfg.provider,
     perMinute: cfg.perMinute,
     today: { quiz: t.quiz_today, chat: t.chat_today },
-    month: { quiz: t.quiz_month, chat: t.chat_month, released: t.quiz_released, users: t.users_month },
+    // quiz = every generation that uses the monthly quota (quizzes and question sets); sets = the question-set share of it.
+    month: { quiz: t.quiz_month, sets: t.sets_month, chat: t.chat_month, released: t.quiz_released, users: t.users_month },
     byDay: byDay.rows,
     topUsers: top.rows.map((r) => ({
       id: r.id,
@@ -124,7 +126,7 @@ export async function aiUsers(req) {
        FROM users u
        LEFT JOIN subscriptions s ON s.user_id = u.id
        LEFT JOIN (SELECT user_id,
-                         count(*) FILTER (WHERE kind = 'quiz' AND NOT released) AS quiz,
+                         count(*) FILTER (WHERE kind IN ('quiz','set') AND NOT released) AS quiz,
                          count(*) FILTER (WHERE kind = 'chat') AS chat,
                          sum(COALESCE(prompt_tokens, 0) + COALESCE(completion_tokens, 0)) AS tokens
                     FROM ai_usage_events WHERE created_at >= $1 GROUP BY user_id) m ON m.user_id = u.id
@@ -208,12 +210,12 @@ export async function setAiBlocked(req) {
   return { ok: true };
 }
 
-// POST /api/admin/users/:id/ai/reset-quota — gives back this month's quiz generations.
+// POST /api/admin/users/:id/ai/reset-quota — gives back this month's quiz and question-set generations.
 export async function resetAiQuota(req) {
   const user = await loadUser(uuidParam(req.params.id));
   const { rowCount } = await query(
     `UPDATE ai_usage_events SET released = true
-      WHERE user_id = $1 AND kind = 'quiz' AND NOT released AND created_at >= $2`,
+      WHERE user_id = $1 AND kind IN ('quiz','set') AND NOT released AND created_at >= $2`,
     [user.id, monthStartUtc()],
   );
   await audit(req, 'ai.reset_quota', target(user, { released: rowCount }));

@@ -37,7 +37,7 @@ async function dailySeries(role, first, last) {
           made AS (${made}),
           ai AS (SELECT (e.created_at AT TIME ZONE 'UTC')::date AS day, count(*)::int AS n
                    FROM ai_usage_events e JOIN users u ON u.id = e.user_id
-                  WHERE u.role = $3 AND e.kind IN ('quiz','chat') AND NOT e.released AND e.created_at >= $1::date GROUP BY 1)
+                  WHERE u.role = $3 AND e.kind IN ('quiz','set','chat') AND NOT e.released AND e.created_at >= $1::date GROUP BY 1)
      SELECT to_char(days.day, 'YYYY-MM-DD') AS day, COALESCE(act.n, 0) AS active, week.n AS week, COALESCE(made.n, 0) AS made, COALESCE(ai.n, 0) AS ai
        FROM days JOIN week ON week.day = days.day LEFT JOIN act ON act.day = days.day LEFT JOIN made ON made.day = days.day LEFT JOIN ai ON ai.day = days.day
       ORDER BY days.day`,
@@ -64,11 +64,11 @@ export async function usageOverview(req) {
         [role, dayStr(dayAgo(1)), dayStr(dayAgo(7)), dayStr(dayAgo(30))],
       ),
       query(
-        `SELECT count(*) FILTER (WHERE e.kind = 'quiz' AND NOT e.released)::int AS quiz,
+        `SELECT count(*) FILTER (WHERE e.kind IN ('quiz','set') AND NOT e.released)::int AS quiz,
                 count(*) FILTER (WHERE e.kind = 'chat')::int AS chat,
                 count(*) FILTER (WHERE e.kind = 'chat_error')::int AS errors,
                 COALESCE(sum(COALESCE(e.prompt_tokens, 0) + COALESCE(e.completion_tokens, 0)), 0)::bigint AS tokens,
-                count(DISTINCT e.user_id) FILTER (WHERE e.kind IN ('quiz','chat'))::int AS users
+                count(DISTINCT e.user_id) FILTER (WHERE e.kind IN ('quiz','set','chat'))::int AS users
            FROM ai_usage_events e JOIN users u ON u.id = e.user_id
           WHERE u.role = $1 AND e.created_at >= $2`,
         [role, from],
@@ -176,7 +176,7 @@ async function loadUsage(req, paging) {
               GREATEST((SELECT max(last_seen_at) FROM user_activity WHERE user_id = u.id),
                        (SELECT max(last_used_at) FROM refresh_tokens WHERE user_id = u.id)) AS last_active_at,
               (SELECT count(*) FROM user_activity WHERE user_id = u.id AND day >= $3::date)::int AS active_days,
-              COALESCE((SELECT count(*) FROM ai_usage_events WHERE user_id = u.id AND kind = 'quiz' AND NOT released AND created_at >= $2), 0)::int AS quiz,
+              COALESCE((SELECT count(*) FROM ai_usage_events WHERE user_id = u.id AND kind IN ('quiz','set') AND NOT released AND created_at >= $2), 0)::int AS quiz,
               COALESCE((SELECT count(*) FROM ai_usage_events WHERE user_id = u.id AND kind = 'chat' AND created_at >= $2), 0)::int AS chat,
               COALESCE((SELECT sum(COALESCE(prompt_tokens, 0) + COALESCE(completion_tokens, 0)) FROM ai_usage_events WHERE user_id = u.id AND created_at >= $2), 0)::bigint AS tokens,
               ${contentSql}

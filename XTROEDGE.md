@@ -393,7 +393,7 @@ endpoints are in `backend/README.md` ("Admin panel"). Create an admin with `npm 
   and only delete them in `after()`, so a killed run leaves them behind. `setup.mjs` therefore uses `TEST_DATABASE_URL` and **refuses a non-localhost
   `DATABASE_URL`** (the live Neon DB the admin panel shows) unless `ALLOW_SHARED_TEST_DB=1`. Test DB (2026-12-09): a local Postgres cluster in `H:/pgtest/data`
   (`TEST_PG_DATA`), `TEST_DATABASE_URL=…localhost:5544/studybuddy_test`; `npm test`'s `pretest` (`scripts/test-db.mjs ensure`) starts it, creates the DB and
-  loads `db/schema.sql`; `npm run testdb:stop`. 281/281 pass against it. To click through the panel without the live DB, run a second `next dev --webpack`
+  loads `db/schema.sql`; `npm run testdb:stop`. 301/301 pass against it. To click through the panel without the live DB, run a second `next dev --webpack`
   from a copy of `backend/` with `DATABASE_URL` set to the test URL (a second `next dev` in the same folder is refused).
   2026-12-07 cleanup of the live DB: 114 test users, 23 test admins, 259 test audit rows, 10 announcements, 30 fake Apple notifications (txn `900000000999`),
   9 orphan trial claims, rate-limit rows. Left: 2 real users, 1 admin.
@@ -427,6 +427,16 @@ endpoints are in `backend/README.md` ("Admin panel"). Create an admin with `npm 
   default 180 days / `AI_USAGE_RETENTION_DAYS` / min 35 / 0 = forever, `maintenance_runs`, "Delete test accounts"). Jobs run from Vercel Cron
   `GET /api/cron/maintenance` (daily, `CRON_SECRET`) and opportunistically after API requests (≤1/min; `MAINTENANCE_AUTO=false` in tests).
 - Not deployed yet (2026-12-09): live `npm run migrate`, Vercel deploy, `CRON_SECRET` on Vercel, `charge.refunded` in the Stripe webhook.
+- 2026-12-11 pages (endpoints in `backend/README.md`; libs `src/lib/admin/{classes,questions,library,appErrors,customAi}.js`, pages of the same names in `js/pages/`):
+  **Classes** (join code, members, tests, latest results, teacher's roster; New code, remove member), **Questions** (tabs papers / sets / bank,
+  delete with reason), **Library** (scans load on tap as `data:` URLs because the CSP blocks `blob:`; remove with reason), **App errors**
+  (`client_errors` grouped by `md5(message)`, resolve / reopen / delete; needs the `resolved_at`/`resolved_by` columns, so the live DB must be
+  migrated first), **Custom AI access** card on AI settings (`app_settings` key `custom_ai` + `CUSTOM_AI_EMAILS` + active admins; saved models can be
+  switched off or deleted), **Export data** on the account page (`GET /users/:id/export`, JSON, no secrets). The account page's learning block
+  (`pages/learning.js`) links to the filtered lists (`?owner=` / `?teacher=`); teacher tile "Results published" = `exams.status='published'`,
+  not handed out. Overview shows their counts too. Sheets close on route change (`sheet.js`).
+  CSS gotchas: `.table-cards` right-aligns `.cell-wrap` only under 720 px (first cell stays left); `.page-tabs .segmented` is `max-width: none`
+  so the pill covers every tab while `.page-tabs` scrolls on phones. Tests: 301/301 (`npm test`).
 
 ## Plans management (admin)
 The plan catalogue is DB-backed: `backend/src/plans.json` is the built-in default, overrides live in `app_settings` key `plans` (one full document).

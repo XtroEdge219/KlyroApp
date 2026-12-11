@@ -110,6 +110,20 @@ export const ACTION_LABEL = {
   'announcement.cancel': 'Cancelled announcement',
   'feedback.status': 'Changed feedback status',
   'feedback.reply': 'Replied to feedback',
+  'user.export_data': 'Exported a person’s data',
+  'paper.delete': 'Removed a question paper',
+  'qset.delete': 'Removed a question set',
+  'bank.delete': 'Removed a bank question',
+  'doc.delete': 'Removed a library item',
+  'class.new_code': 'Made a new class join code',
+  'class.remove_member': 'Removed a student from a class',
+  'error.resolve': 'Resolved an app error',
+  'error.reopen': 'Reopened an app error',
+  'error.delete': 'Deleted an app error',
+  'custom_ai.grant': 'Gave custom AI access',
+  'custom_ai.revoke': 'Took back custom AI access',
+  'custom_ai.disable': 'Switched off a custom AI model',
+  'custom_ai.remove': 'Deleted a custom AI model',
 };
 export const actionLabel = (code) => ACTION_LABEL[code] ?? code;
 
@@ -124,6 +138,9 @@ const ACTION_TONE = {
   'admin.delete': 'danger', 'maintenance.test_accounts': 'danger',
   'admin.disable': 'warn', 'admin.2fa.disable': 'warn', 'admin.2fa.reset': 'warn', 'admin.password_reset': 'warn', 'announcement.cancel': 'warn',
   'admin.create': 'success', 'admin.enable': 'success', 'admin.unlock': 'success', 'admin.2fa.enable': 'success', 'feedback.reply': 'success',
+  'paper.delete': 'danger', 'qset.delete': 'danger', 'bank.delete': 'danger', 'doc.delete': 'danger', 'error.delete': 'danger', 'custom_ai.remove': 'danger',
+  'class.remove_member': 'warn', 'class.new_code': 'warn', 'custom_ai.revoke': 'warn', 'custom_ai.disable': 'warn', 'error.reopen': 'warn',
+  'error.resolve': 'success', 'custom_ai.grant': 'success',
 };
 export const actionTone = (code) => ACTION_TONE[code] ?? 'neutral';
 
@@ -179,6 +196,12 @@ export function detailParts(action, d = {}) {
   if (action === 'audit.export' && d.count !== undefined) parts.push(`${fmtNum(d.count)} rows`);
   if (action === 'usage.export' && d.count !== undefined) parts.push(`${fmtNum(d.count)} ${d.role ?? 'person'}s · last ${d.days} days`);
   if (action === 'users.export' && d.count !== undefined) parts.push(`${fmtNum(d.count)} ${d.selected ? 'selected ' : ''}rows`);
+  if (action === 'user.export_data' && d.items !== undefined) parts.push(`${fmtNum(d.items)} items`);
+  if (['paper.delete', 'qset.delete', 'bank.delete', 'doc.delete'].includes(action) && d.title) parts.push(`“${String(d.title).slice(0, 60)}”`);
+  if (action.startsWith('class.') && d.class) parts.push(`class: ${d.class}`);
+  if (action === 'class.remove_member' && d.student) parts.push(d.student);
+  if (action.startsWith('error.') && d.reports !== undefined) parts.push(`${fmtNum(d.reports)} report${d.reports === 1 ? '' : 's'}`);
+  if (action.startsWith('custom_ai.') && d.model) parts.push(`model: ${d.model}`);
   return parts;
 }
 

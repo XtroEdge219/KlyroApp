@@ -1,4 +1,4 @@
-import { del, get, post } from '../api.js';
+import { del, download, get, post, saveFile } from '../api.js';
 import { asyncRegion, attempt, avatar, badge, btn, card, confirmDialog, copyButton, formDialog, kv, meter, mono, toast } from '../components.js';
 import { h, icon } from '../dom.js';
 import { actionLabel, describeDetails, fmtDate, fmtDateTime, isForever, fmtMs, fmtNum, fmtTokens, PLAN_LABEL, relTime, ROLE_LABEL } from '../format.js';
@@ -140,6 +140,18 @@ function view(d, reload) {
         reload();
       }
     });
+  const exportData = async (button) => {
+    button.disabled = true;
+    try {
+      const { blob, name } = await download(`/users/${id}/export`);
+      saveFile(blob, name === 'download.csv' ? `studybuddy-${id}.json` : name);
+      toast('Export downloaded');
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      button.disabled = false;
+    }
+  };
   const signOutDevice = (s) =>
     confirmDialog({ title: 'Sign out this device?', message: s.device, confirmLabel: 'Sign out', danger: true, onConfirm: () => del(`/users/${id}/sessions/${s.id}`) }).then((ok) => {
       if (ok) {
@@ -165,6 +177,7 @@ function view(d, reload) {
       'div',
       { class: 'page-actions' },
       user.locked ? btn('Unlock sign-in', { icon: 'unlock', onclick: () => run(() => post(`/users/${id}/unlock`), 'Sign-in unlocked') }) : null,
+      btn('Export data', { icon: 'download', onclick: (e) => exportData(e.currentTarget), title: 'Everything this account has stored, as one JSON file' }),
       btn('Sign out everywhere', { icon: 'logout', onclick: revokeAll, disabled: d.sessions.length === 0 }),
       user.suspended ? btn('Reinstate', { icon: 'shield', variant: 'primary', onclick: unsuspend }) : btn('Suspend', { icon: 'ban', onclick: suspend }),
       btn('Delete', { icon: 'trash', variant: 'danger', onclick: remove }),
@@ -251,8 +264,9 @@ function view(d, reload) {
     h(
       'div',
       { class: 'usage' },
-      h('div', { class: 'usage-row' }, h('span', null, 'Quiz generations'), h('strong', null, `${fmtNum(ai.quizUsed)} of ${fmtNum(ai.quizLimit)}`)),
-      meter(ai.quizUsed, ai.quizLimit, { label: 'Quiz generations used this month' }),
+      h('div', { class: 'usage-row' }, h('span', null, 'Quiz & set generations'), h('strong', null, `${fmtNum(ai.quizUsed)} of ${fmtNum(ai.quizLimit)}`)),
+      meter(ai.quizUsed, ai.quizLimit, { label: 'Quiz and question set generations used this month' }),
+      ai.setsUsed ? h('p', { class: 'hint' }, `${fmtNum(ai.setsUsed)} of them ${ai.setsUsed === 1 ? 'was a question set' : 'were question sets'}.`) : null,
       h('div', { class: 'usage-row' }, h('span', null, 'Chat answers'), h('strong', null, fmtNum(ai.chatCalls))),
       h('div', { class: 'usage-row' }, h('span', null, 'Tokens used'), h('strong', null, fmtTokens(ai.tokens))),
       ai.errors ? h('div', { class: 'usage-row' }, h('span', null, 'Failed AI requests'), h('strong', null, fmtNum(ai.errors))) : null,
@@ -291,16 +305,41 @@ function view(d, reload) {
 
   // ───── content ─────
   const c = d.content;
+  const teacher = user.role === 'teacher';
+  const counts = teacher
+    ? [
+        ['Library items', c.docs, `#/library?owner=${id}`],
+        ['Question papers', c.questionPapers, `#/questions?kind=papers&owner=${id}`],
+        ['Bank questions', c.bankQuestions, `#/questions?kind=bank&owner=${id}`],
+        ['Classes taught', c.classes, `#/classes?teacher=${id}`],
+        ['Exams', c.exams],
+        ['Chat messages', c.chats],
+      ]
+    : [
+        ['Library items', c.docs, `#/library?owner=${id}`],
+        ['Question sets', c.questionSets, `#/questions?kind=sets&owner=${id}`],
+        ['Saved quizzes', c.quizzes],
+        ['Quiz attempts', c.attempts],
+        ['Class tests done', c.examsTaken],
+        ['Flashcards', c.flashcards],
+        ['Study sessions', c.studySessions],
+        ['Chat messages', c.chats],
+        ['Classes joined', c.enrolled],
+      ];
   const content = card(
-    { title: 'Content' },
+    { title: 'Content', subtitle: 'Linked numbers open the full list' },
     h(
       'div',
       { class: 'mini-stats' },
-      [['Library docs', c.docs], ['Saved quizzes', c.quizzes], ['Quiz attempts', c.attempts], ['Flashcards', c.flashcards], ['Chat messages', c.chats], [user.role === 'teacher' ? 'Classes taught' : 'Classes joined', user.role === 'teacher' ? c.classes : c.enrolled]].map(([k, v]) => h('div', { class: 'mini-stat' }, h('strong', null, fmtNum(v)), h('span', null, k))),
+      counts.map(([k, v, href]) =>
+        href && v
+          ? h('a', { class: 'mini-stat mini-stat-link', href, 'aria-label': `${k}: ${fmtNum(v)}. Open the list` }, h('strong', null, fmtNum(v)), h('span', null, k, icon('right', 12)))
+          : h('div', { class: 'mini-stat' }, h('strong', null, fmtNum(v ?? 0)), h('span', null, k)),
+      ),
     ),
   );
 
-  const learning = card({ title: learningTitle(d.learning) }, learningView(d.learning));
+  const learning = card({ title: learningTitle(d.learning) }, learningView(d.learning, id));
 
   // ───── history ─────
   const history = card(

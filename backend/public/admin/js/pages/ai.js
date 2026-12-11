@@ -16,8 +16,8 @@ const usage = (r) =>
   h(
     'div',
     { class: 'usage-cell' },
-    h('span', null, `${fmtNum(r.quiz)} / ${fmtNum(r.quizLimit)} quizzes`),
-    meter(r.quiz, r.quizLimit, { label: `${r.email} quiz generations` }),
+    h('span', null, `${fmtNum(r.quiz)} / ${fmtNum(r.quizLimit)} quizzes & sets`),
+    meter(r.quiz, r.quizLimit, { label: `${r.email} quiz and question set generations` }),
     h('small', { class: 'cell-sub' }, `${fmtNum(r.chat)} chat · ${fmtTokens(r.tokens)} tokens`),
   );
 
@@ -50,7 +50,7 @@ export default function aiPage({ query }) {
     if (await attempt(() => post(`/users/${r.id}/ai/block`, { blocked: false }), 'AI allowed again')) reloadAll();
   };
   const reset = (r) =>
-    confirmDialog({ title: 'Reset this month’s quota?', message: `Gives ${r.email} back the ${fmtNum(r.quiz)} quiz generation${r.quiz === 1 ? '' : 's'} used so far.`, confirmLabel: 'Reset quota', onConfirm: () => post(`/users/${r.id}/ai/reset-quota`) }).then((ok) => {
+    confirmDialog({ title: 'Reset this month’s quota?', message: `Gives ${r.email} back the ${fmtNum(r.quiz)} quiz and question set generation${r.quiz === 1 ? '' : 's'} used so far.`, confirmLabel: 'Reset quota', onConfirm: () => post(`/users/${r.id}/ai/reset-quota`) }).then((ok) => {
       if (ok) {
         toast('Quota reset');
         reloadAll();
@@ -161,7 +161,7 @@ export default function aiPage({ query }) {
   const el = h(
     'div',
     { class: 'stack-lg ai-page' },
-    pageHeader({ title: 'AI usage', subtitle: 'Quiz generation and chat. Plan limits apply to quizzes; block or reset individual users below.', actions: btn('AI settings', { icon: 'settings', href: '#/settings' }) }),
+    pageHeader({ title: 'AI usage', subtitle: 'Quiz and question set generation, and chat. Plan limits apply to quizzes and sets together; block or reset individual users below.', actions: btn('AI settings', { icon: 'settings', href: '#/settings' }) }),
     overview,
     card({ title: 'Recent requests', collapsible: 'ai-recent', subtitle: 'Newest first', actions: callFilter, className: 'card-flush ai-card' }, calls),
     card({ title: 'People & Quotas', collapsible: 'ai-people', subtitle: 'Block AI or give a month’s quizzes back', actions: h('div', { class: 'ai-head-actions' }, search, peopleFilter), className: 'card-flush ai-card' }, users),
@@ -178,8 +178,8 @@ function overviewView(o) {
   const empty = o.byDay.every((d) => !d.quiz && !d.chat);
   const chart = timeChart({
     days: o.byDay,
-    series: [{ key: 'quiz', label: 'Quiz generations', color: 'var(--series-1)' }, { key: 'chat', label: 'Chat answers', color: 'var(--series-2)' }],
-    ariaLabel: 'AI quiz generations and chat answers per day over the last 30 days',
+    series: [{ key: 'quiz', label: 'Quizzes & sets', color: 'var(--series-1)' }, { key: 'chat', label: 'Chat answers', color: 'var(--series-2)' }],
+    ariaLabel: 'AI quiz and question set generations and chat answers per day over the last 30 days',
   });
   if (empty) {
     chart.querySelector('.chart-plot')?.append(
@@ -195,7 +195,7 @@ function overviewView(o) {
     h(
       'div',
       { class: 'stat-grid' },
-      statCard({ label: 'Quizzes this month', value: fmtNum(o.month.quiz), sub: `(${fmtNum(o.today.quiz)} today)` }),
+      statCard({ label: 'Quizzes & sets this month', value: fmtNum(o.month.quiz), sub: `(${fmtNum(o.month.sets ?? 0)} question sets · ${fmtNum(o.today.quiz)} today)` }),
       statCard({ label: 'Chat answers', value: fmtNum(o.month.chat), sub: `(${fmtNum(o.today.chat)} today)` }),
       statCard({ label: 'Tokens', value: fmtTokens(tokensIn + tokensOut), sub: `(${fmtTokens(tokensIn)} in · ${fmtTokens(tokensOut)} out)` }),
       statCard({

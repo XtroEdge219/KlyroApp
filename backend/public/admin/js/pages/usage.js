@@ -144,7 +144,7 @@ export default function usagePage({ query }) {
               h(
                 'div',
                 { class: 'usage-cell' },
-                h('span', null, `${fmtNum(r.ai.quiz)} / ${fmtNum(r.ai.quizLimit)} quizzes`),
+                h('span', null, `${fmtNum(r.ai.quiz)} / ${fmtNum(r.ai.quizLimit)} quizzes & sets`),
                 h('small', { class: 'cell-sub' }, `${fmtNum(r.ai.chat)} chat · ${fmtTokens(r.ai.tokens)} tokens`),
                 r.aiBlocked ? badge('AI blocked', 'warn', 'ban') : null,
               ),
@@ -191,7 +191,7 @@ function overviewView(o, role) {
       label: 'AI & Chat Activity',
       value: fmtNum(mine.ai.quiz + mine.ai.chat),
       delta: change('ai'),
-      subs: [`${plural(mine.ai.quiz, 'quiz', 'quizzes')} · ${fmtNum(mine.ai.chat)} chat`, `${fmtTokens(mine.ai.tokens)} tokens · ${plural(mine.ai.users, 'person', 'people')}${mine.ai.errors ? ` · ${fmtNum(mine.ai.errors)} failed` : ''}`],
+      subs: [`${fmtNum(mine.ai.quiz)} quizzes & sets · ${fmtNum(mine.ai.chat)} chat`, `${fmtTokens(mine.ai.tokens)} tokens · ${plural(mine.ai.users, 'person', 'people')}${mine.ai.errors ? ` · ${fmtNum(mine.ai.errors)} failed` : ''}`],
       points: now.map((r) => r.ai),
       pointsLabel: `AI requests per day, ${range}`,
       color: 'var(--series-2)',

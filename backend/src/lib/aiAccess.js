@@ -6,7 +6,8 @@ import { cleanBaseUrl, cleanKey, cleanModel, decryptSecret, encryptSecret, prese
 
 // "Custom AI model": an app account may route its AI requests to its own provider instead of the
 // built-in one. Only the authorized admin may: a verified app account whose email is listed in
-// CUSTOM_AI_EMAILS or belongs to an active admin-panel admin. Checked in the database on every
+// CUSTOM_AI_EMAILS, granted in the admin panel (app_settings key `custom_ai`, src/lib/admin/customAi.js)
+// or belongs to an active admin-panel admin. Checked in the database on every
 // request (never trusted from the client), so revoking an admin takes effect immediately.
 // The key is stored encrypted server-side and is never sent back.
 
@@ -16,13 +17,15 @@ export async function customAiAllowed(userId) {
     `SELECT u.email_verified,
             u.suspended_at,
             lower(u.email) AS email,
-            EXISTS (SELECT 1 FROM admins a WHERE lower(a.email) = lower(u.email) AND NOT a.disabled) AS is_admin
+            EXISTS (SELECT 1 FROM admins a WHERE lower(a.email) = lower(u.email) AND NOT a.disabled) AS is_admin,
+            EXISTS (SELECT 1 FROM app_settings s WHERE s.key = 'custom_ai'
+                       AND jsonb_typeof(s.value->'emails') = 'array' AND s.value->'emails' ? lower(u.email)) AS is_granted
        FROM users u WHERE u.id = $1`,
     [userId],
   );
   const u = rows[0];
   if (!u || !u.email_verified || u.suspended_at) return false;
-  return u.is_admin || config.ai.customEmails.includes(u.email);
+  return u.is_admin || u.is_granted || config.ai.customEmails.includes(u.email);
 }
 
 export async function assertCustomAiAllowed(userId) {

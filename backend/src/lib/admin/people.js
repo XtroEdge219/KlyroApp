@@ -12,6 +12,16 @@ const ACTIVE_WEEK_SQL = `(EXISTS (SELECT 1 FROM user_activity a WHERE a.user_id 
                           OR EXISTS (SELECT 1 FROM refresh_tokens r WHERE r.user_id = u.id AND r.last_used_at >= now() - interval '7 days'))`;
 
 /**
+ * Marks earned on a question set's checked answers, as a whole percent (null until something was checked).
+ * `evaluation` maps question id → { marks, max }; anything that is not a number is skipped.
+ */
+export const setPercentSql = (q = 'q') => `(SELECT CASE WHEN sum(m.max) > 0 THEN round(100 * sum(m.marks) / sum(m.max))::int END
+    FROM jsonb_each(CASE WHEN jsonb_typeof(${q}.evaluation) = 'object' THEN ${q}.evaluation ELSE '{}'::jsonb END) e(k, v),
+         LATERAL (SELECT CASE WHEN jsonb_typeof(v->'marks') = 'number' THEN (v->>'marks')::numeric END AS marks,
+                         CASE WHEN jsonb_typeof(v->'max') = 'number' THEN (v->>'max')::numeric END AS max) m
+   WHERE jsonb_typeof(v) = 'object' AND m.marks IS NOT NULL AND m.max IS NOT NULL)`;
+
+/**
  * Share of questions answered correctly in one attempt (0–100), NULL for an attempt with no questions.
  * Raw percentage: negative marking is not applied, so it reads the same for practice and tests.
  * @param {string} t alias of quiz_attempts
@@ -179,7 +189,7 @@ export async function listTeachers(req) {
 /** Role-specific details for GET /users/:id. */
 export async function learningOf(user) {
   if (user.role === 'teacher') {
-    const [classes, totals] = await Promise.all([
+    const [classes, totals, papers] = await Promise.all([
       query(
         `SELECT c.id, c.name, c.subject, c.section, c.join_code, c.created_at,
                 (SELECT count(*)::int FROM class_members m WHERE m.teacher_id = c.user_id AND m.class_id = c.id) AS students
@@ -189,7 +199,14 @@ export async function learningOf(user) {
       query(
         `SELECT (SELECT count(*)::int FROM exams WHERE user_id = $1) AS exams,
                 (SELECT count(*)::int FROM exams WHERE user_id = $1 AND status = 'published') AS published,
-                (SELECT count(*)::int FROM lesson_plans WHERE user_id = $1) AS lessons`,
+                (SELECT count(*)::int FROM lesson_plans WHERE user_id = $1) AS lessons,
+                (SELECT count(*)::int FROM question_papers WHERE user_id = $1) AS papers,
+                (SELECT count(*)::int FROM bank_questions WHERE user_id = $1) AS bank`,
+        [user.id],
+      ),
+      query(
+        `SELECT id, title, subject, status, jsonb_array_length(items)::int AS questions, created_at
+           FROM question_papers WHERE user_id = $1 ORDER BY created_at DESC LIMIT 5`,
         [user.id],
       ),
     ]);
@@ -205,9 +222,17 @@ export async function learningOf(user) {
         students: c.students,
         createdAt: c.created_at.toISOString(),
       })),
+      recentPapers: papers.rows.map((p) => ({
+        id: p.id,
+        title: p.title,
+        subject: p.subject,
+        status: p.status,
+        questions: p.questions,
+        at: p.created_at.toISOString(),
+      })),
     };
   }
-  const [attempts, summary, classes] = await Promise.all([
+  const [attempts, summary, classes, sets, sessions] = await Promise.all([
     query(
       `SELECT t.id, t.title, t.kind, jsonb_array_length(t.questions)::int AS questions, round(${attemptPercentSql('t')})::int AS percent, t.created_at
          FROM quiz_attempts t WHERE t.user_id = $1 ORDER BY t.created_at DESC LIMIT 5`,
@@ -226,11 +251,30 @@ export async function learningOf(user) {
         WHERE m.student_id = $1 ORDER BY m.joined_at DESC LIMIT 20`,
       [user.id],
     ),
+    query(
+      `SELECT q.id, q.title, q.subject, q.mode, q.submitted_at, q.created_at, jsonb_array_length(q.items)::int AS questions,
+              ${setPercentSql('q')} AS percent, count(*) OVER ()::int AS total
+         FROM question_sets q WHERE q.user_id = $1 ORDER BY q.created_at DESC LIMIT 5`,
+      [user.id],
+    ),
+    query('SELECT count(*)::int AS n FROM study_sessions WHERE user_id = $1', [user.id]),
   ]);
   return {
     kind: 'student',
     ...summary.rows[0],
     subjects: user.subjects ?? [],
+    questionSets: sets.rows[0]?.total ?? 0,
+    studySessions: sessions.rows[0].n,
+    recentSets: sets.rows.map((q) => ({
+      id: q.id,
+      title: q.title,
+      subject: q.subject,
+      mode: q.mode,
+      questions: q.questions,
+      percent: q.percent,
+      submittedAt: q.submitted_at?.toISOString() ?? null,
+      at: q.created_at.toISOString(),
+    })),
     recent: attempts.rows.map((a) => ({
       id: a.id,
       title: a.title,

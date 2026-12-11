@@ -51,6 +51,7 @@ export function openSheet({ label, wide = false }) {
       done = true;
       closePopovers(); // a menu left open over the sheet must not outlive it
       document.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('hashchange', onRoute);
       document.body.classList.remove('has-dialog');
       backdrop.classList.add('is-closing');
       setTimeout(() => backdrop.remove(), 160);
@@ -78,11 +79,17 @@ export function openSheet({ label, wide = false }) {
       }
     }
   }
+  // Moving to another page (a link inside the sheet, the sidebar, Back) closes it; a busy sheet is let go too.
+  function onRoute() {
+    api.busy = false;
+    api.close(false);
+  }
   backdrop.addEventListener('mousedown', (e) => {
     if (e.target === backdrop) api.close(false);
   });
 
   document.addEventListener('keydown', onKey, true);
+  window.addEventListener('hashchange', onRoute);
   document.body.classList.add('has-dialog');
   document.body.append(backdrop);
   closeBtn.focus();

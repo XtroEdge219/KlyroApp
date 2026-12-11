@@ -183,12 +183,19 @@ export async function getUser(req) {
               (SELECT count(*)::int FROM flashcards WHERE user_id = $1) AS flashcards,
               (SELECT count(*)::int FROM chat_messages WHERE user_id = $1) AS chats,
               (SELECT count(*)::int FROM classes WHERE user_id = $1) AS classes,
-              (SELECT count(*)::int FROM class_members WHERE student_id = $1) AS enrolled`,
+              (SELECT count(*)::int FROM class_members WHERE student_id = $1) AS enrolled,
+              (SELECT count(*)::int FROM exams WHERE user_id = $1) AS exams,
+              (SELECT count(*)::int FROM exam_submissions WHERE student_id = $1) AS "examsTaken",
+              (SELECT count(*)::int FROM question_sets WHERE user_id = $1) AS "questionSets",
+              (SELECT count(*)::int FROM question_papers WHERE user_id = $1) AS "questionPapers",
+              (SELECT count(*)::int FROM bank_questions WHERE user_id = $1) AS "bankQuestions",
+              (SELECT count(*)::int FROM study_sessions WHERE user_id = $1) AS "studySessions"`,
       [id],
     ),
     getView(id, user.email),
     query(
-      `SELECT count(*) FILTER (WHERE kind = 'quiz' AND NOT released)::int AS quiz,
+      `SELECT count(*) FILTER (WHERE kind IN ('quiz','set') AND NOT released)::int AS quiz,
+              count(*) FILTER (WHERE kind = 'set' AND NOT released)::int AS sets,
               count(*) FILTER (WHERE kind = 'chat')::int AS chat,
               count(*) FILTER (WHERE kind = 'chat_error')::int AS errors,
               COALESCE(sum(COALESCE(prompt_tokens, 0) + COALESCE(completion_tokens, 0)), 0)::bigint AS tokens
@@ -273,7 +280,8 @@ export async function getUser(req) {
       limits: view.limits,
     },
     ai: {
-      quizUsed: usage.rows[0].quiz,
+      quizUsed: usage.rows[0].quiz, // quizzes and question sets share the monthly quota
+      setsUsed: usage.rows[0].sets,
       quizLimit: view.limits.aiQuizzesPerMonth,
       chatCalls: usage.rows[0].chat,
       errors: usage.rows[0].errors,
@@ -387,4 +395,117 @@ export async function deleteUser(req) {
     await audit(req, 'user.delete', target(user, { role: user.role }), db);
   });
   return { ok: true };
+}
+
+// ───────── Data export (access request) ─────────
+
+// Tables keyed on user_id whose rows are the person's own content, exported as stored (minus user_id).
+const EXPORT_TABLES = [
+  ['libraryDocs', 'library_docs', 'created_at'],
+  ['chatMessages', 'chat_messages', 'created_at'],
+  ['flashcards', 'flashcards', 'created_at'],
+  ['savedQuizzes', 'saved_quizzes', 'created_at'],
+  ['quizAttempts', 'quiz_attempts', 'created_at'],
+  ['questionSets', 'question_sets', 'created_at'],
+  ['studySessions', 'study_sessions', 'created_at'],
+  ['classes', 'classes', 'created_at'],
+  ['lessonPlans', 'lesson_plans', 'created_at'],
+  ['exams', 'exams', 'created_at'],
+  ['questionPapers', 'question_papers', 'created_at'],
+  ['bankQuestions', 'bank_questions', 'created_at'],
+  ['notifications', 'notifications', 'created_at'],
+  ['activityDays', 'user_activity', 'day'],
+];
+
+const withoutOwner = (rows) => rows.map(({ user_id: _owner, ...rest }) => rest);
+
+// GET /api/admin/users/:id/export — everything stored for one account, as a JSON file. Audited.
+// Left out on purpose: the password hash, sign-in tokens and codes, Google/Apple ids, payment-provider ids and
+// the custom AI key (secrets or internal handles, not the person's data). Scanned pages are listed, not embedded.
+export async function exportUserData(req) {
+  const user = await loadUser(uuidParam(req.params.id));
+  const id = user.id;
+  const tables = await Promise.all(
+    EXPORT_TABLES.map(([, table, order]) => query(`SELECT * FROM ${table} WHERE user_id = $1 ORDER BY ${order}`, [id])),
+  );
+  const [sub, subEvents, ai, devices, joined, submissions, scans, avatar, feedback, errors, customAi] = await Promise.all([
+    query(
+      `SELECT plan, status, product_id, environment, provider, trial_started_at, trial_ends_at, period_started_at,
+              access_until, auto_renew, pending_plan, created_at, updated_at FROM subscriptions WHERE user_id = $1`,
+      [id],
+    ),
+    query('SELECT source, type, subtype, amount_cents, currency, created_at FROM subscription_events WHERE user_id = $1 ORDER BY created_at', [id]),
+    query(
+      `SELECT kind, released, model, provider, prompt_tokens, completion_tokens, latency_ms, error_code, created_at
+         FROM ai_usage_events WHERE user_id = $1 ORDER BY created_at`,
+      [id],
+    ),
+    query('SELECT user_agent, created_at, last_used_at, expires_at FROM refresh_tokens WHERE user_id = $1 ORDER BY created_at', [id]),
+    query(
+      `SELECT c.name AS class_name, c.subject, t.name AS teacher_name, m.joined_at FROM class_members m
+         JOIN classes c ON c.user_id = m.teacher_id AND c.id = m.class_id JOIN users t ON t.id = m.teacher_id
+        WHERE m.student_id = $1 ORDER BY m.joined_at`,
+      [id],
+    ),
+    query(
+      `SELECT e.title AS exam_title, e.subject, s.answers, s.score, s.total, s.duration_seconds, s.submitted_at
+         FROM exam_submissions s JOIN exams e ON e.user_id = s.teacher_id AND e.id = s.exam_id
+        WHERE s.student_id = $1 ORDER BY s.submitted_at`,
+      [id],
+    ),
+    query('SELECT doc_id, page, content_type, octet_length(data)::int AS bytes, created_at FROM doc_scans WHERE user_id = $1 ORDER BY doc_id, page', [id]),
+    query('SELECT content_type, data, updated_at FROM user_avatars WHERE user_id = $1', [id]),
+    query('SELECT category, message, app_version, platform, status, reply, replied_at, created_at FROM feedback WHERE user_id = $1 ORDER BY created_at', [id]),
+    query('SELECT platform, app_version, message, context, created_at FROM client_errors WHERE user_id = $1 ORDER BY created_at', [id]),
+    query('SELECT enabled, base_url, model, updated_at FROM user_ai_settings WHERE user_id = $1', [id]),
+  ]);
+
+  const pic = avatar.rows[0];
+  const data = {
+    exportedAt: new Date().toISOString(),
+    note: 'Everything StudyBuddy stores for this account. Secrets (password hash, sign-in tokens, API keys) are not included.',
+    account: {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      emailVerified: user.email_verified,
+      signIn: { password: Boolean(user.password_hash), google: Boolean(user.google_sub), apple: Boolean(user.apple_sub) },
+      affiliation: user.affiliation,
+      institution: user.institution,
+      subjects: user.subjects,
+      studyGoal: user.study_goal,
+      dailyGoalMinutes: user.daily_goal_minutes,
+      settings: user.settings,
+      suspendedAt: user.suspended_at,
+      suspendedReason: user.suspended_reason,
+      aiBlocked: user.ai_blocked,
+      createdAt: user.created_at,
+      updatedAt: user.updated_at,
+    },
+    profilePicture: pic
+      ? { contentType: pic.content_type, updatedAt: pic.updated_at, dataUrl: `data:${pic.content_type};base64,${pic.data.toString('base64')}` }
+      : null,
+    subscription: sub.rows[0] ?? null,
+    subscriptionEvents: subEvents.rows,
+    devices: devices.rows,
+    ...Object.fromEntries(EXPORT_TABLES.map(([key], i) => [key, withoutOwner(tables[i].rows)])),
+    scannedPages: scans.rows,
+    classesJoined: joined.rows,
+    examSubmissions: submissions.rows,
+    aiUsage: ai.rows,
+    customAiModel: customAi.rows[0] ?? null,
+    feedback: feedback.rows,
+    appErrors: errors.rows,
+  };
+  const items = Object.values(data).reduce((n, v) => n + (Array.isArray(v) ? v.length : 0), 0);
+  await audit(req, 'user.export_data', target(user, { items }));
+  const slug = user.email.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+  return new Response(JSON.stringify(data, null, 2), {
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Disposition': `attachment; filename="studybuddy-data-${slug}-${new Date().toISOString().slice(0, 10)}.json"`,
+      'Cache-Control': 'no-store',
+    },
+  });
 }

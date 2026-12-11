@@ -280,6 +280,30 @@ add others on **Admins & security**. There is no sign-up. Set `ADMIN_PANEL=false
 - **Maintenance**: AI-usage retention (`GET/PUT /maintenance {aiUsageDays}`, 35–3650 days or 0 = keep forever; default `AI_USAGE_RETENTION_DAYS`,
   else 180), background-job status, "Run jobs now" (`POST /maintenance/run`) and **Delete test accounts** (`POST /maintenance/test-accounts {confirm:'DELETE'}`:
   every user and admin with an `@studybuddy.test` email, except the admin doing it).
+- **Classes**: every teacher's classes with join code, members, tests handed out and results (`GET /classes/summary`,
+  `GET /classes?q=&teacher=<userId>&page=`; `q` also matches a join code with or without the dash). `GET /classes/:teacherId/:id` returns the
+  class, members, exams, submissions and the teacher's own roster. `POST /classes/:teacherId/:id/join-code` issues a new code (the old one stops
+  working, members stay); `DELETE /classes/:teacherId/:id/members/:studentId` takes a student out (past results stay). Audited as
+  `class.new_code` / `class.remove_member`.
+- **Questions**: three tabs, `:kind` = `papers` (teachers' question papers, `status=draft|final`), `sets` (students' exam question sets,
+  `mode`, `submitted`) and `bank` (teachers' question bank, `type`, `origin`, `difficulty`). `GET /questions/summary`,
+  `GET /questions/:kind?q=&subject=&owner=<userId>&page=`, `GET /questions/:kind/:userId/:id` (all questions), `DELETE …/:kind/:userId/:id {reason?}`
+  (≤300 chars, kept in the audit log; the owner isn't notified).
+- **Library**: what people keep in their study library (`GET /library/summary`, `GET /library?q=&kind=pdf|image|note|link&owner=&page=`).
+  `GET /library/:userId/:id` returns the item, the start of its stored text and its scanned pages; `GET /library/:userId/:id/scans/:page` is the
+  image itself (the panel shows it as a `data:` URL, the CSP blocks `blob:`). `DELETE /library/:userId/:id {reason?}` removes the item and its
+  scans (audited as `doc.delete`).
+- **App errors**: crash reports from the app (`client_errors`), grouped by message (`md5(message)` is the group `:key`). `GET /errors/summary`
+  (headline numbers + 14-day chart), `GET /errors?status=open|resolved|all&platform=&q=&page=`, `GET /errors/:key` (latest reports with stack
+  traces), `PATCH /errors/:key {status: 'resolved'|'open'}`, `DELETE /errors/:key`. A resolved error that is reported again reopens itself.
+  Needs the `client_errors.resolved_at` / `resolved_by` columns (`npm run migrate`).
+- **Custom AI access** (card on AI settings): who may use their own AI model in the app. `GET /custom-ai` lists the three sources
+  (`CUSTOM_AI_EMAILS`, active admins — both always allowed — and the panel list in `app_settings` key `custom_ai`), which have an account,
+  and saved models. `POST /custom-ai/access {email}` / `DELETE /custom-ai/access {email}` edit the panel list (emails are lower-cased;
+  a revoked person's model stays saved but unused). `POST /custom-ai/models/:userId/disable` switches a saved model off,
+  `DELETE /custom-ai/models/:userId` deletes it with its encrypted key.
+- **Export data** (account page): `GET /users/:id/export` downloads everything stored for one account as JSON (audited). Left out on purpose:
+  password hash, sign-in tokens and codes, Google/Apple ids, payment-provider ids and the custom AI key; scanned pages are listed, not embedded.
 - **Audit log**: every change an admin makes, with who, whom, details and IP.
 
 **Two-step sign-in (TOTP)**: RFC 6238 codes (SHA-1, 6 digits, 30 s, ±1 step, a code can't be reused) from any authenticator app, issuer

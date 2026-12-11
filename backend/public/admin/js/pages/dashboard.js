@@ -77,11 +77,11 @@ function headline(s) {
       iconName: 'messages',
       value: fmtNum(aiToday),
       sub: [
-        `${fmtNum(s.ai.quizToday)} quizzes · ${fmtNum(s.ai.chatToday)} chat · `,
+        `${fmtNum(s.ai.quizToday)} quizzes & sets · ${fmtNum(s.ai.chatToday)} chat · `,
         s.ai.configured ? h('span', { class: 'kpi-good' }, 'Ready') : h('span', { class: 'kpi-warn' }, 'Not set up'),
       ],
       points: s.daily.map((d) => d.quiz + d.chat),
-      pointsLabel: `AI quiz generations and chat answers per day, last ${range}`,
+      pointsLabel: `AI quiz and question set generations and chat answers per day, last ${range}`,
       color: 'var(--series-1)',
       href: '#/ai',
     }),
@@ -100,7 +100,7 @@ function signupsCard(s) {
 
 function aiCard(s) {
   const series = [
-    { key: 'quiz', label: 'Quiz generations', color: 'var(--series-1)' },
+    { key: 'quiz', label: 'Quizzes & sets', color: 'var(--series-1)' },
     { key: 'chat', label: 'Chat answers', color: 'var(--series-5)' },
   ];
   const actions = h('a', { class: 'link link-arrow', href: '#/ai' }, 'AI controls', icon('arrowRight', 14));
@@ -108,7 +108,7 @@ function aiCard(s) {
   if (total > 0) {
     return card(
       { title: 'AI usage', subtitle: `Per day, last ${s.days} days (UTC)`, actions },
-      timeChart({ days: s.daily, series, ariaLabel: `AI quiz generations and chat answers per day over the last ${s.days} days` }),
+      timeChart({ days: s.daily, series, ariaLabel: `AI quiz and question set generations and chat answers per day over the last ${s.days} days` }),
     );
   }
   const legend = h('ul', { class: 'legend' }, series.map((x) => h('li', null, h('span', { class: 'legend-key', style: { background: x.color } }), h('span', { class: 'legend-label' }, x.label), h('span', { class: 'legend-total' }, '0'))));
@@ -146,8 +146,10 @@ function planCard(plans, total) {
   return card({ title: 'Plans', subtitle: total ? `Where all ${plural(total, 'account')} stand right now` : 'No accounts yet' }, h('ul', { class: 'bars' }, rows));
 }
 
-function attentionCard(u) {
+function attentionCard(u, sys) {
+  const errors = sys.appErrors ?? { open: 0, day: 0 };
   const rows = [
+    { label: 'Open app errors', sub: errors.day ? `${plural(errors.day, 'report')} in the last 24 hours` : null, n: errors.open, href: '#/errors', iconName: 'bug', tone: 'danger' },
     { label: 'Unverified emails', n: u.unverified, href: '#/students?status=unverified', iconName: 'mail', tone: 'warn' },
     { label: 'Suspended accounts', n: u.suspended, href: '#/students?status=suspended', iconName: 'ban', tone: 'danger' },
     { label: 'AI blocked', n: u.aiBlocked, href: '#/ai?filter=blocked', iconName: 'sparkles', tone: 'warn' },
@@ -156,7 +158,7 @@ function attentionCard(u) {
   return card(
     {
       title: 'Needs a look',
-      subtitle: 'Accounts in a special state',
+      subtitle: 'App errors and accounts in a special state',
       actions: open ? badge(`${fmtNum(open)} to review`, 'warn', 'alert') : badge('All clear', 'success', 'check'),
     },
     h(
@@ -170,7 +172,7 @@ function attentionCard(u) {
             'a',
             { class: 'row-item', href: r.href },
             h('span', { class: 'row-icon' }, icon(r.iconName, 16)),
-            h('span', { class: 'row-text' }, r.label),
+            h('span', { class: 'row-text' }, r.label, r.sub ? h('small', null, r.sub) : null),
             h('span', { class: `count-pill${r.n ? ` count-${r.tone}` : ''}` }, r.n ? fmtNum(r.n) : 'None', icon('right', 14)),
           ),
         ),
@@ -180,16 +182,26 @@ function attentionCard(u) {
 }
 
 function contentCard(c) {
+  const n = (v) => fmtNum(v ?? 0);
   const items = [
-    ['Library docs', c.docs, 'fileText'],
-    ['Saved quizzes', c.quizzes, 'bookmark'],
-    ['Quiz attempts', c.attempts, 'target'],
-    ['Flashcards', c.flashcards, 'copy'],
-    ['Classes', c.classes, 'users'],
+    { label: 'Library items', value: c.docs, sub: c.scanPages ? plural(c.scanPages, 'scanned page') : null, iconName: 'book', href: '#/library' },
+    { label: 'Question sets', value: c.questionSets, iconName: 'listChecks', href: '#/questions?kind=sets' },
+    { label: 'Question papers', value: c.questionPapers, sub: `${n(c.bankQuestions)} in teachers’ banks`, iconName: 'fileText', href: '#/questions?kind=papers' },
+    { label: 'Saved quizzes', value: c.quizzes, sub: plural(c.attempts ?? 0, 'attempt'), iconName: 'bookmark' },
+    { label: 'Flashcards', value: c.flashcards, iconName: 'copy' },
+    { label: 'Classes', value: c.classes, sub: `${plural(c.exams ?? 0, 'exam')} · ${plural(c.examSubmissions ?? 0, 'submission')}`, iconName: 'school', href: '#/classes' },
+    { label: 'Study sessions', value: c.studySessions, iconName: 'clock' },
   ];
   return card(
     { title: 'Content created', subtitle: 'Across all accounts' },
-    h('dl', { class: 'content-list' }, items.map(([k, v, i]) => h('div', { class: 'content-row' }, h('dt', null, icon(i, 16), k), h('dd', { class: 'num' }, fmtNum(v))))),
+    h(
+      'dl',
+      { class: 'content-list' },
+      items.map((r) => {
+        const label = [icon(r.iconName, 16), h('span', { class: 'content-label' }, r.label, r.sub ? h('small', null, r.sub) : null)];
+        return h('div', { class: 'content-row' }, h('dt', null, r.href ? h('a', { class: 'content-link', href: r.href }, ...label) : label), h('dd', { class: 'num' }, n(r.value)));
+      }),
+    ),
   );
 }
 
@@ -447,7 +459,7 @@ export default function dashboardPage({ query = {} } = {}) {
         ? h('div', { class: 'callout callout-warn', role: 'status' }, icon('alert', 18), h('p', null, h('strong', null, 'AI is not configured. '), 'Add a provider key in ', link('#/settings', 'AI settings'), ' so quiz generation and chat work for users.'))
         : null,
       h('div', { class: 'grid-2' }, signupsCard(s), aiCard(s)),
-      h('div', { class: 'grid-3' }, planCard(s.plans, s.users.total), attentionCard(s.users), contentCard(s.content)),
+      h('div', { class: 'grid-3' }, planCard(s.plans, s.users.total), attentionCard(s.users, s.system), contentCard(s.content)),
       h('div', { class: 'grid-3' }, revenueCard(s), feedbackCard(s.feedback), announcementsCard(s.announcements)),
       h('div', { class: 'grid-3' }, activityCard(s.recentAudit), quickActions(), systemCard(s.system)),
     );

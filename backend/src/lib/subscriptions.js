@@ -123,7 +123,7 @@ export async function lockRow(db, userId) {
 async function usageCount(db, userId, now) {
   const { rows } = await db.query(
     `SELECT count(*)::int AS n FROM ai_usage_events
-      WHERE user_id = $1 AND kind = 'quiz' AND NOT released AND created_at >= $2`,
+      WHERE user_id = $1 AND kind IN ('quiz','set') AND NOT released AND created_at >= $2`,
     [userId, monthStart(now)],
   );
   return rows[0].n;
@@ -459,7 +459,11 @@ export async function reserveGeneration(userId, request) {
     if (used >= limits.aiQuizzesPerMonth) {
       throw new HttpError(402, 'You’ve used this month’s AI quizzes on your plan.', 'quota_exceeded');
     }
-    const { rows } = await db.query('INSERT INTO ai_usage_events (user_id) VALUES ($1) RETURNING id', [userId]);
+    // Sets share the quiz quota but keep their own kind, so the panel can tell them apart.
+    const { rows } = await db.query('INSERT INTO ai_usage_events (user_id, kind) VALUES ($1, $2) RETURNING id', [
+      userId,
+      isSet ? 'set' : 'quiz',
+    ]);
     return {
       reservationId: rows[0].id,
       plan: ent.plan,

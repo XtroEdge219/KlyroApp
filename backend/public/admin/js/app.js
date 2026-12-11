@@ -4,13 +4,17 @@ import { clear, h, icon } from './dom.js';
 import { closePopovers } from './dropdown.js';
 import aiPage from './pages/ai.js';
 import announcementsPage from './pages/announcements.js';
+import appErrorsPage from './pages/appErrors.js';
 import auditPage from './pages/audit.js';
+import classesPage from './pages/classes.js';
 import dashboardPage from './pages/dashboard.js';
 import feedbackPage from './pages/feedback.js';
+import libraryPage from './pages/library.js';
 import loginPage from './pages/login.js';
 import maintenancePage from './pages/maintenance.js';
 import planDetailPage from './pages/planDetail.js';
 import plansPage from './pages/plans.js';
+import questionsPage from './pages/questions.js';
 import revenuePage from './pages/revenue.js';
 import securityPage from './pages/security.js';
 import settingsPage from './pages/settings.js';
@@ -25,18 +29,29 @@ import { parseHash } from './router.js';
 
 const app = document.getElementById('app');
 
+// Grouped in the sidebar; `group` entries are headings.
 const NAV = [
   { path: '/dashboard', label: 'Overview', icon: 'dashboard' },
+  { group: 'People' },
   { path: '/students', label: 'Students', icon: 'cap' },
   { path: '/teachers', label: 'Teachers', icon: 'briefcase' },
+  { path: '/classes', label: 'Classes', icon: 'school' },
+  { group: 'Content' },
+  { path: '/questions', label: 'Questions', icon: 'listChecks' },
+  { path: '/library', label: 'Library', icon: 'book' },
+  { group: 'Business' },
   { path: '/subscriptions', label: 'Subscriptions', icon: 'card' },
   { path: '/revenue', label: 'Revenue', icon: 'dollar' },
   { path: '/plans', label: 'Plans', icon: 'layers' },
+  { group: 'Usage & AI' },
   { path: '/usage', label: 'Usage', icon: 'activity' },
   { path: '/ai', label: 'AI usage', icon: 'sparkles' },
   { path: '/settings', label: 'AI settings', icon: 'settings' },
+  { group: 'Support' },
   { path: '/announcements', label: 'Announcements', icon: 'megaphone' },
   { path: '/feedback', label: 'Feedback', icon: 'messages' },
+  { path: '/errors', label: 'App errors', icon: 'bug' },
+  { group: 'System' },
   { path: '/admins', label: 'Admins & security', icon: 'shield' },
   { path: '/maintenance', label: 'Maintenance', icon: 'archive' },
   { path: '/audit', label: 'Audit log', icon: 'log' },
@@ -56,6 +71,10 @@ const ROUTES = [
   { pattern: /^\/settings$/, page: settingsPage, nav: '/settings', title: 'AI settings' },
   { pattern: /^\/announcements$/, page: announcementsPage, nav: '/announcements', title: 'Announcements' },
   { pattern: /^\/feedback$/, page: feedbackPage, nav: '/feedback', title: 'Feedback' },
+  { pattern: /^\/errors$/, page: appErrorsPage, nav: '/errors', title: 'App errors' },
+  { pattern: /^\/classes$/, page: classesPage, nav: '/classes', title: 'Classes' },
+  { pattern: /^\/questions$/, page: questionsPage, nav: '/questions', title: 'Questions' },
+  { pattern: /^\/library$/, page: libraryPage, nav: '/library', title: 'Library' },
   { pattern: /^\/admins$/, page: securityPage, nav: '/admins', title: 'Admins & security' },
   { pattern: /^\/maintenance$/, page: maintenancePage, nav: '/maintenance', title: 'Maintenance' },
   { pattern: /^\/audit$/, page: auditPage, nav: '/audit', title: 'Audit log' },
@@ -163,6 +182,7 @@ function showShell() {
     'nav',
     { class: 'nav', 'aria-label': 'Main' },
     NAV.map((n) => {
+      if (n.group) return h('p', { class: 'nav-group' }, n.group);
       const a = h('a', { class: 'nav-link', href: `#${n.path}` }, icon(n.icon, 18), h('span', null, n.label));
       links.set(n.path, a);
       return a;

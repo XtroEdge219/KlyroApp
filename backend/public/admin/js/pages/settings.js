@@ -2,6 +2,7 @@ import { dropdown } from '../dropdown.js';
 import { del, get, put, post } from '../api.js';
 import { asyncRegion, attempt, badge, btn, card, confirmDialog, pageHeader, toast } from '../components.js';
 import { h, icon } from '../dom.js';
+import { customAiCard } from './customAi.js';
 import { fmtDateTime, fmtMs, fmtNum, fmtTokens, relTime } from '../format.js';
 
 const SOURCE_BADGE = {
@@ -35,23 +36,26 @@ export default function settingsPage() {
   const actions = h('div', { class: 'btn-row settings-head-actions' });
   const region = asyncRegion({ label: 'Loading AI settings…', load: () => get('/settings/ai'), skeleton: 'form', view: (s) => form(s, () => region.refresh(), actions) });
   region.refresh();
+  const customAi = customAiCard();
   const el = h(
     'div',
     { class: 'stack-lg' },
     pageHeader({ title: 'AI settings', subtitle: 'Which AI service, model and limits the app uses. Changes apply to the next request.', actions }),
     region,
+    customAi,
   );
   // Ctrl/Cmd+S saves, like any settings screen.
   const onKey = (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
       e.preventDefault();
-      el.querySelector('form')?.requestSubmit();
+      el.querySelector('#ai-settings-form')?.requestSubmit();
     }
   };
   document.addEventListener('keydown', onKey);
   el.destroy = () => {
     document.removeEventListener('keydown', onKey);
     region.dispose();
+    customAi.destroy();
   };
   return el;
 }

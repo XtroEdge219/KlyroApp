@@ -77,7 +77,7 @@ async function announcementSummary() {
 
 /** Panel safety (admins, 2FA, allowlist) and housekeeping (jobs, cron, leftover test accounts). */
 async function systemSummary() {
-  const [admins, security, jobs, test] = await Promise.all([
+  const [admins, security, jobs, test, errors] = await Promise.all([
     query(
       `SELECT count(*) FILTER (WHERE NOT disabled)::int AS active,
               count(*) FILTER (WHERE NOT disabled AND totp_enabled_at IS NOT NULL)::int AS "twoFactor",
@@ -87,6 +87,12 @@ async function systemSummary() {
     getSecuritySettings(),
     maintenanceStatus(),
     query("SELECT count(*)::int AS n FROM users WHERE lower(email) LIKE '%@studybuddy.test'"),
+    // App errors page: distinct unresolved messages, and reports in the last 24 hours.
+    query(
+      `SELECT count(DISTINCT md5(message)) FILTER (WHERE resolved_at IS NULL)::int AS open,
+              count(*) FILTER (WHERE created_at >= now() - interval '24 hours')::int AS day
+         FROM client_errors`,
+    ),
   ]);
   const runs = Object.values(jobs).map((j) => j.lastRunAt).filter(Boolean).sort();
   return {
@@ -98,6 +104,7 @@ async function systemSummary() {
     failedJobs: Object.entries(jobs).filter(([, j]) => j.lastResult?.ok === false).map(([job]) => job),
     cron: Boolean(process.env.CRON_SECRET),
     testAccounts: test.rows[0].n,
+    appErrors: { open: errors.rows[0].open, day: errors.rows[0].day },
   };
 }
 
@@ -145,9 +152,9 @@ export async function dashboardStats(req) {
         GROUP BY plan, product_id, granted`,
     ),
     query(
-      `SELECT count(*) FILTER (WHERE kind = 'quiz' AND NOT released AND created_at >= $1)::int AS quiz_today,
+      `SELECT count(*) FILTER (WHERE kind IN ('quiz','set') AND NOT released AND created_at >= $1)::int AS quiz_today,
               count(*) FILTER (WHERE kind = 'chat' AND created_at >= $1)::int AS chat_today,
-              count(*) FILTER (WHERE kind = 'quiz' AND NOT released AND created_at >= $2)::int AS quiz_month,
+              count(*) FILTER (WHERE kind IN ('quiz','set') AND NOT released AND created_at >= $2)::int AS quiz_month,
               count(*) FILTER (WHERE kind = 'chat' AND created_at >= $2)::int AS chat_month
          FROM ai_usage_events WHERE created_at >= LEAST($1::timestamptz, $2::timestamptz)`,
       [today, month],
@@ -159,7 +166,7 @@ export async function dashboardStats(req) {
        (SELECT count(*)::int FROM subscriptions s
          WHERE s.plan IS NOT NULL AND s.period_started_at < e AND s.access_until > e) AS paid,
        (SELECT count(*)::int FROM ai_usage_events x
-         WHERE x.kind = 'quiz' AND NOT x.released AND x.created_at >= d AND x.created_at < d + interval '24 hours') AS quiz,
+         WHERE x.kind IN ('quiz','set') AND NOT x.released AND x.created_at >= d AND x.created_at < d + interval '24 hours') AS quiz,
        (SELECT count(*)::int FROM ai_usage_events x
          WHERE x.kind = 'chat' AND x.created_at >= d AND x.created_at < d + interval '24 hours') AS chat`,
       from,
@@ -170,7 +177,14 @@ export async function dashboardStats(req) {
               (SELECT count(*)::int FROM saved_quizzes) AS quizzes,
               (SELECT count(*)::int FROM quiz_attempts) AS attempts,
               (SELECT count(*)::int FROM flashcards) AS flashcards,
-              (SELECT count(*)::int FROM classes) AS classes`,
+              (SELECT count(*)::int FROM classes) AS classes,
+              (SELECT count(*)::int FROM question_sets) AS "questionSets",
+              (SELECT count(*)::int FROM question_papers) AS "questionPapers",
+              (SELECT count(*)::int FROM bank_questions) AS "bankQuestions",
+              (SELECT count(*)::int FROM exams) AS exams,
+              (SELECT count(*)::int FROM exam_submissions) AS "examSubmissions",
+              (SELECT count(*)::int FROM study_sessions) AS "studySessions",
+              (SELECT count(*)::int FROM doc_scans) AS "scanPages"`,
     ),
     // Changes only: sign-ins and sign-outs stay in the audit log's own tab.
     query(
