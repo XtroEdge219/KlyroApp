@@ -65,6 +65,15 @@ backend/node_modules/
 *.mp4
 *.mov
 *.zip
+# ...except the images the Vercel (git) builds need: app logo, web icons, landing and admin logos
+!/frontend/assets/brand/*.png
+!/frontend/web/favicon.png
+!/frontend/web/icons/*.png
+!/frontend/landing/logo.png
+!/backend/public/*.png
+!/backend/public/admin/favicon.png
+!/backend/public/admin/favicon.svg
+!/backend/public/admin/logo.png
 
 # Xcode per-machine / IDE files
 xcuserdata/

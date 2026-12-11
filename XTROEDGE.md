@@ -589,8 +589,10 @@ The `klyro-web` project is **not git-connected**: pushing does not redeploy it (
 (`flutter build web --release --no-tree-shake-icons --base-href /app/ --dart-define=API_BASE_URL=https://klyro-app-omega.vercel.app`; under Git Bash
 set `MSYS_NO_PATHCONV=1` or the base href gets mangled), copy the output to `site/app`, add `landing/*` and a `vercel.json` with the `/app/:path*` rewrite,
 then `vercel link --project klyro-web` + `vercel deploy --prod` from `site/`. A stale deploy served an old build for hours.
-2026-12-11: both Vercel projects had been deleted and were recreated by CLI. They are now NOT git-connected: deploy the API with `vercel deploy --prod`
-from `backend/` too. API: `https://klyro-app-omega.vercel.app` (`klyro-app.vercel.app` belongs to someone else; env vars copied from `backend/.env`
+2026-12-11: both Vercel projects had been deleted and were recreated, then the user connected both to GitHub (`XtroEdge219/KlyroApp`, `main`), so a
+push now deploys both. Root Directory must be `backend` (klyro-app) and `frontend` (klyro-web, builds with `vercel-build.sh`, env `GOOGLE_CLIENT_ID`);
+with `.` the builds were empty (404 / Error). `.gitignore` ignores all images, so the logos/icons those builds need are re-included by `!` rules there;
+add any new app image the same way or git builds ship without it. With rootDirectory `frontend`, a CLI deploy from `site/` no longer works. API: `https://klyro-app-omega.vercel.app` (`klyro-app.vercel.app` belongs to someone else; env vars copied from `backend/.env`
 plus a new `CRON_SECRET`). App: `https://klyro-web-livid.vercel.app/app/`.
 Machines without a GPU (VMs, remote desktops: WebGL renderer "Basic Render Driver"/SwiftShader) take seconds per frame, so taps look dead.
 `web/index.html` sets `window.__softwareRendering`; `RenderBudget.watch()` (via `software_rendering*.dart`) then starts in lite mode (no blur, instant pages).

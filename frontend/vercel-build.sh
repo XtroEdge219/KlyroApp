@@ -31,4 +31,4 @@ flutter build web --release --no-tree-shake-icons --base-href /app/ "${defines[@
 rm -rf site
 mkdir -p site
 mv build/web site/app
-cp landing/index.html landing/landing.css site/
+cp landing/index.html landing/landing.css landing/logo.png site/
