@@ -437,6 +437,11 @@ endpoints are in `backend/README.md` ("Admin panel"). Create an admin with `npm 
   not handed out. Overview shows their counts too. Sheets close on route change (`sheet.js`).
   CSS gotchas: `.table-cards` right-aligns `.cell-wrap` only under 720 px (first cell stays left); `.page-tabs .segmented` is `max-width: none`
   so the pill covers every tab while `.page-tabs` scrolls on phones. Tests: 301/301 (`npm test`).
+- Scrollbars (2026-12-11, `styles.css` tokens `--scroll-thumb*`/`--scroll-track`): slim rounded thumb, no arrow buttons, thicker on hover, green
+  while dragged. Chrome ignores `::-webkit-scrollbar` on any element that sets `scrollbar-width`/`scrollbar-color` and draws the system bar
+  with arrows (that was the sidebar bug), so use those two only in the Firefox `@supports` block (or as `scrollbar-width: none` for hidden
+  scrollers). The window's bar is styled through `body::-webkit-scrollbar` (14 px glass rail); `html::` has no effect. The sidebar `.nav`
+  thumb only shows while the pointer is over the sidebar.
 
 ## Plans management (admin)
 The plan catalogue is DB-backed: `backend/src/plans.json` is the built-in default, overrides live in `app_settings` key `plans` (one full document).
