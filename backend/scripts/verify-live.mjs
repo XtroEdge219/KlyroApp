@@ -14,6 +14,7 @@ import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pool } from '../src/lib/db.js';
+import { hashPassword } from '../src/lib/security.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const nextBin = join(root, 'node_modules', 'next', 'dist', 'bin', 'next');
@@ -65,10 +66,18 @@ async function signUp(label, role) {
   if (reg.data.devCode) {
     session = (await call('POST', '/api/auth/verify-email', { email, code: reg.data.devCode })).data;
   } else {
-    // `next start` always runs in production mode, where the API never hands out one-time codes (and
-    // answers 503 when no mail server is set up). The account row exists either way: mark the address
-    // verified directly and sign in. The verify-email endpoint itself is covered by the test suite.
-    await pool.query('UPDATE users SET email_verified = true WHERE lower(email) = $1', [email]);
+    // `next start` always runs in production mode, where the API never hands out one-time codes, and
+    // without a mail server register answers 503 before saving anything. Create the verified account
+    // directly (hashed like register does) and sign in through the API. The register and verify-email
+    // endpoints themselves are covered by the test suite.
+    if (reg.data.error?.code === 'mail_unavailable') {
+      await pool.query(
+        'INSERT INTO users (email, password_hash, name, role, email_verified) VALUES ($1, $2, $3, $4, true)',
+        [email, await hashPassword(password), `${label} ${role}`, role],
+      );
+    } else {
+      await pool.query('UPDATE users SET email_verified = true WHERE lower(email) = $1', [email]);
+    }
     session = (await call('POST', '/api/auth/login', { email, password })).data;
   }
   return { email, token: session.accessToken, refresh: session.refreshToken, id: session.user.id };
@@ -224,11 +233,61 @@ try {
   const locked = await call('POST', '/api/auth/login', { email: other.email, password });
   check('correct password refused while locked (429)', locked.status === 429 && locked.data.error.code === 'account_locked');
 
+  console.log('\n── Question papers, bank and question sets ──');
+  const paperItems = [
+    { id: 'q1', type: 'mcq', text: 'Unit of force?', options: ['Newton', 'Joule', 'Watt', 'Pascal'], correct: 0, marks: 1 },
+    { id: 'q2', type: 'long', text: 'Explain Newton’s second law with an example.', answer: 'F = ma …', marks: 5 },
+  ];
+  const paper = await call('PUT', '/api/papers/pp-live-1', {
+    title: 'Physics midterm', subject: 'Physics', grade: 'Grade 9', chapter: 'Forces', durationMinutes: 90,
+    items: paperItems, status: 'final',
+  }, teacher.token);
+  check('teacher saves a question paper', paper.status === 200 || paper.status === 201, `status ${paper.status}`);
+  const prow = await one('SELECT user_id, title, duration_minutes, status, jsonb_array_length(items) AS n FROM question_papers WHERE id = $1', ['pp-live-1']);
+  check('paper stored with its items under the teacher', prow?.user_id === teacher.id && prow.n === 2 && prow.duration_minutes === 90 && prow.status === 'final');
+  check('other teacher cannot see the paper', ((await call('GET', '/api/papers', undefined, other.token)).data.items ?? []).length === 0);
+  await call('PUT', '/api/papers/pp-live-1', { title: 'Stolen' }, other.token);
+  check('other teacher cannot overwrite it', (await one('SELECT title FROM question_papers WHERE user_id=$1 AND id=$2', [teacher.id, 'pp-live-1'])).title === 'Physics midterm');
+  check('student cannot save papers or bank questions (403)',
+    (await call('PUT', '/api/papers/pp-x', { title: 'x' }, student.token)).status === 403 &&
+    (await call('PUT', '/api/bank/b-x', { text: 'x' }, student.token)).status === 403);
+  const bq = await call('PUT', '/api/bank/b-live-1', {
+    type: 'short', text: 'Define inertia.', answer: 'Resistance to a change in motion.', subject: 'Physics',
+    chapter: 'Forces', topic: 'Inertia', difficulty: 1, marks: 2, origin: 'ai',
+  }, teacher.token);
+  const brow = await one('SELECT user_id, type, chapter, topic, difficulty, origin FROM bank_questions WHERE id = $1', ['b-live-1']);
+  check('bank question stored with chapter/topic/difficulty', (bq.status === 200 || bq.status === 201) &&
+    brow?.user_id === teacher.id && brow.type === 'short' && brow.topic === 'Inertia' && brow.difficulty === 1 && brow.origin === 'ai');
+  check('bad difficulty refused (400)', (await call('PUT', '/api/bank/b-live-2', { text: 'x', difficulty: 7 }, teacher.token)).status === 400);
+  const tboot = await call('GET', '/api/bootstrap', undefined, teacher.token);
+  check('teacher bootstrap returns papers and bank, no question sets',
+    tboot.data.papers?.length === 1 && tboot.data.papers[0].items.length === 2 && tboot.data.bank?.length === 1 && tboot.data.qsets?.length === 0);
+
+  const qs = await call('PUT', '/api/qsets/qs-live-1', {
+    title: 'Forces notes', subject: 'Physics', sourceNames: ['forces.pdf'], items: paperItems, mode: 'manual',
+    studentAnswers: { q1: { choice: 0 }, q2: { text: 'Force equals mass times acceleration.' } },
+    evaluation: { q2: { marks: 3.5, max: 5, feedback: 'Add an example.' } }, submittedAt: new Date().toISOString(),
+  }, student.token);
+  const qrow = await one("SELECT user_id, mode, student_answers->'q2'->>'text' AS a, (evaluation->'q2'->>'marks')::numeric AS m, submitted_at FROM question_sets WHERE id = $1", ['qs-live-1']);
+  check('student saves a question set with own answers and AI marks', (qs.status === 200 || qs.status === 201) &&
+    qrow?.user_id === student.id && qrow.mode === 'manual' && qrow.a.startsWith('Force equals') && Number(qrow.m) === 3.5 && !!qrow.submitted_at);
+  check('teacher cannot save question sets (403)', (await call('PUT', '/api/qsets/qs-x', { title: 'x' }, teacher.token)).status === 403);
+  check('student bootstrap returns the set', (await call('GET', '/api/bootstrap', undefined, student.token)).data.qsets?.length === 1);
+
+  const quizCap = await call('POST', '/api/subscription/usage/reserve', { questionCount: 60, difficulty: 2, files: [{ kind: 'pdf', bytes: 1000 }] }, student.token);
+  check('a 60-question quiz is over the Free cap (402)', quizCap.status === 402, `status ${quizCap.status}`);
+  const setTicket = await call('POST', '/api/subscription/usage/reserve', { questionCount: 60, difficulty: 2, files: [], kind: 'set' }, student.token);
+  check('a question set has no question cap and needs no files (201)', setTicket.status === 201 && !!setTicket.data.reservationId, `status ${setTicket.status}`);
+
+  check('deleting a paper removes the row', (await call('DELETE', '/api/papers/pp-live-1', undefined, teacher.token)).status === 200 &&
+    !(await one('SELECT 1 FROM question_papers WHERE user_id = $1 AND id = $2', [teacher.id, 'pp-live-1'])));
+
   console.log('\n── Account deletion ──');
   const del = await call('DELETE', '/api/me', { password: 'another long phrase 1' }, student.token);
   check('delete account → user row gone', del.status === 200 && !(await one('SELECT 1 FROM users WHERE id=$1', [student.id])));
   check('its sessions are gone', (await pool.query('SELECT 1 FROM refresh_tokens WHERE user_id=$1', [student.id])).rowCount === 0);
   check('old token now rejected', (await call('GET', '/api/me', undefined, student.token)).status === 401);
+  check('its question sets are gone', (await pool.query('SELECT 1 FROM question_sets WHERE user_id=$1', [student.id])).rowCount === 0);
 } catch (e) {
   console.error('\nSCRIPT ERROR:', e);
   results.push(false);
